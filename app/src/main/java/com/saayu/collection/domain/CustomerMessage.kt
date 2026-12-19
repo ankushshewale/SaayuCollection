@@ -7,6 +7,13 @@ object CustomerMessage {
     /** Placeholder names, in the order the template editor offers them. */
     val placeholders = listOf("name", "code", "price", "colors", "terms")
 
+    /** Caption for a WhatsApp Status post: name, code and colors, never the price. */
+    fun statusCaption(name: String, code: String, colors: List<String>): String = buildString {
+        append(name.trim())
+        if (code.isNotBlank()) append(" (").append(code.trim()).append(")")
+        if (colors.isNotEmpty()) append("\nColors: ").append(colors.joinToString(", "))
+    }
+
     fun render(
         template: String,
         name: String,

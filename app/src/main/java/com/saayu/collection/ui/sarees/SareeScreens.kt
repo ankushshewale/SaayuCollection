@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -80,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saayu.collection.data.Saree
 import com.saayu.collection.data.SareeStatus
+import com.saayu.collection.domain.CustomerMessage
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
 import com.saayu.collection.ui.Field
@@ -125,8 +127,10 @@ fun SareesScreen(
     val total by vm.totalCount.collectAsStateWithLifecycle()
     val covers by vm.covers.collectAsStateWithLifecycle()
 
+    // The tab bar scaffold already pads for the system bars.
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAddSaree,
@@ -466,7 +470,10 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 }
             }
             Button(
-                onClick = { shareToWhatsAppStatus(context, vm.photoFiles()) },
+                onClick = {
+                    val caption = CustomerMessage.statusCaption(s.name, s.code, sareeColors.map { it.colorName })
+                    shareToWhatsAppStatus(context, vm.photoFiles(), caption)
+                },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 Icon(Icons.Filled.Share, contentDescription = null)

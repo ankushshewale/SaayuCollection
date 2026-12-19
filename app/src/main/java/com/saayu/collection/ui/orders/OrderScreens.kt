@@ -3,6 +3,7 @@ package com.saayu.collection.ui.orders
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -111,7 +112,8 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit) {
     val filter by vm.filter.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+    // The tab bar scaffold already pads for the system bars.
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { padding ->
         LazyColumn(
             Modifier.padding(padding),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),

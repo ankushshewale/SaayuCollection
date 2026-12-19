@@ -13,9 +13,11 @@ private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
 
 /**
  * Opens WhatsApp with the saree photos ready to post. WhatsApp cannot be told to post to Status
- * by itself, so Saayu picks "My status" on the screen that opens. No price or text is attached.
+ * by itself, so Saayu picks "My status" on the screen that opens. The caption has the saree name,
+ * code and colors, never the price. WhatsApp often drops text sent with several photos, so the
+ * caption is also copied to the clipboard to paste into the caption box.
  */
-fun shareToWhatsAppStatus(context: Context, photos: List<File>) {
+fun shareToWhatsAppStatus(context: Context, photos: List<File>, caption: String) {
     if (photos.isEmpty()) {
         Toast.makeText(context, "Add photos to this saree first", Toast.LENGTH_SHORT).show()
         return
@@ -24,10 +26,14 @@ fun shareToWhatsAppStatus(context: Context, photos: List<File>) {
     fun intent(pkg: String?) = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
         type = "image/jpeg"
         putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        putExtra(Intent.EXTRA_TEXT, caption)
         clipData = ClipData.newRawUri("", uris.first()).also { cd -> uris.drop(1).forEach { cd.addItem(ClipData.Item(it)) } }
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         pkg?.let { setPackage(it) }
     }
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("Saree details", caption))
+    Toast.makeText(context, "Details copied. Paste them as the caption", Toast.LENGTH_LONG).show()
     for (pkg in WHATSAPP_PACKAGES) {
         try {
             context.startActivity(intent(pkg))

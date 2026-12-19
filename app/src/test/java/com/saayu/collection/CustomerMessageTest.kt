@@ -37,4 +37,12 @@ class CustomerMessageTest {
     @Test fun dollarSignsInValuesAreKept() {
         assertEquals("A$1B", CustomerMessage.render("{name}", "A\$1B", "", 1, emptyList(), ""))
     }
+
+    @Test fun statusCaptionHasDetailsButNoPrice() {
+        assertEquals(
+            "Georgette Handwork (VK4498)\nColors: Teal, Mustard",
+            CustomerMessage.statusCaption("Georgette Handwork", "VK4498", listOf("Teal", "Mustard")),
+        )
+        assertEquals("Georgette Handwork", CustomerMessage.statusCaption("Georgette Handwork", "", emptyList()))
+    }
 }
