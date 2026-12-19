@@ -172,6 +172,13 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
             _photos.value = c.sareePhotos.get(sareeId).map { PhotoItem(it.id, it.filePath) }
             _colors.value = c.sareeColors.get(sareeId).map { ColorItem(it.colorName, it.colorHex, it.source, it.photoPath) }
             hadSavedColors = _colors.value.isNotEmpty()
+            // Colors detected before they were tied to photos are worked out again, photo by photo.
+            _colors.value = _colors.value.filterNot { it.photoPath.isEmpty() && it.source == ColorSource.SUGGESTED }
+            val photoList = _photos.value
+            viewModelScope.launch {
+                photoList.filter { p -> _colors.value.none { it.photoPath == p.path } }
+                    .forEach { addDetected(it.path, c.photos.colorShares(it.path)) }
+            }
             _form.value = Form(
                 name = s.name,
                 code = s.code,
@@ -215,7 +222,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                 val path = c.photos.import(uri)
                 if (path == null) failed++ else {
                     _photos.value = _photos.value + PhotoItem(0, path)
-                    addDetected(path, c.photos.suggestColors(path))
+                    addDetected(path, c.photos.colorShares(path))
                 }
             }
             _importing.value = false
@@ -223,11 +230,11 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         }
     }
 
-    private fun addDetected(path: String, found: List<com.saayu.collection.domain.NamedColor>) {
-        val items = found.map { ColorItem(it.name, SareeColors.hexString(it.hex), ColorSource.SUGGESTED, path) }
-        _detected.value = _detected.value + items
-        // The most common color of each new photo starts out chosen; the user confirms or removes it.
-        items.firstOrNull()?.let { addColor(it) }
+    private fun addDetected(path: String, found: List<com.saayu.collection.data.PhotoStore.ColorShare>) {
+        val items = found.map { ColorItem(it.color.name, SareeColors.hexString(it.color.hex), ColorSource.SUGGESTED, path) }
+        _detected.value = _detected.value.filter { it.photoPath != path } + items
+        // The main color of the photo starts out chosen, and a second one when it is also large.
+        found.take(2).forEachIndexed { i, f -> if (i == 0 || f.share >= 0.25f) addColor(items[i]) }
     }
 
     fun addColor(item: ColorItem) {

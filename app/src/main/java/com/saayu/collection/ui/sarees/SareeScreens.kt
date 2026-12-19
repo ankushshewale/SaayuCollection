@@ -703,7 +703,7 @@ private fun ColorSection(
     var otherFor by remember { mutableStateOf<String?>(null) }
     val photoPaths = photos.map { it.path }.toSet()
     val loose = chosen.filter { it.photoPath !in photoPaths }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Colors", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             if (chosen.any { it.source == com.saayu.collection.data.ColorSource.SUGGESTED }) {
@@ -734,8 +734,20 @@ private fun ColorSection(
             title = { Text("Add a color") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = typed,
+                        onValueChange = { typed = it },
+                        label = { Text("Color name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(if (typed.isBlank()) "Common colors" else "Matching colors", color = Muted, fontSize = 12.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SareeColors.all.filter { n -> already.none { it.name.equals(n.name, true) } }.forEach { n ->
+                        SareeColors.all
+                            .filter { n -> already.none { it.name.equals(n.name, true) } && n.name.contains(typed.trim(), ignoreCase = true) }
+                            .take(8)
+                            .forEach { n ->
                             androidx.compose.material3.AssistChip(
                                 onClick = {
                                     onAddByName(n.name, target)
@@ -746,12 +758,6 @@ private fun ColorSection(
                             )
                         }
                     }
-                    OutlinedTextField(
-                        value = typed,
-                        onValueChange = { typed = it },
-                        label = { Text("Or type a name") },
-                        singleLine = true,
-                    )
                 }
             },
             confirmButton = {
@@ -780,14 +786,14 @@ private fun PhotoColorRow(
     onOther: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (path != null) {
-                PhotoImage(path, Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)), maxSide = 300)
+                PhotoImage(path, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)), maxSide = 200)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (path == null) Text("Whole saree", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
