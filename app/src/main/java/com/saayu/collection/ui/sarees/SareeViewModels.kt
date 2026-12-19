@@ -139,15 +139,15 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
     private val removedPhotos = mutableListOf<PhotoItem>()
 
     /** A color chip on the form. hex is "#RRGGBB" or empty for a name the user typed. */
-    data class ColorItem(val name: String, val hex: String, val source: ColorSource)
+    data class ColorItem(val name: String, val hex: String, val source: ColorSource, val photoPath: String = "")
 
     private val _colors = MutableStateFlow<List<ColorItem>>(emptyList())
     val colors: StateFlow<List<ColorItem>> = _colors.asStateFlow()
     private val _detected = MutableStateFlow<List<ColorItem>>(emptyList())
 
-    /** Colors found in the photos that are not chosen yet. */
+    /** Colors found in the photos that are not chosen yet, each with the photo it came from. */
     val suggestions: StateFlow<List<ColorItem>> = combine(_detected, _colors) { d, chosen ->
-        d.filter { s -> chosen.none { it.name.equals(s.name, ignoreCase = true) } }
+        d.filter { s -> chosen.none { it.name.equals(s.name, ignoreCase = true) && it.photoPath == s.photoPath } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private var hadSavedColors = false
     private var saved = false
@@ -170,7 +170,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
             val s = c.sarees.get(sareeId) ?: return
             createdAt = s.createdAt
             _photos.value = c.sareePhotos.get(sareeId).map { PhotoItem(it.id, it.filePath) }
-            _colors.value = c.sareeColors.get(sareeId).map { ColorItem(it.colorName, it.colorHex, it.source) }
+            _colors.value = c.sareeColors.get(sareeId).map { ColorItem(it.colorName, it.colorHex, it.source, it.photoPath) }
             hadSavedColors = _colors.value.isNotEmpty()
             _form.value = Form(
                 name = s.name,
@@ -215,7 +215,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                 val path = c.photos.import(uri)
                 if (path == null) failed++ else {
                     _photos.value = _photos.value + PhotoItem(0, path)
-                    addDetected(c.photos.suggestColors(path))
+                    addDetected(path, c.photos.suggestColors(path))
                 }
             }
             _importing.value = false
@@ -223,27 +223,25 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         }
     }
 
-    private fun addDetected(found: List<com.saayu.collection.domain.NamedColor>) {
-        val items = found.map { ColorItem(it.name, SareeColors.hexString(it.hex), ColorSource.SUGGESTED) }
-        val known = _detected.value
-        val isFirstDetection = known.isEmpty() && _colors.value.isEmpty() && !hadSavedColors
-        _detected.value = known + items.filter { n -> known.none { it.name == n.name } }
-        // The two most common colors of the first photo start out chosen; the user confirms or removes them.
-        if (isFirstDetection) _colors.value = items.take(2)
+    private fun addDetected(path: String, found: List<com.saayu.collection.domain.NamedColor>) {
+        val items = found.map { ColorItem(it.name, SareeColors.hexString(it.hex), ColorSource.SUGGESTED, path) }
+        _detected.value = _detected.value + items
+        // The most common color of each new photo starts out chosen; the user confirms or removes it.
+        items.firstOrNull()?.let { addColor(it) }
     }
 
     fun addColor(item: ColorItem) {
-        if (_colors.value.none { it.name.equals(item.name, ignoreCase = true) }) _colors.value = _colors.value + item
+        if (_colors.value.none { it.name.equals(item.name, ignoreCase = true) && it.photoPath == item.photoPath }) _colors.value = _colors.value + item
     }
 
-    /** Adds a color by name; known names get their swatch, other names are kept as typed. */
-    fun addColorByName(name: String) {
+    /** Adds a color to a photo by name; known names get their swatch, other names are kept as typed. */
+    fun addColorByName(name: String, photoPath: String = "") {
         val clean = name.trim()
         if (clean.isEmpty()) return
         val known = SareeColors.byName(clean)
         addColor(
-            if (known != null) ColorItem(known.name, SareeColors.hexString(known.hex), ColorSource.TYPED)
-            else ColorItem(clean, "", ColorSource.TYPED),
+            if (known != null) ColorItem(known.name, SareeColors.hexString(known.hex), ColorSource.TYPED, photoPath)
+            else ColorItem(clean, "", ColorSource.TYPED, photoPath),
         )
     }
 
@@ -253,6 +251,8 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     fun removePhoto(item: PhotoItem) {
         _photos.value = _photos.value - item
+        _colors.value = _colors.value.filter { it.photoPath != item.path }
+        _detected.value = _detected.value.filter { it.photoPath != item.path }
         if (item.id == 0L) c.photos.delete(item.path) else removedPhotos += item
     }
 
@@ -309,7 +309,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                 }
                 c.sareeColors.deleteForSaree(id)
                 _colors.value.forEach {
-                    c.sareeColors.insert(SareeColor(sareeId = id, colorName = it.name, colorHex = it.hex, source = it.source))
+                    c.sareeColors.insert(SareeColor(sareeId = id, colorName = it.name, colorHex = it.hex, source = it.source, photoPath = it.photoPath))
                 }
                 saved = true
                 onDone(id)
@@ -339,7 +339,7 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
         ) { colors, template ->
             CustomerMessage.render(
                 CustomerMessage.normalize(template?.value),
-                s.name, s.code, s.sellingPrice, colors.map { it.colorName }, "", CustomerMessage.detailsOf(s.notes),
+                s.name, s.code, s.sellingPrice, colors.map { it.colorName }.distinct(), "", CustomerMessage.detailsOf(s.notes),
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
@@ -395,7 +395,7 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
             val s = c.sarees.get(sareeId)
                 ?: Saree(wholesalerId = 0, name = "Soft Georgette saree", code = "AB1234", wholesalePrice = 800, margin = 150)
             saree = s
-            colors = if (s.id != 0L) c.sareeColors.get(s.id).map { it.colorName } else listOf("Navy Blue")
+            colors = if (s.id != 0L) c.sareeColors.get(s.id).map { it.colorName }.distinct() else listOf("Navy Blue")
             _value.value = TextFieldValue(CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value))
             // Pick up terms edited on the Terms screen while this screen stays open.
             launch {

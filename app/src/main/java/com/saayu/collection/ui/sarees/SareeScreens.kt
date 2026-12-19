@@ -328,11 +328,11 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                 onMakeCover = vm::makeCover,
             )
             ColorSection(
+                photos = photos,
                 chosen = colors,
                 suggestions = suggestions,
-                hasPhotos = photos.isNotEmpty(),
                 onAdd = vm::addColor,
-                onAddByName = vm::addColorByName,
+                onAddByName = { n, p -> vm.addColorByName(n, p) },
                 onRemove = vm::removeColor,
             )
             if (wholesalers.size > 1) {
@@ -434,7 +434,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (photos.isNotEmpty()) PhotoPager(photos.map { it.filePath })
-            if (sareeColors.isNotEmpty()) ColorChips(sareeColors)
+            if (sareeColors.isNotEmpty()) ColorChips(sareeColors.distinctBy { it.colorName })
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SareeStatusPill(s.status)
                 Text(
@@ -472,7 +472,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
             }
             Button(
                 onClick = {
-                    val caption = CustomerMessage.statusCaption(s.name, s.code, sareeColors.map { it.colorName }, s.notes)
+                    val caption = CustomerMessage.statusCaption(s.name, s.code, sareeColors.map { it.colorName }.distinct(), s.notes)
                     shareToWhatsAppStatus(context, vm.photoFiles(), caption)
                 },
                 modifier = Modifier.fillMaxWidth().height(44.dp),
@@ -686,19 +686,24 @@ private fun Swatch(hex: String, size: Int = 18) {
     )
 }
 
-/** Colors on the form: chosen chips, suggestions from the photos to tap, and a manual "Other". */
+/**
+ * Colors on the form, photo by photo: each photo shows its own chosen colors, suggestions
+ * detected from that photo, and an "Other" button. Colors not tied to a photo are listed last.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColorSection(
+    photos: List<AddSareeViewModel.PhotoItem>,
     chosen: List<AddSareeViewModel.ColorItem>,
     suggestions: List<AddSareeViewModel.ColorItem>,
-    hasPhotos: Boolean,
     onAdd: (AddSareeViewModel.ColorItem) -> Unit,
-    onAddByName: (String) -> Unit,
+    onAddByName: (String, String) -> Unit,
     onRemove: (AddSareeViewModel.ColorItem) -> Unit,
 ) {
-    var showOther by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var otherFor by remember { mutableStateOf<String?>(null) }
+    val photoPaths = photos.map { it.path }.toSet()
+    val loose = chosen.filter { it.photoPath !in photoPaths }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Colors", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             if (chosen.any { it.source == com.saayu.collection.data.ColorSource.SUGGESTED }) {
@@ -706,50 +711,35 @@ private fun ColorSection(
                 Text(" Detected from photos", color = Plum, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            chosen.forEach { c ->
-                FilterChip(
-                    selected = true,
-                    onClick = { onRemove(c) },
-                    label = { Text(c.name) },
-                    leadingIcon = { Swatch(c.hex) },
-                    trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${c.name}", modifier = Modifier.size(16.dp)) },
-                )
-            }
-            if (chosen.isEmpty()) Text(if (hasPhotos) "No colors chosen yet." else "Add photos to detect colors, or add them yourself.", color = Muted, fontSize = 13.sp)
+        if (photos.isEmpty() && loose.isEmpty()) Text("Add photos to detect colors, or add them yourself.", color = Muted, fontSize = 13.sp)
+        photos.forEach { photo ->
+            PhotoColorRow(
+                path = photo.path,
+                chosen = chosen.filter { it.photoPath == photo.path },
+                suggestions = suggestions.filter { it.photoPath == photo.path },
+                onAdd = onAdd,
+                onRemove = onRemove,
+                onOther = { otherFor = photo.path },
+            )
         }
-        if (suggestions.isNotEmpty()) {
-            Text("Suggested - tap to add", color = Muted, fontSize = 13.sp)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                suggestions.forEach { c ->
-                    androidx.compose.material3.AssistChip(
-                        onClick = { onAdd(c) },
-                        label = { Text(c.name) },
-                        leadingIcon = { Swatch(c.hex) },
-                        trailingIcon = { Icon(Icons.Filled.Add, contentDescription = "Add ${c.name}", modifier = Modifier.size(16.dp)) },
-                    )
-                }
-            }
+        if (loose.isNotEmpty() || photos.isEmpty()) {
+            PhotoColorRow(path = null, chosen = loose, suggestions = emptyList(), onAdd = onAdd, onRemove = onRemove, onOther = { otherFor = "" })
         }
-        androidx.compose.material3.AssistChip(
-            onClick = { showOther = true },
-            label = { Text("Other") },
-            trailingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
-        )
     }
-    if (showOther) {
+    otherFor?.let { target ->
         var typed by remember { mutableStateOf("") }
+        val already = chosen.filter { it.photoPath == target }
         AlertDialog(
-            onDismissRequest = { showOther = false },
+            onDismissRequest = { otherFor = null },
             title = { Text("Add a color") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SareeColors.all.filter { n -> chosen.none { it.name.equals(n.name, true) } }.forEach { n ->
+                        SareeColors.all.filter { n -> already.none { it.name.equals(n.name, true) } }.forEach { n ->
                             androidx.compose.material3.AssistChip(
                                 onClick = {
-                                    onAddByName(n.name)
-                                    showOther = false
+                                    onAddByName(n.name, target)
+                                    otherFor = null
                                 },
                                 label = { Text(n.name, fontSize = 12.sp) },
                                 leadingIcon = { Swatch(SareeColors.hexString(n.hex), 14) },
@@ -768,13 +758,65 @@ private fun ColorSection(
                 TextButton(
                     enabled = typed.isNotBlank(),
                     onClick = {
-                        onAddByName(typed)
-                        showOther = false
+                        onAddByName(typed, target)
+                        otherFor = null
                     },
                 ) { Text("Add") }
             },
-            dismissButton = { TextButton(onClick = { showOther = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { otherFor = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** One photo (or "whole saree" when [path] is null) with its colors beside it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhotoColorRow(
+    path: String?,
+    chosen: List<AddSareeViewModel.ColorItem>,
+    suggestions: List<AddSareeViewModel.ColorItem>,
+    onAdd: (AddSareeViewModel.ColorItem) -> Unit,
+    onRemove: (AddSareeViewModel.ColorItem) -> Unit,
+    onOther: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (path != null) {
+                PhotoImage(path, Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)), maxSide = 300)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (path == null) Text("Whole saree", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    chosen.forEach { c ->
+                        FilterChip(
+                            selected = true,
+                            onClick = { onRemove(c) },
+                            label = { Text(c.name, fontSize = 13.sp) },
+                            leadingIcon = { Swatch(c.hex) },
+                            trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${c.name}", modifier = Modifier.size(16.dp)) },
+                        )
+                    }
+                    suggestions.forEach { c ->
+                        androidx.compose.material3.AssistChip(
+                            onClick = { onAdd(c) },
+                            label = { Text(c.name, fontSize = 13.sp) },
+                            leadingIcon = { Swatch(c.hex) },
+                            trailingIcon = { Icon(Icons.Filled.Add, contentDescription = "Add ${c.name}", modifier = Modifier.size(16.dp)) },
+                        )
+                    }
+                    androidx.compose.material3.AssistChip(
+                        onClick = onOther,
+                        label = { Text("Other", fontSize = 13.sp) },
+                        trailingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    )
+                }
+            }
+        }
     }
 }
 

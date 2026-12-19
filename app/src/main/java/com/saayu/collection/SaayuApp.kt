@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
         .build()
     val settings = SettingsStore(context)
     val wholesalers = database.wholesalerDao()

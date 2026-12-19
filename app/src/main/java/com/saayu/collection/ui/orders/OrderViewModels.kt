@@ -125,7 +125,7 @@ class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long, preset
 
     fun pickSaree(saree: Saree) {
         viewModelScope.launch {
-            val colors = c.sareeColors.get(saree.id).map { it.colorName }
+            val colors = c.sareeColors.get(saree.id).map { it.colorName }.distinct()
             _form.value = _form.value.copy(
                 saree = saree,
                 colorNames = colors,
@@ -201,7 +201,7 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     /** The saree message followed by the terms, for the customer who has decided to order. */
     suspend fun messageWithTerms(d: OrderDetail): String {
         val s = d.saree ?: return ""
-        val colors = c.sareeColors.get(s.id).map { it.colorName }
+        val colors = c.sareeColors.get(s.id).map { it.colorName }.distinct()
         val template = CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value)
         val message = CustomerMessage.render(template, s.name, s.code, s.sellingPrice, colors, "", CustomerMessage.detailsOf(s.notes))
         return CustomerMessage.withTerms(message, c.appTexts.get(AppText.TERMS)?.value.orEmpty())

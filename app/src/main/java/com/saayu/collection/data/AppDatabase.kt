@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessageTemplate::class,
         AppText::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,6 +32,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun appTextDao(): AppTextDao
 
     companion object {
+        /** Each color can belong to one photo. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE saree_color ADD COLUMN photoPath TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** Terms and the customer message become one setting for the whole app; keep what was saved. */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {

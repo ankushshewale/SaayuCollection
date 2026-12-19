@@ -67,6 +67,8 @@ data class SareeColor(
     val colorName: String,
     val colorHex: String = "",
     val source: ColorSource = ColorSource.TYPED,
+    /** The photo this color belongs to (relative path); empty for the whole saree. */
+    val photoPath: String = "",
 )
 
 /** Settings text that is the same for the whole app, such as the terms and the customer message. */
