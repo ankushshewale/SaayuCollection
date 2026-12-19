@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.saayu.collection.data.AppText
+import com.saayu.collection.domain.CustomerMessage
 
 enum class OrderFilter(val label: String, val states: Set<OrderState>?) {
     ALL("All", null),
@@ -194,6 +196,15 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
 
     private fun update(f: (SareeOrder) -> SareeOrder) {
         viewModelScope.launch { c.orders.get(orderId)?.let { c.orders.update(f(it)) } }
+    }
+
+    /** The saree message followed by the terms, for the customer who has decided to order. */
+    suspend fun messageWithTerms(d: OrderDetail): String {
+        val s = d.saree ?: return ""
+        val colors = c.sareeColors.get(s.id).map { it.colorName }
+        val template = CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value)
+        val message = CustomerMessage.render(template, s.name, s.code, s.sellingPrice, colors, "", CustomerMessage.detailsOf(s.notes))
+        return CustomerMessage.withTerms(message, c.appTexts.get(AppText.TERMS)?.value.orEmpty())
     }
 
     fun cancel() = update { it.copy(status = OrderStatus.CANCELLED) }

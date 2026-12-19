@@ -29,9 +29,23 @@ class CustomerMessageTest {
 
     @Test fun defaultTemplateRenders() {
         assertEquals(
-            "Hi! Georgette Handwork (VK4498) is available for \u20B9999.\n\nFree shipping",
-            render(CustomerMessage.DEFAULT_TEMPLATE),
+            "Hi! Georgette Handwork (VK4498) is available for \u20B9999.\n\nPure georgette",
+            CustomerMessage.render(CustomerMessage.DEFAULT_TEMPLATE, "Georgette Handwork", "VK4498", 999, emptyList(), "", "Pure georgette"),
         )
+    }
+
+    @Test fun termsFollowTheMessageOnlyWhenThereAreTerms() {
+        assertEquals("Hello\n\nFree shipping", CustomerMessage.withTerms("Hello", " Free shipping "))
+        assertEquals("Hello", CustomerMessage.withTerms("Hello", ""))
+    }
+
+    @Test fun oldDefaultTemplateIsReplacedButEditedOnesAreKept() {
+        assertEquals(CustomerMessage.DEFAULT_TEMPLATE, CustomerMessage.normalize("Hi! {name} ({code}) is available for {price}.\n\n{terms}"))
+        assertEquals("My own {name}", CustomerMessage.normalize("My own {name}"))
+    }
+
+    @Test fun detailsLeaveOutPriceLines() {
+        assertEquals("Soft georgette\nHandwork", CustomerMessage.detailsOf("Soft georgette\nPrice 640/-\n\nHandwork"))
     }
 
     @Test fun dollarSignsInValuesAreKept() {

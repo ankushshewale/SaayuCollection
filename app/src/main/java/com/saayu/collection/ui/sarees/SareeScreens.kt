@@ -467,7 +467,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                             modifier = Modifier.clickable { onEditTemplate(s.id) },
                         )
                     }
-                    Text(message, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    MarkupText(message, maxLines = 3)
                 }
             }
             Button(
@@ -480,6 +480,13 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Text("  Share to Status", fontWeight = FontWeight.SemiBold)
             }
+            TextButton(
+                onClick = {
+                    if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Settings.", android.widget.Toast.LENGTH_LONG).show()
+                    else copyMessage(context, CustomerMessage.withTerms(message, terms))
+                },
+                modifier = Modifier.fillMaxWidth().height(36.dp),
+            ) { Text("Customer confirmed? Copy message + terms", fontSize = 13.sp, color = Plum) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.weight(1f).height(40.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
                     Text("New order", fontSize = 13.sp, maxLines = 1)

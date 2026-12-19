@@ -35,6 +35,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -261,6 +262,7 @@ fun OrderDetailScreen(
     val vm = appViewModel(key = "order-$orderId") { OrderDetailViewModel(it, orderId) }
     val detail by vm.detail.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var confirmCancel by remember { mutableStateOf(false) }
     var reportIssue by remember { mutableStateOf(false) }
     val d = detail
@@ -310,6 +312,12 @@ fun OrderDetailScreen(
                 OrderStatePill(d.state)
             }
             stateBanner(d)?.let { (text, bg, fg) -> Banner(text, bg, fg) }
+            if (d.order.status != com.saayu.collection.data.OrderStatus.CANCELLED) {
+                OutlinedButton(
+                    onClick = { scope.launch { openWhatsApp(context, d.customer?.mobile.orEmpty(), vm.messageWithTerms(d)) } },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Send details + terms to customer") }
+            }
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

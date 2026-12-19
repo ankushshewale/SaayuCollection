@@ -336,11 +336,10 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
         combine(
             c.sareeColors.observe(s.id),
             c.appTexts.observe(AppText.TEMPLATE),
-            c.appTexts.observe(AppText.TERMS),
-        ) { colors, template, terms ->
+        ) { colors, template ->
             CustomerMessage.render(
-                template?.value ?: CustomerMessage.DEFAULT_TEMPLATE,
-                s.name, s.code, s.sellingPrice, colors.map { it.colorName }, terms?.value.orEmpty(),
+                CustomerMessage.normalize(template?.value),
+                s.name, s.code, s.sellingPrice, colors.map { it.colorName }, "", CustomerMessage.detailsOf(s.notes),
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
@@ -397,7 +396,7 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
                 ?: Saree(wholesalerId = 0, name = "Soft Georgette saree", code = "AB1234", wholesalePrice = 800, margin = 150)
             saree = s
             colors = if (s.id != 0L) c.sareeColors.get(s.id).map { it.colorName } else listOf("Navy Blue")
-            _value.value = TextFieldValue(c.appTexts.get(AppText.TEMPLATE)?.value ?: CustomerMessage.DEFAULT_TEMPLATE)
+            _value.value = TextFieldValue(CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value))
             // Pick up terms edited on the Terms screen while this screen stays open.
             launch {
                 c.appTexts.observe(AppText.TERMS).collect {
@@ -412,7 +411,7 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     private fun refresh() {
         val s = saree ?: return
-        _preview.value = CustomerMessage.render(_value.value.text, s.name, s.code, s.sellingPrice, colors, terms)
+        _preview.value = CustomerMessage.render(_value.value.text, s.name, s.code, s.sellingPrice, colors, "", CustomerMessage.detailsOf(s.notes))
     }
 
     fun change(v: TextFieldValue) {

@@ -2,10 +2,23 @@ package com.saayu.collection.domain
 
 /** The message Saayu sends to a customer about a saree, built from an editable template. */
 object CustomerMessage {
-    const val DEFAULT_TEMPLATE = "Hi! {name} ({code}) is available for {price}.\n\n{terms}"
+    const val DEFAULT_TEMPLATE = "Hi! {name} ({code}) is available for {price}.\n\n{details}"
+    private const val OLD_DEFAULT_TEMPLATE = "Hi! {name} ({code}) is available for {price}.\n\n{terms}"
+
+    /** Templates saved before terms were split off from this message get the new default. */
+    fun normalize(stored: String?): String =
+        if (stored == null || stored == OLD_DEFAULT_TEMPLATE) DEFAULT_TEMPLATE else stored
+
+    /** The message sent once the customer has decided: the message, then the terms and conditions. */
+    fun withTerms(message: String, terms: String): String =
+        if (terms.isBlank()) message else message.trimEnd() + "\n\n" + terms.trim()
+
+    /** The saree's description lines without any that mention a price. */
+    fun detailsOf(notes: String): String =
+        notes.lines().map { it.trim() }.filter { it.isNotEmpty() && !priceLine.containsMatchIn(it) }.joinToString("\n")
 
     /** Placeholder names, in the order the template editor offers them. */
-    val placeholders = listOf("name", "code", "price", "colors", "terms")
+    val placeholders = listOf("name", "code", "price", "colors", "details")
 
     private val priceLine = Regex("""(?i)\u20B9|\b(price|mrp|rs\.?|inr)\b|/-""")
 
@@ -27,7 +40,8 @@ object CustomerMessage {
         code: String,
         price: Int,
         colors: List<String>,
-        terms: String,
+        terms: String = "",
+        details: String = "",
     ): String {
         val values = mapOf(
             "name" to name,
@@ -35,6 +49,7 @@ object CustomerMessage {
             "price" to Pricing.rupees(price),
             "colors" to colors.joinToString(", "),
             "terms" to terms.trim(),
+            "details" to details,
         )
         var out = template
         for ((key, value) in values) {

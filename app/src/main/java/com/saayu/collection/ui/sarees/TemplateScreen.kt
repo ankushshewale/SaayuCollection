@@ -26,7 +26,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +45,6 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
     val vm = appViewModel(key = "template-$sareeId") { TemplateViewModel(it, sareeId) }
     val value by vm.value.collectAsStateWithLifecycle()
     val preview by vm.preview.collectAsStateWithLifecycle()
-    val termsLines by vm.termsLines.collectAsStateWithLifecycle()
     // The message opens as a preview; Edit switches to the template editor.
     var editing by remember { mutableStateOf(false) }
 
@@ -55,9 +56,6 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
                     onClick = { if (editing) vm.save { editing = false } else editing = true },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text(if (editing) "Save template" else "Edit message", fontWeight = FontWeight.SemiBold) }
-                TextButton(onClick = { onEditTerms(0L) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Edit Terms & Conditions")
-                }
             }
         },
     ) { padding ->
@@ -67,6 +65,7 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
         ) {
             if (!editing) Text("Message customers get", color = Muted, fontWeight = FontWeight.SemiBold)
             if (editing) Text("Message template", color = Muted, fontWeight = FontWeight.SemiBold)
+            if (editing) FormatToolbar(value) { e -> vm.change(TextFieldValue(e.text, TextRange(e.selStart, e.selEnd))) }
             if (editing) OutlinedTextField(
                 value = value,
                 onValueChange = vm::change,
@@ -80,8 +79,7 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
                 }
             }
             Text(
-                if (termsLines == 0) "No terms saved yet. Tap Edit Terms & Conditions and paste them."
-                else "{terms} adds your terms ($termsLines lines)",
+                "This is what you send when a customer asks about a saree. Terms & Conditions are separate: send them with this message once the customer decides to order.",
                 color = Muted, fontSize = 13.sp,
             )
             if (editing) Text("Preview", color = Muted, fontWeight = FontWeight.SemiBold)

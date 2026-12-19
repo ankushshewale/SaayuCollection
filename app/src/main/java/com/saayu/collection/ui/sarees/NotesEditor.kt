@@ -60,20 +60,10 @@ fun NotesEditor(notes: String, label: String = "Details", minLines: Int = 5, onC
         value = TextFieldValue(edit.text, TextRange(edit.selStart, edit.selEnd))
         onChange(edit.text)
     }
-    fun inline(marker: String) = apply(WhatsAppMarkup.toggleInline(value.text, value.selection.min, value.selection.max, marker))
-    fun lines(kind: LinePrefix) = apply(WhatsAppMarkup.toggleLinePrefix(value.text, value.selection.min, value.selection.max, kind))
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            ToolButton(Icons.Filled.FormatBold, "Bold") { inline(WhatsAppMarkup.BOLD) }
-            ToolButton(Icons.Filled.FormatItalic, "Italic") { inline(WhatsAppMarkup.ITALIC) }
-            ToolButton(Icons.Filled.StrikethroughS, "Strikethrough") { inline(WhatsAppMarkup.STRIKE) }
-            ToolButton(Icons.Filled.Code, "Monospace") { inline(WhatsAppMarkup.MONO) }
-            ToolButton(Icons.Filled.FormatListBulleted, "Bulleted list") { lines(LinePrefix.BULLET) }
-            ToolButton(Icons.Filled.FormatListNumbered, "Numbered list") { lines(LinePrefix.NUMBER) }
-            ToolButton(Icons.Filled.FormatQuote, "Quote") { lines(LinePrefix.QUOTE) }
-        }
+        FormatToolbar(value) { apply(it) }
         OutlinedTextField(
             value = value,
             onValueChange = {
@@ -104,9 +94,9 @@ private fun ToolButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** Shows text with WhatsApp styles applied. List and quote starts are shown as typed. */
 @Composable
-fun MarkupText(text: String, modifier: Modifier = Modifier) {
+fun MarkupText(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     val styled = remember(text) { toAnnotated(text) }
-    Text(styled, modifier = modifier, color = MaterialTheme.colorScheme.onSurface)
+    Text(styled, modifier = modifier, color = MaterialTheme.colorScheme.onSurface, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 private fun toAnnotated(text: String): AnnotatedString {
@@ -122,5 +112,21 @@ private fun toAnnotated(text: String): AnnotatedString {
             }
             addStyle(style, span.start, span.end)
         }
+    }
+}
+
+/** The row of WhatsApp style buttons. [onEdit] gets the new text and selection. */
+@Composable
+fun FormatToolbar(value: TextFieldValue, onEdit: (WhatsAppMarkup.Edit) -> Unit) {
+    fun inline(marker: String) = onEdit(WhatsAppMarkup.toggleInline(value.text, value.selection.min, value.selection.max, marker))
+    fun lines(kind: LinePrefix) = onEdit(WhatsAppMarkup.toggleLinePrefix(value.text, value.selection.min, value.selection.max, kind))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        ToolButton(Icons.Filled.FormatBold, "Bold") { inline(WhatsAppMarkup.BOLD) }
+        ToolButton(Icons.Filled.FormatItalic, "Italic") { inline(WhatsAppMarkup.ITALIC) }
+        ToolButton(Icons.Filled.StrikethroughS, "Strikethrough") { inline(WhatsAppMarkup.STRIKE) }
+        ToolButton(Icons.Filled.Code, "Monospace") { inline(WhatsAppMarkup.MONO) }
+        ToolButton(Icons.Filled.FormatListBulleted, "Bulleted list") { lines(LinePrefix.BULLET) }
+        ToolButton(Icons.Filled.FormatListNumbered, "Numbered list") { lines(LinePrefix.NUMBER) }
+        ToolButton(Icons.Filled.FormatQuote, "Quote") { lines(LinePrefix.QUOTE) }
     }
 }
