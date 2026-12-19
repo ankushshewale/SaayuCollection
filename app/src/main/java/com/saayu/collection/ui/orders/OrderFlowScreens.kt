@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -311,7 +312,9 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
     val context = LocalContext.current
     val detail = d
     val canSend = detail != null && OrderRules.canSendToWholesaler(detail.order, detail.received)
-    val message = detail?.let { vm.message(it) }.orEmpty()
+    val generated = detail?.let { vm.message(it) }.orEmpty()
+    var edited by remember(generated) { mutableStateOf(generated) }
+    val message = edited
     val photo = detail?.let { vm.coverFile(it) }
 
     Scaffold(
@@ -326,7 +329,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                 OutlinedButton(enabled = canSend, onClick = { vm.markSent(onTracking) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                     Text("I sent it: start tracking", fontWeight = FontWeight.SemiBold)
                 }
-                Text("Send the message in WhatsApp, then come back and tap above.", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
+                Text("Send the message in WhatsApp, then come back and tap \"I sent it\".", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
             }
         },
     ) { padding ->
@@ -354,10 +357,17 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            Text("Message preview", color = Muted, fontWeight = FontWeight.SemiBold)
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
-                Text(message, modifier = Modifier.padding(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Message (you can edit it)", color = Muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (edited != generated) Text("Reset", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { edited = generated })
             }
+            OutlinedTextField(
+                value = edited,
+                onValueChange = { edited = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 6,
+                shape = RoundedCornerShape(16.dp),
+            )
             if (photo != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

@@ -140,6 +140,9 @@ interface CustomerDao {
 
     @Update
     suspend fun update(customer: Customer)
+
+    @Query("DELETE FROM customer WHERE id = :id")
+    suspend fun delete(id: Long)
 }
 
 @Dao

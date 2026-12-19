@@ -38,6 +38,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -153,6 +155,8 @@ fun CustomerDetailScreen(
     val detail by vm.detail.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val d = detail
+    var confirmDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var cannotDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     Scaffold(
         topBar = { BackTopBar("Customer", onBack) },
@@ -242,7 +246,27 @@ fun CustomerDetailScreen(
                 "Customer since " + SimpleDateFormat("MMM yyyy", Locale.ENGLISH).format(Date(d.orders.minOfOrNull { it.order.orderedAt } ?: System.currentTimeMillis())),
                 color = Muted, fontSize = 12.sp,
             )
+            TextButton(onClick = { if (d.orders.isEmpty()) confirmDelete = true else cannotDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Delete customer", color = MaterialTheme.colorScheme.error)
+            }
         }
+    }
+    if (confirmDelete) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this customer?") },
+            text = { Text("This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(onBack) { cannotDelete = true } }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+    if (cannotDelete) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { cannotDelete = false },
+            title = { Text("Cannot delete") },
+            text = { Text("This customer has orders. They are kept so your order history and payments stay correct.") },
+            confirmButton = { TextButton(onClick = { cannotDelete = false }) { Text("OK") } },
+        )
     }
 }
 

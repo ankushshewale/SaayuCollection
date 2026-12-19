@@ -80,6 +80,20 @@ class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
         }
         CustomerDetail(customer, rows, rows.filter { it.order.status != OrderStatus.CANCELLED }.sumOf { it.order.sellingPrice })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val customers = c.customers
+    private val customerId = id
+
+    /** Deletes the customer. Customers with orders are kept, so order history never loses its customer. */
+    fun delete(onDone: () -> Unit, onRefused: () -> Unit) {
+        viewModelScope.launch {
+            if (detail.value?.orders?.isNotEmpty() == true) onRefused()
+            else {
+                customers.delete(customerId)
+                onDone()
+            }
+        }
+    }
 }
 
 class CustomerEditViewModel(private val c: AppContainer, private val id: Long) : ViewModel() {

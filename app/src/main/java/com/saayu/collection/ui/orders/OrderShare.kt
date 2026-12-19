@@ -23,6 +23,9 @@ fun openWhatsApp(context: Context, number: String, text: String, photo: File? = 
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, text)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // WhatsApp opens this chat directly instead of asking which chat to use.
+            val wa = OrderRules.whatsappNumber(number)
+            if (wa.isNotEmpty() && pkg != null) putExtra("jid", "$wa@s.whatsapp.net")
             pkg?.let { setPackage(it) }
         }
         for (pkg in WHATSAPP_PACKAGES) {
