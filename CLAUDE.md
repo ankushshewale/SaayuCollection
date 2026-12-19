@@ -7,23 +7,34 @@ Personal Android app for one user (Saayu) on one phone (Android 14, minSdk 33). 
 - Package `com.saayu.collection`. Gradle 8.9, AGP 8.7.3, Kotlin 2.0.21, run Gradle with JDK 21.
 - Selling price = wholesale price + per-saree margin (rupees). Money is whole rupees (Int).
 - Multiple wholesalers; `SettingsStore.currentWholesalerId` 0 means "All wholesalers".
-- Backup is manual (one file to Drive or phone storage), planned for milestone 3.
+- Backup is manual (one zip to Drive or phone storage), built.
 
 ## Designs (source of truth for the UI)
 `design/screens_latest/*.png` (32 screens) and `design/source/*.dc.html`. Plum `#7A1F4B` primary, cream background. Match these when building screens.
 
-## Done (milestone 1, part 1)
-Entities for all 8 tables, DAOs for wholesaler and saree, WhatsApp message parser with unit tests (Mauli Textiles format: "Product code : VK4498", "New price 799 /-", "free shipping", "Ready stocks"), onboarding, wholesaler switcher, list and edit, terms, Home, Sarees list, paste message, add, edit, delete saree.
+## Done
+All of the steps below are built, compile, and pass `./gradlew test`. They have been installed on the phone but not yet tested by hand, so expect bugs.
+- Milestone 1: entities for all 8 tables, WhatsApp message parser (Mauli Textiles format), onboarding, wholesaler switcher, list and edit, terms, Home, Sarees list, paste message, add, edit, delete saree.
+- Photos: Android photo picker (multi select), copied into `files/photos`, scaled to 1280 px, JPEG 80%. Paths in the database are relative to the files folder. Cover photo on cards, swipeable pager on detail.
+- Colors: AndroidX Palette dominant colors mapped to 32 names (`SareeColors`, nearest in Lab). Top 2 of the first photo start chosen, the rest are suggestions, "Other" adds manually.
+- Saree detail: Share to WhatsApp Status without price (FileProvider), copy customer message. Template is per wholesaler (`MessageTemplate`) with {name} {code} {price} {colors} {terms}.
+- Milestone 2: New order (customer and saree pickers, color, price, received now), Orders list with filters, Order detail with timeline, Record payment, Send to wholesaler (blocked until paid in full), Shipping (courier and tracking required), mark delivered, report and resolve an issue, cancel. Order state is derived, see `OrderRules`.
+- Milestone 3: Customers tab (list, detail, edit), Pay wholesaler (owed per sent order, OUT payments, history), "Wholesalers & storage" screen (gear icon on Home) with sold-out photo clean-up, backup to one zip, restore.
+- Database is version 2. Migration 1 to 2 adds `expectedAt` and `issueNote` to `orders`. Any schema change needs a new migration (the phone holds real data).
 
-## Next (in this order)
-1. Photos: Android photo picker (multi select), copy into app folder, compress to about 1280 px JPEG 80%, show on saree cards and detail, multiple photos per saree.
-2. Colors: AndroidX Palette dominant colors mapped to about 30 saree color names, shown as chips to confirm; manual add.
-3. Saree detail actions: Share to WhatsApp Status without price, copy customer message (editable template with placeholders {name} {code} {price} {terms}).
-4. Milestone 2: customers, New order, "send to wholesaler" WhatsApp message (blocked until the customer has paid in full), Orders list and Order detail with states (unpaid, part paid, in transit, delayed, issue, cancelled), record payment, ship update (courier and tracking number required).
-5. Milestone 3: customers screens, pay wholesaler ledger, storage clean-up, backup and restore.
+## Left out on purpose (not built)
+- Payment screenshot attach, "Edit format" for the wholesaler message, Track parcel link, Refund customer.
+- Add Terms on/off switch and Fabric placeholder in the customer message template (delete {terms} from the template instead).
+- Several addresses and tags per customer, "message past customers" banner, "ask to delete original photo".
+- Clean-up uses the saree's added date as the "sold out" date, because sarees do not store when they were marked sold out.
+
+## Next
+1. Test everything on the phone (photos, share to Status, a full order from unpaid to delivered, backup then restore) and fix what breaks. Restore has only been checked through unit tests of the zip code.
+2. Delayed-order alerts: the design promises "you get an alert if it passes"; for now Delayed only shows as a state and filter.
 
 WhatsApp cannot send automatically: open it with a share intent or wa.me link with the message filled in.
 
 ## Working notes
 - Commit in small steps. Do not push unless asked (the owner pushes).
-- Run `./gradlew test` and build before committing; the first part was written without compiling, so fix any build errors first.
+- Run tests and build before committing. The repo has no `gradlew`; use the cached Gradle 8.9 (`~/.gradle/wrapper/dists/gradle-8.9-bin/*/gradle-8.9/bin/gradle`) with JDK 21 (`JAVA_HOME` set to Temurin 21).
+- Install on the phone with `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
