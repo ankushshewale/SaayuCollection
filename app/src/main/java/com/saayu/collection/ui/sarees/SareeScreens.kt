@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -128,7 +129,7 @@ fun SareesScreen(
             }
             item(span = { GridItemSpan(2) }) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.foundation.lazy.items(SareeFilter.entries.toList()) { f ->
+                    lazyItems(SareeFilter.entries.toList()) { f ->
                         FilterChip(
                             selected = filter == f,
                             onClick = { vm.setFilter(f) },
@@ -282,7 +283,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
             if (wholesalers.size > 1) {
                 Text("Wholesaler", fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.foundation.lazy.items(wholesalers) { w ->
+                    lazyItems(wholesalers) { w ->
                         FilterChip(
                             selected = form.wholesalerId == w.id,
                             onClick = { vm.change { it.copy(wholesalerId = w.id, margin = w.defaultMargin.toString()) } },
@@ -329,7 +330,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
             }
             Text("Status", fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.foundation.lazy.items(SareeStatus.entries.toList()) { s ->
+                lazyItems(SareeStatus.entries.toList()) { s ->
                     FilterChip(
                         selected = form.status == s,
                         onClick = { vm.change { it.copy(status = s) } },
@@ -394,7 +395,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit)
             }
             Text("Change status", fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.foundation.lazy.items(SareeStatus.entries.toList()) { status ->
+                lazyItems(SareeStatus.entries.toList()) { status ->
                     FilterChip(
                         selected = s.status == status,
                         onClick = { vm.setStatus(status) },
