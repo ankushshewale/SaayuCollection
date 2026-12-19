@@ -164,6 +164,9 @@ interface OrderDao {
 
     @Update
     suspend fun update(order: SareeOrder)
+
+    @Query("DELETE FROM orders WHERE customerId = :customerId AND status = 'CANCELLED'")
+    suspend fun deleteCancelledFor(customerId: Long)
 }
 
 @Dao

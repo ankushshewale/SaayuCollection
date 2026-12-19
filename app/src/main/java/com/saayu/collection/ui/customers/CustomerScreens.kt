@@ -246,7 +246,7 @@ fun CustomerDetailScreen(
                 "Customer since " + SimpleDateFormat("MMM yyyy", Locale.ENGLISH).format(Date(d.orders.minOfOrNull { it.order.orderedAt } ?: System.currentTimeMillis())),
                 color = Muted, fontSize = 12.sp,
             )
-            TextButton(onClick = { if (d.orders.isEmpty()) confirmDelete = true else cannotDelete = true }, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { if (d.orders.all { it.order.status == com.saayu.collection.data.OrderStatus.CANCELLED }) confirmDelete = true else cannotDelete = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Delete customer", color = MaterialTheme.colorScheme.error)
             }
         }
@@ -255,7 +255,7 @@ fun CustomerDetailScreen(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this customer?") },
-            text = { Text("This cannot be undone.") },
+            text = { Text(if (d?.orders?.isNotEmpty() == true) "Their cancelled orders and payment records will be deleted too. This cannot be undone." else "This cannot be undone.") },
             confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(onBack) { cannotDelete = true } }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
@@ -264,7 +264,7 @@ fun CustomerDetailScreen(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { cannotDelete = false },
             title = { Text("Cannot delete") },
-            text = { Text("This customer has orders. They are kept so your order history and payments stay correct.") },
+            text = { Text("This customer has an order that is not cancelled. Cancel it first, then you can delete the customer.") },
             confirmButton = { TextButton(onClick = { cannotDelete = false }) { Text("OK") } },
         )
     }

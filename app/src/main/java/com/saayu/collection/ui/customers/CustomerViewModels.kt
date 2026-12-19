@@ -82,13 +82,16 @@ class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val customers = c.customers
+    private val orderDao = c.orders
     private val customerId = id
 
-    /** Deletes the customer. Customers with orders are kept, so order history never loses its customer. */
+    /** Deletes the customer and their cancelled orders. Customers with any other order are kept. */
     fun delete(onDone: () -> Unit, onRefused: () -> Unit) {
         viewModelScope.launch {
-            if (detail.value?.orders?.isNotEmpty() == true) onRefused()
+            if (detail.value?.orders?.any { it.order.status != OrderStatus.CANCELLED } == true) onRefused()
             else {
+                // Cancelled orders (and their payment records) go with the customer.
+                orderDao.deleteCancelledFor(customerId)
                 customers.delete(customerId)
                 onDone()
             }
