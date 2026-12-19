@@ -181,6 +181,8 @@ fun EditWholesalerScreen(
 fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () -> Unit) {
     val vm = appViewModel(key = "terms-$id") { TermsViewModel(it, id) }
     val text by vm.text.collectAsStateWithLifecycle()
+    // Saved terms open as a preview; Edit switches to the editor.
+    var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(onboarding) }
 
     Scaffold(
         topBar = { BackTopBar("Terms and conditions", if (onboarding) null else onBack) },
@@ -192,11 +194,11 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
-                    onClick = { vm.save(onDone) },
+                    onClick = { if (editing) vm.save { if (onboarding) onDone() else editing = false } else editing = true },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
-                ) { Text("Save", fontWeight = FontWeight.SemiBold) }
+                ) { Text(if (editing) "Save" else "Edit", fontWeight = FontWeight.SemiBold) }
                 if (onboarding) {
                     TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
                         Text("Skip for now", color = Muted)
@@ -216,7 +218,18 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
                 "Your terms and conditions, the same for every wholesaler. Customers get them when they are ready to order.",
                 color = Muted,
             )
-            com.saayu.collection.ui.sarees.NotesEditor(text, label = "Terms and conditions", minLines = 10) { vm.change(it) }
+            if (editing) {
+                com.saayu.collection.ui.sarees.NotesEditor(text, label = "Terms and conditions", minLines = 10) { vm.change(it) }
+            } else if (text.isBlank()) {
+                Text("No terms saved yet. Tap Edit and paste them.", color = Muted)
+            } else {
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { com.saayu.collection.ui.sarees.MarkupText(text, Modifier.padding(16.dp)) }
+            }
         }
     }
 }

@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,15 +44,17 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
     val value by vm.value.collectAsStateWithLifecycle()
     val preview by vm.preview.collectAsStateWithLifecycle()
     val termsLines by vm.termsLines.collectAsStateWithLifecycle()
+    // The message opens as a preview; Edit switches to the template editor.
+    var editing by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = { BackTopBar("Customer message", onBack) },
         bottomBar = {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 Button(
-                    onClick = { vm.save(onBack) },
+                    onClick = { if (editing) vm.save { editing = false } else editing = true },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) { Text("Save template", fontWeight = FontWeight.SemiBold) }
+                ) { Text(if (editing) "Save template" else "Edit message", fontWeight = FontWeight.SemiBold) }
                 TextButton(onClick = { onEditTerms(0L) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Edit Terms & Conditions")
                 }
@@ -60,15 +65,16 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
             Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Message template", color = Muted, fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(
+            if (!editing) Text("Message customers get", color = Muted, fontWeight = FontWeight.SemiBold)
+            if (editing) Text("Message template", color = Muted, fontWeight = FontWeight.SemiBold)
+            if (editing) OutlinedTextField(
                 value = value,
                 onValueChange = vm::change,
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 5,
             )
-            Text("Tap to add at the cursor", color = Muted, fontSize = 12.sp)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (editing) Text("Tap to add at the cursor", color = Muted, fontSize = 12.sp)
+            if (editing) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CustomerMessage.placeholders.forEach { key ->
                     AssistChip(onClick = { vm.insert(key) }, label = { Text("{$key}", color = Plum) })
                 }
@@ -78,13 +84,13 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
                 else "{terms} adds your terms ($termsLines lines)",
                 color = Muted, fontSize = 13.sp,
             )
-            Text("Preview", color = Muted, fontWeight = FontWeight.SemiBold)
+            if (editing) Text("Preview", color = Muted, fontWeight = FontWeight.SemiBold)
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(preview, modifier = Modifier.padding(16.dp)) }
+            ) { MarkupText(preview, Modifier.padding(16.dp)) }
         }
     }
 }

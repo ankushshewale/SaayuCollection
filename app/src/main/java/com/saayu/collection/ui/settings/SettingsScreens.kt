@@ -254,10 +254,8 @@ fun StorageScreen(
             }
 
             Text("Messages for all wholesalers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onTerms(0L) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Terms & Conditions", maxLines = 1, fontSize = 13.sp) }
-                OutlinedButton(onClick = onTemplate, modifier = Modifier.weight(1f).height(48.dp)) { Text("Customer message", maxLines = 1, fontSize = 13.sp) }
-            }
+            OutlinedButton(onClick = { onTerms(0L) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Terms & Conditions") }
+            OutlinedButton(onClick = onTemplate, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Customer message") }
             Text("Backup", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
