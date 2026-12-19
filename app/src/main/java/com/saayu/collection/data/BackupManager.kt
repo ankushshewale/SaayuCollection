@@ -12,16 +12,51 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
     private val dbFile: File get() = context.getDatabasePath(DB_NAME)
     private val photosDir: File get() = File(context.filesDir, PhotoStore.DIR)
 
-    /** Writes the backup to [target]. Returns an error message, or null on success. */
-    suspend fun backup(target: Uri): String? = withContext(Dispatchers.IO) {
+    class Result(val error: String?, val record: BackupRecord? = null)
+
+    private fun count(table: String): Int =
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM $table").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    /** Writes the backup to [target]. On success the result carries a record of what was saved. */
+    suspend fun backup(target: Uri): Result = withContext(Dispatchers.IO) {
         try {
             // Fold the write-ahead log into the main database file first.
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
-            val out = context.contentResolver.openOutputStream(target, "wt") ?: return@withContext "Could not write the file"
+            val out = context.contentResolver.openOutputStream(target, "wt") ?: return@withContext Result("Could not write the file")
             BackupZip.write(out, dbFile, photosDir)
-            null
+            // Remember the file so the history can restore it later, if the system allows it.
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    target, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            } catch (_: Exception) {
+            }
+            var name = target.lastPathSegment.orEmpty().substringAfterLast('/')
+            var size = 0L
+            context.contentResolver.query(target, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    it.getString(0)?.let { n -> name = n }
+                    size = it.getLong(1)
+                }
+            }
+            Result(
+                null,
+                BackupRecord(
+                    System.currentTimeMillis(), name, target.toString(), size,
+                    count("saree"), count("saree_photo"), count("wholesaler"), count("customer"), count("orders"), count("payment"),
+                ),
+            )
         } catch (e: Exception) {
-            "Backup failed: ${e.message ?: "unknown error"}"
+            Result("Backup failed: ${e.message ?: "unknown error"}")
+        }
+    }
+
+    /** True if the file at [uri] can still be opened. */
+    suspend fun canRead(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openInputStream(uri)?.use { true } ?: false
+        } catch (e: Exception) {
+            false
         }
     }
 

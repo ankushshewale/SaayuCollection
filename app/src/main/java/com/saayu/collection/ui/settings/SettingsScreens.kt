@@ -161,6 +161,7 @@ fun StorageScreen(
     onPay: (Long) -> Unit,
     onTerms: (Long) -> Unit,
     onTemplate: () -> Unit,
+    onBackup: () -> Unit,
     onAddWholesaler: () -> Unit,
     onManage: () -> Unit,
 ) {
@@ -174,14 +175,6 @@ fun StorageScreen(
     val busy by vm.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmClean by remember { mutableStateOf(false) }
-    var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
-
-    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) vm.backup(uri)
-    }
-    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        restoreUri = uri
-    }
     LaunchedEffect(message) {
         message?.let {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
@@ -258,26 +251,20 @@ fun StorageScreen(
             OutlinedButton(onClick = onTemplate, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Customer message") }
             Text("Backup", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             Card(
+                onClick = onBackup,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        if (lastBackup == 0L) "Never backed up" else "Last backup ${SimpleDateFormat("d MMM yyyy, h:mm a", Locale.ENGLISH).format(Date(lastBackup))}",
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text("One file with all your sarees, photos, customers and orders. Save it to Google Drive or phone storage.", color = Muted, fontSize = 13.sp)
-                    Button(
-                        enabled = !busy,
-                        onClick = { backupLauncher.launch("saayu-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()) + ".zip") },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) { Text(if (busy) "Please wait..." else "Back up now", fontWeight = FontWeight.SemiBold) }
-                    OutlinedButton(
-                        enabled = !busy,
-                        onClick = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) { Text("Restore from backup", fontWeight = FontWeight.SemiBold) }
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Backup & restore", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (lastBackup == 0L) "Never backed up" else "Last backup ${SimpleDateFormat("d MMM yyyy, h:mm a", Locale.ENGLISH).format(Date(lastBackup))}",
+                            color = Muted, fontSize = 13.sp,
+                        )
+                    }
+                    Text("Open", color = Plum, fontWeight = FontWeight.Bold)
                 }
             }
             Box(Modifier.height(16.dp))
@@ -293,30 +280,16 @@ fun StorageScreen(
             dismissButton = { TextButton(onClick = { confirmClean = false }) { Text("Cancel") } },
         )
     }
-    restoreUri?.let { uri ->
-        AlertDialog(
-            onDismissRequest = { restoreUri = null },
-            title = { Text("Restore this backup?") },
-            text = { Text("Everything now on this phone (sarees, photos, customers, orders) will be replaced by what is in the backup. The app will restart.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    restoreUri = null
-                    vm.restore(uri) { restartApp(context) }
-                }) { Text("Replace everything") }
-            },
-            dismissButton = { TextButton(onClick = { restoreUri = null }) { Text("Cancel") } },
-        )
-    }
 }
 
-private fun formatSize(bytes: Long): String = when {
+internal fun formatSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024.0)
     bytes >= 1024 -> "${bytes / 1024} KB"
     else -> "$bytes B"
 }
 
 /** Starts the app again from scratch so it opens the restored database. */
-private fun restartApp(context: Context) {
+internal fun restartApp(context: Context) {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     context.startActivity(intent)

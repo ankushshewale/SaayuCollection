@@ -7,7 +7,7 @@ Personal Android app for one user (Saayu) on one phone (Android 14, minSdk 33). 
 - Package `com.saayu.collection`. Gradle 8.9, AGP 8.7.3, Kotlin 2.0.21, run Gradle with JDK 21.
 - Selling price = wholesale price + per-saree margin (rupees). Money is whole rupees (Int).
 - Multiple wholesalers; `SettingsStore.currentWholesalerId` 0 means "All wholesalers".
-- Backup is manual (one zip to Drive or phone storage), built.
+- Backup is manual (one zip to Drive or phone storage), built. A Backup & restore page lists the last 5 backups (date, size, counts of sarees, photos, wholesalers, customers, orders, payments) kept in SettingsStore, not the database.
 
 ## Designs (source of truth for the UI)
 `design/screens_latest/*.png` (32 screens) and `design/source/*.dc.html`. Plum `#7A1F4B` primary, cream background. Match these when building screens.

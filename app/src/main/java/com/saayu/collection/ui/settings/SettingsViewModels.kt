@@ -91,6 +91,50 @@ class LedgerViewModel(private val c: AppContainer, private val wholesalerId: Lon
 
 data class WholesalerOwed(val wholesaler: Wholesaler, val sareeCount: Int, val owed: Int)
 
+/** The Backup & restore page: back up now, restore, and the last backups. */
+class BackupViewModel(private val c: AppContainer) : ViewModel() {
+    val history: StateFlow<List<com.saayu.collection.data.BackupRecord>> = c.settings.backupHistory
+    val lastBackup: StateFlow<Long> = c.settings.lastBackupAt
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    fun backup(target: Uri) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = c.backup.backup(target)
+            result.record?.let { c.settings.addBackup(it); c.settings.setLastBackup(it.time) }
+            _message.value = result.error ?: "Backup saved"
+            _busy.value = false
+        }
+    }
+
+    /** Checks that a file from the history is still there before asking to restore it. */
+    fun checkFile(record: com.saayu.collection.data.BackupRecord, onFound: (Uri) -> Unit) {
+        viewModelScope.launch {
+            val uri = Uri.parse(record.uri)
+            if (c.backup.canRead(uri)) onFound(uri) else _message.value = "File not found. It may have been moved or deleted."
+        }
+    }
+
+    fun restore(source: Uri, onRestored: () -> Unit) {
+        viewModelScope.launch {
+            _busy.value = true
+            val error = c.backup.restore(source)
+            _busy.value = false
+            if (error == null) {
+                c.settings.setCurrentWholesaler(0L)
+                onRestored()
+            } else {
+                _message.value = error
+            }
+        }
+    }
+
+    fun messageShown() { _message.value = null }
+}
+
 class StorageViewModel(private val c: AppContainer) : ViewModel() {
     val wholesalers: StateFlow<List<WholesalerOwed>> = combine(
         c.wholesalers.observeActive(), c.sarees.observe(0), c.orders.observeAll(), c.payments.observeAll(),
@@ -138,9 +182,9 @@ class StorageViewModel(private val c: AppContainer) : ViewModel() {
     fun backup(target: Uri) {
         viewModelScope.launch {
             _busy.value = true
-            val error = c.backup.backup(target)
-            if (error == null) c.settings.setLastBackup(System.currentTimeMillis())
-            _message.value = error ?: "Backup saved"
+            val result = c.backup.backup(target)
+            result.record?.let { c.settings.addBackup(it); c.settings.setLastBackup(it.time) }
+            _message.value = result.error ?: "Backup saved"
             _busy.value = false
         }
     }

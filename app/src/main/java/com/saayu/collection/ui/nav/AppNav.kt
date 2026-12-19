@@ -48,6 +48,7 @@ import com.saayu.collection.ui.customers.CustomerEditScreen
 import com.saayu.collection.ui.customers.CustomersScreen
 import com.saayu.collection.ui.orders.NewOrderScreen
 import com.saayu.collection.ui.settings.PayWholesalerScreen
+import com.saayu.collection.ui.settings.BackupScreen
 import com.saayu.collection.ui.settings.StorageScreen
 import com.saayu.collection.ui.orders.OrderDetailScreen
 import com.saayu.collection.ui.orders.OrdersScreen
@@ -85,6 +86,7 @@ object Routes {
     const val CUSTOMER_EDIT = "customerEdit/{id}"
     const val PAY_WHOLESALER = "payWholesaler/{id}"
     const val STORAGE = "storage"
+    const val BACKUP = "backup"
     const val ORDER_DETAIL = "order/{id}"
     const val ORDER_PAY = "orderPay/{id}"
     const val ORDER_SEND = "orderSend/{id}"
@@ -299,10 +301,12 @@ fun AppNav(openOrderId: Long = 0L, onOrderOpened: () -> Unit = {}) {
                 onPay = { nav.navigate(Routes.payWholesaler(it)) },
                 onTerms = { nav.navigate(Routes.terms(it, false)) },
                 onTemplate = { nav.navigate(Routes.template(0L)) },
+                onBackup = { nav.navigate(Routes.BACKUP) },
                 onAddWholesaler = { nav.navigate(Routes.wholesalerEdit(0)) },
                 onManage = { nav.navigate(Routes.WHOLESALERS) },
             )
         }
+        composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.TEMPLATE, arguments = listOf(idArg)) { entry ->
             TemplateScreen(
                 sareeId = entry.arguments?.getLong("id") ?: 0L,

@@ -34,6 +34,16 @@ class SettingsStore(context: Context) {
         _lastBackup.value = time
     }
 
+    private val _history = MutableStateFlow(BackupRecord.listFromJson(prefs.getString(KEY_BACKUPS, "[]").orEmpty()))
+    /** The last backups written by this app, newest first. Kept here, not in the database, so a restore does not undo it. */
+    val backupHistory: StateFlow<List<BackupRecord>> = _history.asStateFlow()
+
+    fun addBackup(record: BackupRecord) {
+        val list = BackupRecord.addTo(_history.value, record)
+        prefs.edit().putString(KEY_BACKUPS, BackupRecord.listToJson(list)).apply()
+        _history.value = list
+    }
+
     /** Ids of orders already notified as delayed. */
     var alertedOrderIds: Set<Long>
         get() = prefs.getStringSet(KEY_ALERTED, emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
@@ -49,6 +59,7 @@ class SettingsStore(context: Context) {
         const val KEY_ASKED_NOTIF = "asked_notification_permission"
 
         const val KEY_LAST_BACKUP = "last_backup"
+        const val KEY_BACKUPS = "backup_history"
 
         const val KEY_CURRENT = "current_wholesaler"
         const val KEY_AUTO_CLEAN = "auto_clean_sold_out"
