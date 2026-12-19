@@ -13,29 +13,35 @@ Personal Android app for one user (Saayu) on one phone (Android 14, minSdk 33). 
 `design/screens_latest/*.png` (32 screens) and `design/source/*.dc.html`. Plum `#7A1F4B` primary, cream background. Match these when building screens.
 
 ## Done
-All of the steps below are built, compile, and pass `./gradlew test`. They have been installed on the phone but not yet tested by hand, so expect bugs.
+All of the steps below are built, compile, and pass `./gradlew test`. They have been installed on the phone; only some were tried by hand, so expect bugs.
 - Milestone 1: entities for all 8 tables, WhatsApp message parser (Mauli Textiles format), onboarding, wholesaler switcher, list and edit, terms, Home, Sarees list, paste message, add, edit, delete saree.
 - Photos: Android photo picker (multi select), copied into `files/photos`, scaled to 1280 px, JPEG 80%. Paths in the database are relative to the files folder. Cover photo on cards, swipeable pager on detail.
-- Colors: AndroidX Palette dominant colors mapped to 32 names (`SareeColors`, nearest in Lab). Top 2 of the first photo start chosen, the rest are suggestions, "Other" adds manually.
-- Saree detail: Share to WhatsApp Status without price (FileProvider), copy customer message. Template is per wholesaler (`MessageTemplate`) with {name} {code} {price} {colors} {terms}.
+- Colors are per photo (`SareeColor.photoPath`). `PhotoStore.colorShares` counts pixels mapped to 32 names (`SareeColors`, nearest in Lab), weighted to the middle of the photo and by saturation. Each photo's main color (and a second if over 25%) starts chosen, the rest are suggestions in the + dialog, typed colors go on a "Whole saree" row. Existing photos are detected when the edit screen opens. Tapping a color chip on the saree detail slides to that color's photo. Messages and orders use distinct color names.
+- Messages (`CustomerMessage`): Share to Status sends photos plus a caption (name, code, description, colors, never the price). The price message (when a customer asks) comes from one global template with {name} {code} {price} {colors} {details}; terms are separate. After the customer decides: "Copy message + terms" on the saree, or "Send details + terms to customer" on the order. "Copy terms" copies only the terms. Terms and the template live in `app_text`, are the same for all wholesalers, and open as a preview with Edit (Settings has buttons for both).
+- WhatsApp style toolbar (bold, italic, strike, monospace, bullets, numbers, quote) in saree details, terms and the customer message, via `WhatsAppMarkup` (markers kept as typed; shown styled with `MarkupText`).
+- Customers: "Import from contacts" (name, mobile, address; asks the contacts permission, falls back to the number picker; asks which number with its label), duplicate mobile numbers are refused, delete customer (only if all their orders are cancelled; those orders go too).
+- Send to wholesaler: message is editable with Reset; with the photo attached it opens the wholesaler's chat directly (`jid` extra).
+- Layout: the app root pads for the keyboard (`imePadding`), status and navigation bar icons are forced dark, saree detail actions are compact (Share to Status, then New order, Copy message, Copy terms in one row).
+- Backup & restore page: last 5 backups with date, size, file name and counts, "Restore this backup" if the file still exists.
 - Milestone 2: New order (customer and saree pickers, color, price, received now), Orders list with filters, Order detail with timeline, Record payment, Send to wholesaler (blocked until paid in full), Shipping (courier and tracking required), mark delivered, report and resolve an issue, cancel. Order state is derived, see `OrderRules`.
 - Milestone 3: Customers tab (list, detail, edit), Pay wholesaler (owed per sent order, OUT payments, history), "Wholesalers & storage" screen (gear icon on Home) with sold-out photo clean-up, backup to one zip, restore.
 - Database is version 4 (migration 3 to 4 adds `photoPath` to `saree_color`, so each color can belong to a photo). Migration 1 to 2 adds `expectedAt` and `issueNote` to `orders`. Migration 2 to 3 adds `app_text` (terms and the customer message template are global, the same for all wholesalers; the old per-wholesaler `termsText` and `message_template` are unused). Any schema change needs a new migration (the phone holds real data).
 
 ## Left out on purpose (not built)
 - Payment screenshot attach, "Edit format" for the wholesaler message, Track parcel link, Refund customer.
-- Add Terms on/off switch and Fabric placeholder in the customer message template (delete {terms} from the template instead).
+- Fabric placeholder in the customer message template, a 7-day backup reminder, photo thumbnails next to colors on New order and saree detail.
 - Several addresses and tags per customer, "message past customers" banner, "ask to delete original photo".
 - Clean-up uses the saree's added date as the "sold out" date, because sarees do not store when they were marked sold out.
 
 - Delayed-order alerts: `DelayedOrderWorker` (WorkManager, every 6 hours and on app start) notifies once per order when it passes its expected date. Tapping opens the order. Notification permission is asked once on first launch. Rule is in `DelayAlerts`.
 
 ## Next
-1. Test everything on the phone (photos, share to Status, a full order from unpaid to delivered, delayed alert, backup then restore) and fix what breaks. Restore has only been checked through unit tests of the zip code, and the alert worker has not run on a device yet.
+1. Test everything on the phone and fix what breaks. Not yet tried by hand: color detection accuracy on real photos, a full backup then restore from the history, contact import with several numbers, the wholesaler chat opening with a photo, delete customer, the delayed alert (the worker has not run on a device), and the keyboard on every form.
 
 WhatsApp cannot send automatically: open it with a share intent or wa.me link with the message filled in.
 
 ## Working notes
-- Commit in small steps. Do not push unless asked (the owner pushes).
+- Commit in small steps. Do not push unless asked. Pushing needs a GitHub token entered in a terminal; the session has no GitHub login.
 - Run tests and build before committing. The repo has no `gradlew`; use the cached Gradle 8.9 (`~/.gradle/wrapper/dists/gradle-8.9-bin/*/gradle-8.9/bin/gradle`) with JDK 21 (`JAVA_HOME` set to Temurin 21).
+- If the phone shows "no devices", reconnect it (wireless debugging drops) and retry.
 - Install on the phone with `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
