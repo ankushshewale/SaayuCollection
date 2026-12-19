@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -716,24 +717,35 @@ private fun ColorSection(
             PhotoColorRow(
                 path = photo.path,
                 chosen = chosen.filter { it.photoPath == photo.path },
-                suggestions = suggestions.filter { it.photoPath == photo.path },
-                onAdd = onAdd,
                 onRemove = onRemove,
-                onOther = { otherFor = photo.path },
+                onAdd = { otherFor = photo.path },
             )
         }
         if (loose.isNotEmpty() || photos.isEmpty()) {
-            PhotoColorRow(path = null, chosen = loose, suggestions = emptyList(), onAdd = onAdd, onRemove = onRemove, onOther = { otherFor = "" })
+            PhotoColorRow(path = null, chosen = loose, onRemove = onRemove, onAdd = { otherFor = "" })
         }
     }
     otherFor?.let { target ->
         var typed by remember { mutableStateOf("") }
         val already = chosen.filter { it.photoPath == target }
+        val detected = suggestions.filter { it.photoPath == target }
         AlertDialog(
             onDismissRequest = { otherFor = null },
             title = { Text("Add a color") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (detected.isNotEmpty()) {
+                        Text("Found in this photo", color = Muted, fontSize = 12.sp)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            detected.forEach { d ->
+                                androidx.compose.material3.AssistChip(
+                                    onClick = { onAdd(d); otherFor = null },
+                                    label = { Text(d.name, fontSize = 12.sp) },
+                                    leadingIcon = { Swatch(d.hex, 14) },
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = typed,
                         onValueChange = { typed = it },
@@ -774,16 +786,13 @@ private fun ColorSection(
     }
 }
 
-/** One photo (or "whole saree" when [path] is null) with its colors beside it. */
-@OptIn(ExperimentalLayoutApi::class)
+/** One photo (or "whole saree" when [path] is null): thumbnail, its chosen colors in one scrolling line, and a + button. */
 @Composable
 private fun PhotoColorRow(
     path: String?,
     chosen: List<AddSareeViewModel.ColorItem>,
-    suggestions: List<AddSareeViewModel.ColorItem>,
-    onAdd: (AddSareeViewModel.ColorItem) -> Unit,
     onRemove: (AddSareeViewModel.ColorItem) -> Unit,
-    onOther: () -> Unit,
+    onAdd: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -792,35 +801,26 @@ private fun PhotoColorRow(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (path != null) {
-                PhotoImage(path, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)), maxSide = 200)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (path == null) Text("Whole saree", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    chosen.forEach { c ->
-                        FilterChip(
-                            selected = true,
-                            onClick = { onRemove(c) },
-                            label = { Text(c.name, fontSize = 13.sp) },
-                            leadingIcon = { Swatch(c.hex) },
-                            trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${c.name}", modifier = Modifier.size(16.dp)) },
-                        )
+            if (path != null) PhotoImage(path, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), maxSide = 200)
+            else Text("Whole saree", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                chosen.forEach { c ->
+                    Surface(
+                        onClick = { onRemove(c) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = Blush,
+                    ) {
+                        Row(Modifier.padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Swatch(c.hex, 14)
+                            Text(" ${c.name} ", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PlumDark, maxLines = 1)
+                            Icon(Icons.Filled.Close, contentDescription = "Remove ${c.name}", tint = PlumDark, modifier = Modifier.size(14.dp))
+                        }
                     }
-                    suggestions.forEach { c ->
-                        androidx.compose.material3.AssistChip(
-                            onClick = { onAdd(c) },
-                            label = { Text(c.name, fontSize = 13.sp) },
-                            leadingIcon = { Swatch(c.hex) },
-                            trailingIcon = { Icon(Icons.Filled.Add, contentDescription = "Add ${c.name}", modifier = Modifier.size(16.dp)) },
-                        )
-                    }
-                    androidx.compose.material3.AssistChip(
-                        onClick = onOther,
-                        label = { Text("Other", fontSize = 13.sp) },
-                        trailingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    )
                 }
+                if (chosen.isEmpty()) Text("No color yet", color = Muted, fontSize = 13.sp)
+            }
+            androidx.compose.material3.FilledTonalIconButton(onClick = onAdd, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Add, contentDescription = "Add a color", modifier = Modifier.size(18.dp))
             }
         }
     }
