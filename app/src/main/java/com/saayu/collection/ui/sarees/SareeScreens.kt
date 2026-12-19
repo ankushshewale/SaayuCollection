@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
@@ -434,8 +435,21 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (photos.isNotEmpty()) PhotoPager(photos.map { it.filePath })
-            if (sareeColors.isNotEmpty()) ColorChips(sareeColors.distinctBy { it.colorName })
+            val photoPaths = photos.map { it.filePath }
+            val pager = rememberPagerState { photoPaths.size }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            if (photos.isNotEmpty()) PhotoPager(photoPaths, pager)
+            if (sareeColors.isNotEmpty()) {
+                // Tapping a color shows the photo of that color.
+                ColorChips(
+                    colors = sareeColors.distinctBy { it.colorName to it.photoPath },
+                    shownPhoto = photoPaths.getOrNull(pager.currentPage),
+                    onPick = { c ->
+                        val index = photoPaths.indexOf(c.photoPath)
+                        if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
+                    },
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SareeStatusPill(s.status)
                 Text(
@@ -639,8 +653,7 @@ private fun PhotoPicker(
 
 /** Swipeable photos with a "1 / 3" badge and dots, as in the saree detail design. */
 @Composable
-private fun PhotoPager(paths: List<String>) {
-    val state = rememberPagerState { paths.size }
+private fun PhotoPager(paths: List<String>, state: androidx.compose.foundation.pager.PagerState) {
     Box(Modifier.fillMaxWidth().aspectRatio(0.85f).clip(RoundedCornerShape(16.dp))) {
         HorizontalPager(state, Modifier.fillMaxSize()) { page ->
             PhotoImage(paths[page], Modifier.fillMaxSize(), maxSide = 1280)
@@ -828,13 +841,15 @@ private fun PhotoColorRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorChips(colors: List<SareeColor>) {
+private fun ColorChips(colors: List<SareeColor>, shownPhoto: String?, onPick: (SareeColor) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         colors.forEach { c ->
+            val shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto
             Surface(
+                onClick = { onPick(c) },
                 shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = if (shown) Blush else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(if (shown) 1.5.dp else 1.dp, if (shown) Plum else MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Swatch(c.colorHex, 16)
