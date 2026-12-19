@@ -40,8 +40,11 @@ class CustomerMessageTest {
 
     @Test fun statusCaptionHasDetailsButNoPrice() {
         assertEquals(
-            "Georgette Handwork (VK4498)\nColors: Teal, Mustard",
-            CustomerMessage.statusCaption("Georgette Handwork", "VK4498", listOf("Teal", "Mustard")),
+            "Georgette Handwork\nCode: VK4498\n\nBeautiful handcrafted saree\nBlouse : Digital Print\n\nColors: Teal, Mustard",
+            CustomerMessage.statusCaption(
+                "Georgette Handwork", "VK4498", listOf("Teal", "Mustard"),
+                "Beautiful handcrafted saree\nNew price 799 /-\nPrice: \u20B9949\n\nBlouse : Digital Print\nRs 700",
+            ),
         )
         assertEquals("Georgette Handwork", CustomerMessage.statusCaption("Georgette Handwork", "", emptyList()))
     }

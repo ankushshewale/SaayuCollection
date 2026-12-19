@@ -471,7 +471,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
             }
             Button(
                 onClick = {
-                    val caption = CustomerMessage.statusCaption(s.name, s.code, sareeColors.map { it.colorName })
+                    val caption = CustomerMessage.statusCaption(s.name, s.code, sareeColors.map { it.colorName }, s.notes)
                     shareToWhatsAppStatus(context, vm.photoFiles(), caption)
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp),

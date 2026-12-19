@@ -7,11 +7,18 @@ object CustomerMessage {
     /** Placeholder names, in the order the template editor offers them. */
     val placeholders = listOf("name", "code", "price", "colors", "terms")
 
-    /** Caption for a WhatsApp Status post: name, code and colors, never the price. */
-    fun statusCaption(name: String, code: String, colors: List<String>): String = buildString {
+    private val priceLine = Regex("""(?i)\u20B9|\b(price|mrp|rs\.?|inr)\b|/-""")
+
+    /**
+     * Caption for a WhatsApp Status post: name, code, the description notes and colors.
+     * Never the price: any note line that looks like a price is left out.
+     */
+    fun statusCaption(name: String, code: String, colors: List<String>, notes: String = ""): String = buildString {
         append(name.trim())
-        if (code.isNotBlank()) append(" (").append(code.trim()).append(")")
-        if (colors.isNotEmpty()) append("\nColors: ").append(colors.joinToString(", "))
+        if (code.isNotBlank()) append("\nCode: ").append(code.trim())
+        val details = notes.lines().map { it.trim() }.filter { it.isNotEmpty() && !priceLine.containsMatchIn(it) }
+        if (details.isNotEmpty()) append("\n\n").append(details.joinToString("\n"))
+        if (colors.isNotEmpty()) append("\n\nColors: ").append(colors.joinToString(", "))
     }
 
     fun render(
