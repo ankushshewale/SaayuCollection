@@ -405,7 +405,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
 }
 
 @Composable
-fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onEditTemplate: (Long) -> Unit) {
+fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onEditTemplate: (Long) -> Unit, onNewOrder: (Long) -> Unit) {
     val vm = appViewModel(key = "saree-detail-$sareeId") { SareeDetailViewModel(it, sareeId) }
     val saree by vm.saree.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
@@ -471,6 +471,9 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
             ) {
                 Icon(Icons.Filled.Share, contentDescription = null)
                 Text("  Share to Status (no price)", fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Customer ordered: new order")
             }
             OutlinedButton(onClick = { copyMessage(context, message) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Copy message for customer")

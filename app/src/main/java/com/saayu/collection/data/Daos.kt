@@ -110,3 +110,54 @@ interface MessageTemplateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(template: MessageTemplate): Long
 }
+
+@Dao
+interface CustomerDao {
+    @Query("SELECT * FROM customer ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<Customer>>
+
+    @Query("SELECT * FROM customer WHERE id = :id")
+    suspend fun get(id: Long): Customer?
+
+    @Query("SELECT * FROM customer WHERE id = :id")
+    fun observe(id: Long): Flow<Customer?>
+
+    @Insert
+    suspend fun insert(customer: Customer): Long
+
+    @Update
+    suspend fun update(customer: Customer)
+}
+
+@Dao
+interface OrderDao {
+    @Query("SELECT * FROM orders ORDER BY orderedAt DESC, id DESC")
+    fun observeAll(): Flow<List<SareeOrder>>
+
+    @Query("SELECT * FROM orders WHERE id = :id")
+    fun observe(id: Long): Flow<SareeOrder?>
+
+    @Query("SELECT * FROM orders WHERE id = :id")
+    suspend fun get(id: Long): SareeOrder?
+
+    @Insert
+    suspend fun insert(order: SareeOrder): Long
+
+    @Update
+    suspend fun update(order: SareeOrder)
+}
+
+@Dao
+interface PaymentDao {
+    @Query("SELECT * FROM payment ORDER BY paidAt")
+    fun observeAll(): Flow<List<Payment>>
+
+    @Query("SELECT * FROM payment WHERE orderId = :orderId ORDER BY paidAt, id")
+    fun observeForOrder(orderId: Long): Flow<List<Payment>>
+
+    @Query("SELECT COALESCE(SUM(amount), 0) FROM payment WHERE orderId = :orderId AND direction = 'IN'")
+    suspend fun totalReceived(orderId: Long): Int
+
+    @Insert
+    suspend fun insert(payment: Payment): Long
+}

@@ -102,6 +102,9 @@ data class SareeOrder(
     val sentToWholesalerAt: Long? = null,
     val shippedAt: Long? = null,
     val deliveredAt: Long? = null,
+    val expectedAt: Long? = null,
+    /** Not empty while the order has an open problem, such as a damaged saree. */
+    val issueNote: String = "",
 )
 
 @Entity(

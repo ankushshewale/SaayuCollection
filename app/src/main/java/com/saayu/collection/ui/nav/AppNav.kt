@@ -43,6 +43,12 @@ import com.saayu.collection.ui.sarees.AddSareeScreen
 import com.saayu.collection.ui.sarees.PasteMessageScreen
 import com.saayu.collection.ui.sarees.SareeDetailScreen
 import com.saayu.collection.ui.sarees.TemplateScreen
+import com.saayu.collection.ui.orders.NewOrderScreen
+import com.saayu.collection.ui.orders.OrderDetailScreen
+import com.saayu.collection.ui.orders.OrdersScreen
+import com.saayu.collection.ui.orders.RecordPaymentScreen
+import com.saayu.collection.ui.orders.SendWholesalerScreen
+import com.saayu.collection.ui.orders.ShippingScreen
 import com.saayu.collection.ui.sarees.SareesScreen
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.wholesalers.EditWholesalerScreen
@@ -69,12 +75,22 @@ object Routes {
     const val SAREE_EDIT = "sareeEdit/{id}"
     const val SAREE_DETAIL = "sareeDetail/{id}"
     const val TEMPLATE = "template/{id}"
+    const val ORDER_NEW = "orderNew/{id}"
+    const val ORDER_DETAIL = "order/{id}"
+    const val ORDER_PAY = "orderPay/{id}"
+    const val ORDER_SEND = "orderSend/{id}"
+    const val ORDER_SHIP = "orderShip/{id}"
 
     fun wholesalerEdit(id: Long, onboarding: Boolean = false) = "wholesalerEdit/$id/$onboarding"
     fun terms(id: Long, onboarding: Boolean = false) = "terms/$id/$onboarding"
     fun sareeEdit(id: Long) = "sareeEdit/$id"
     fun sareeDetail(id: Long) = "sareeDetail/$id"
     fun template(sareeId: Long) = "template/$sareeId"
+    fun orderNew(sareeId: Long = 0) = "orderNew/$sareeId"
+    fun order(id: Long) = "order/$id"
+    fun orderPay(id: Long) = "orderPay/$id"
+    fun orderSend(id: Long) = "orderSend/$id"
+    fun orderShip(id: Long) = "orderShip/$id"
 }
 
 class AppViewModel(c: AppContainer) : ViewModel() {
@@ -153,7 +169,9 @@ fun AppNav() {
             }
         }
         composable(Routes.ORDERS) {
-            TabScaffold(nav, Routes.ORDERS) { _ -> ComingSoon("Orders", "Order tracking arrives in the next step.") }
+            TabScaffold(nav, Routes.ORDERS) { _ ->
+                OrdersScreen(onNewOrder = { nav.navigate(Routes.orderNew()) }, onOpen = { nav.navigate(Routes.order(it)) })
+            }
         }
         composable(Routes.CUSTOMERS) {
             TabScaffold(nav, Routes.CUSTOMERS) { _ -> ComingSoon("Customers", "Customer records arrive in a later step.") }
@@ -194,7 +212,41 @@ fun AppNav() {
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.sareeEdit(it)) },
                 onEditTemplate = { nav.navigate(Routes.template(it)) },
+                onNewOrder = { nav.navigate(Routes.orderNew(it)) },
             )
+        }
+        composable(Routes.ORDER_NEW, arguments = listOf(idArg)) { entry ->
+            NewOrderScreen(
+                presetSareeId = entry.arguments?.getLong("id") ?: 0L,
+                onBack = { nav.popBackStack() },
+                onSaved = { orderId, paidInFull ->
+                    nav.navigate(if (paidInFull) Routes.orderSend(orderId) else Routes.order(orderId)) {
+                        popUpTo(Routes.ORDER_NEW) { inclusive = true }
+                    }
+                },
+            )
+        }
+        composable(Routes.ORDER_DETAIL, arguments = listOf(idArg)) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            OrderDetailScreen(
+                orderId = id,
+                onBack = { nav.popBackStack() },
+                onRecordPayment = { nav.navigate(Routes.orderPay(it)) },
+                onSend = { nav.navigate(Routes.orderSend(it)) },
+                onShip = { nav.navigate(Routes.orderShip(it)) },
+            )
+        }
+        composable(Routes.ORDER_PAY, arguments = listOf(idArg)) { entry ->
+            RecordPaymentScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.ORDER_SEND, arguments = listOf(idArg)) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            SendWholesalerScreen(id, onBack = { nav.popBackStack() }, onTracking = {
+                nav.navigate(Routes.orderShip(id)) { popUpTo(Routes.ORDER_SEND) { inclusive = true } }
+            })
+        }
+        composable(Routes.ORDER_SHIP, arguments = listOf(idArg)) { entry ->
+            ShippingScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() })
         }
         composable(Routes.TEMPLATE, arguments = listOf(idArg)) { entry ->
             TemplateScreen(
