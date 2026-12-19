@@ -1,7 +1,11 @@
 package com.saayu.collection.ui.sarees
 
 import android.net.Uri
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
+import com.saayu.collection.data.MessageTemplate
+import com.saayu.collection.domain.CustomerMessage
 import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
 import com.saayu.collection.data.Saree
@@ -19,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -318,6 +323,24 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
 
     val wholesalerName = MutableStateFlow("")
 
+    /** The customer message for this saree, from the wholesaler's template. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val message: StateFlow<String> = saree.filterNotNull().flatMapLatest { s ->
+        combine(
+            c.sareeColors.observe(s.id),
+            c.templates.observe(s.wholesalerId),
+            c.wholesalers.observe(s.wholesalerId),
+        ) { colors, template, w ->
+            CustomerMessage.render(
+                template?.body ?: CustomerMessage.DEFAULT_TEMPLATE,
+                s.name, s.code, s.sellingPrice, colors.map { it.colorName }, w?.termsText.orEmpty(),
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    /** Full paths of the photos, for sharing. */
+    fun photoFiles(): List<java.io.File> = photos.value.map { c.photos.file(it.filePath) }.filter { it.exists() }
+
     val colors: StateFlow<List<SareeColor>> = c.sareeColors.observe(sareeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -342,6 +365,66 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
             // Rows go with the saree (cascade); the files need removing by hand.
             c.sareePhotos.get(s.id).forEach { c.photos.delete(it.filePath) }
             c.sarees.delete(s)
+            onDone()
+        }
+    }
+}
+
+class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) : ViewModel() {
+    private val _value = MutableStateFlow(TextFieldValue(CustomerMessage.DEFAULT_TEMPLATE))
+    val value: StateFlow<TextFieldValue> = _value.asStateFlow()
+    private val _preview = MutableStateFlow("")
+    val preview: StateFlow<String> = _preview.asStateFlow()
+    val wholesalerId = MutableStateFlow(0L)
+    val wholesalerName = MutableStateFlow("")
+
+    private var saree: Saree? = null
+    private var colors: List<String> = emptyList()
+    private var terms = ""
+    private var existingId = 0L
+
+    init {
+        viewModelScope.launch {
+            val s = c.sarees.get(sareeId) ?: return@launch
+            saree = s
+            colors = c.sareeColors.get(s.id).map { it.colorName }
+            val w = c.wholesalers.get(s.wholesalerId)
+            terms = w?.termsText.orEmpty()
+            wholesalerName.value = w?.name.orEmpty()
+            wholesalerId.value = s.wholesalerId
+            val t = c.templates.get(s.wholesalerId)
+            existingId = t?.id ?: 0L
+            _value.value = TextFieldValue(t?.body ?: CustomerMessage.DEFAULT_TEMPLATE)
+            refresh()
+        }
+    }
+
+    private fun refresh() {
+        val s = saree ?: return
+        _preview.value = CustomerMessage.render(_value.value.text, s.name, s.code, s.sellingPrice, colors, terms)
+    }
+
+    fun change(v: TextFieldValue) {
+        _value.value = v
+        refresh()
+    }
+
+    /** Puts {key} where the cursor is, replacing any selected text. */
+    fun insert(key: String) {
+        val v = _value.value
+        val token = "{$key}"
+        val start = v.selection.min
+        _value.value = TextFieldValue(v.text.replaceRange(start, v.selection.max, token), TextRange(start + token.length))
+        refresh()
+    }
+
+    fun termsCount(): Int = terms.lines().count { it.isNotBlank() }
+
+    fun save(onDone: () -> Unit) {
+        val wid = wholesalerId.value
+        if (wid == 0L) return
+        viewModelScope.launch {
+            c.templates.upsert(MessageTemplate(id = existingId, wholesalerId = wid, body = _value.value.text))
             onDone()
         }
     }

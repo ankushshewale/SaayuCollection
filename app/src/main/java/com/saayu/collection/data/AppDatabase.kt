@@ -22,4 +22,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun sareeDao(): SareeDao
     abstract fun sareePhotoDao(): SareePhotoDao
     abstract fun sareeColorDao(): SareeColorDao
+    abstract fun messageTemplateDao(): MessageTemplateDao
 }

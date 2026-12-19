@@ -15,6 +15,7 @@ class AppContainer(context: Context) {
     val sarees = db.sareeDao()
     val sareePhotos = db.sareePhotoDao()
     val sareeColors = db.sareeColorDao()
+    val templates = db.messageTemplateDao()
     val photos = PhotoStore(context)
 
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */

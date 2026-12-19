@@ -17,6 +17,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.Share
 import com.saayu.collection.ui.PhotoImage
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -403,12 +405,14 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
 }
 
 @Composable
-fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit) {
+fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onEditTemplate: (Long) -> Unit) {
     val vm = appViewModel(key = "saree-detail-$sareeId") { SareeDetailViewModel(it, sareeId) }
     val saree by vm.saree.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
     val photos by vm.photos.collectAsStateWithLifecycle()
     val sareeColors by vm.colors.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     val s = saree
 
@@ -445,6 +449,31 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit)
                     PriceCell("Your margin", Pricing.rupees(s.margin), Modifier.weight(1f))
                     PriceCell("Selling price", Pricing.rupees(s.sellingPrice), Modifier.weight(1f), highlight = true)
                 }
+            }
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Message for customer", color = Muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(
+                            "Edit template",
+                            color = Plum,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            modifier = Modifier.clickable { onEditTemplate(s.id) },
+                        )
+                    }
+                    Text(message)
+                }
+            }
+            Button(
+                onClick = { shareToWhatsAppStatus(context, vm.photoFiles()) },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null)
+                Text("  Share to Status (no price)", fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedButton(onClick = { copyMessage(context, message) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Copy message for customer")
             }
             Text("Change status", fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

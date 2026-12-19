@@ -3,6 +3,7 @@ package com.saayu.collection.data
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +23,9 @@ interface WholesalerDao {
 
     @Query("SELECT * FROM wholesaler WHERE id = :id")
     suspend fun get(id: Long): Wholesaler?
+
+    @Query("SELECT * FROM wholesaler WHERE id = :id")
+    fun observe(id: Long): Flow<Wholesaler?>
 
     @Insert
     suspend fun insert(wholesaler: Wholesaler): Long
@@ -93,4 +97,16 @@ interface SareeColorDao {
 
     @Query("DELETE FROM saree_color WHERE sareeId = :sareeId")
     suspend fun deleteForSaree(sareeId: Long)
+}
+
+@Dao
+interface MessageTemplateDao {
+    @Query("SELECT * FROM message_template WHERE wholesalerId = :wholesalerId LIMIT 1")
+    fun observe(wholesalerId: Long): Flow<MessageTemplate?>
+
+    @Query("SELECT * FROM message_template WHERE wholesalerId = :wholesalerId LIMIT 1")
+    suspend fun get(wholesalerId: Long): MessageTemplate?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(template: MessageTemplate): Long
 }
