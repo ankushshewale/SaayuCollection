@@ -75,7 +75,8 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
         viewModelScope.launch {
             val days = f.deliveryDays.toIntOrNull() ?: 8
             val margin = f.margin.toIntOrNull() ?: 0
-            val existing = loaded
+            // Re-read so terms saved on the Terms screen are not overwritten by this form's old copy.
+            val existing = loaded?.let { c.wholesalers.get(it.id) }
             val savedId = if (existing == null) {
                 val newId = c.wholesalers.insert(
                     Wholesaler(
@@ -107,8 +108,9 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
     }
 
     fun archive(onDone: () -> Unit) {
-        val w = loaded ?: return
+        val id0 = loaded?.id ?: return
         viewModelScope.launch {
+            val w = c.wholesalers.get(id0) ?: return@launch
             c.wholesalers.update(w.copy(isArchived = true))
             if (c.settings.currentWholesalerId.value == w.id) c.settings.setCurrentWholesaler(0L)
             onDone()
@@ -136,8 +138,8 @@ class TermsViewModel(private val c: AppContainer, private val id: Long) : ViewMo
     }
 
     fun save(onDone: () -> Unit) {
-        val w = loaded
         viewModelScope.launch {
+            val w = loaded?.let { c.wholesalers.get(it.id) }
             if (w != null) c.wholesalers.update(w.copy(termsText = _text.value.trim()))
             onDone()
         }
