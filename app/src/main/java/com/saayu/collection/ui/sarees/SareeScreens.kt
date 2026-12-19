@@ -401,7 +401,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                     )
                 }
             }
-            Field("Notes", form.notes, { v -> vm.change { it.copy(notes = v) } }, singleLine = false, minLines = 4)
+            NotesEditor(form.notes) { v -> vm.change { it.copy(notes = v) } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             Spacer(Modifier.height(8.dp))
         }
@@ -505,7 +505,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
             }
             if (s.notes.isNotBlank()) {
                 Text("Details", fontWeight = FontWeight.SemiBold)
-                Text(s.notes, color = MaterialTheme.colorScheme.onSurface)
+                MarkupText(s.notes)
             }
             OutlinedButton(onClick = { onEdit(s.id) }, modifier = Modifier.fillMaxWidth()) { Text("Edit saree") }
             TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
