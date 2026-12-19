@@ -9,9 +9,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.saayu.collection.ui.nav.AppNav
 import com.saayu.collection.ui.theme.SaayuTheme
@@ -31,7 +37,10 @@ class MainActivity : ComponentActivity() {
         openOrderId = intent.getLongExtra(DelayedOrderWorker.EXTRA_ORDER_ID, 0L)
         setContent {
             SaayuTheme {
-                AppNav(openOrderId = openOrderId, onOrderOpened = { openOrderId = 0L })
+                // Edge to edge turns off the system's own resizing, so lift everything above the keyboard here.
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+                    AppNav(openOrderId = openOrderId, onOrderOpened = { openOrderId = 0L })
+                }
             }
         }
         val settings = (application as SaayuApp).container.settings
