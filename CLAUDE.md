@@ -20,7 +20,7 @@ All of the steps below are built, compile, and pass `./gradlew test`. They have 
 - Saree detail: Share to WhatsApp Status without price (FileProvider), copy customer message. Template is per wholesaler (`MessageTemplate`) with {name} {code} {price} {colors} {terms}.
 - Milestone 2: New order (customer and saree pickers, color, price, received now), Orders list with filters, Order detail with timeline, Record payment, Send to wholesaler (blocked until paid in full), Shipping (courier and tracking required), mark delivered, report and resolve an issue, cancel. Order state is derived, see `OrderRules`.
 - Milestone 3: Customers tab (list, detail, edit), Pay wholesaler (owed per sent order, OUT payments, history), "Wholesalers & storage" screen (gear icon on Home) with sold-out photo clean-up, backup to one zip, restore.
-- Database is version 2. Migration 1 to 2 adds `expectedAt` and `issueNote` to `orders`. Any schema change needs a new migration (the phone holds real data).
+- Database is version 3. Migration 1 to 2 adds `expectedAt` and `issueNote` to `orders`. Migration 2 to 3 adds `app_text` (terms and the customer message template are global, the same for all wholesalers; the old per-wholesaler `termsText` and `message_template` are unused). Any schema change needs a new migration (the phone holds real data).
 
 ## Left out on purpose (not built)
 - Payment screenshot attach, "Edit format" for the wholesaler message, Track parcel link, Refund customer.

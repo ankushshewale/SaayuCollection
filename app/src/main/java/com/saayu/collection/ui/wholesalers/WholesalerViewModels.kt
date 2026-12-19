@@ -118,19 +118,13 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
     }
 }
 
-class TermsViewModel(private val c: AppContainer, private val id: Long) : ViewModel() {
+/** The terms and conditions, one text for the whole app. */
+class TermsViewModel(private val c: AppContainer, @Suppress("unused") private val id: Long) : ViewModel() {
     private val _text = MutableStateFlow("")
     val text: StateFlow<String> = _text.asStateFlow()
-    val name = MutableStateFlow("")
-    private var loaded: Wholesaler? = null
 
     init {
-        viewModelScope.launch {
-            val w = c.wholesalers.get(id) ?: return@launch
-            loaded = w
-            name.value = w.name
-            _text.value = w.termsText
-        }
+        viewModelScope.launch { _text.value = c.appTexts.get(com.saayu.collection.data.AppText.TERMS)?.value.orEmpty() }
     }
 
     fun change(value: String) {
@@ -139,8 +133,7 @@ class TermsViewModel(private val c: AppContainer, private val id: Long) : ViewMo
 
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
-            val w = loaded?.let { c.wholesalers.get(it.id) }
-            if (w != null) c.wholesalers.update(w.copy(termsText = _text.value.trim()))
+            c.appTexts.put(com.saayu.collection.data.AppText(com.saayu.collection.data.AppText.TERMS, _text.value.trim()))
             onDone()
         }
     }

@@ -160,6 +160,7 @@ fun StorageScreen(
     onBack: () -> Unit,
     onPay: (Long) -> Unit,
     onTerms: (Long) -> Unit,
+    onTemplate: () -> Unit,
     onAddWholesaler: () -> Unit,
     onManage: () -> Unit,
 ) {
@@ -214,8 +215,7 @@ fun StorageScreen(
                             }
                             if (w.wholesaler.id == currentId) StatusPill("Current", Blush, PlumDark)
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Terms & Conditions", color = Plum, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { onTerms(w.wholesaler.id) })
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Text("Pay wholesaler", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onPay(w.wholesaler.id) })
                         }
                     }
@@ -253,6 +253,11 @@ fun StorageScreen(
                 }
             }
 
+            Text("Messages for all wholesalers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onTerms(0L) }, modifier = Modifier.weight(1f).height(48.dp)) { Text("Terms & Conditions", maxLines = 1, fontSize = 13.sp) }
+                OutlinedButton(onClick = onTemplate, modifier = Modifier.weight(1f).height(48.dp)) { Text("Customer message", maxLines = 1, fontSize = 13.sp) }
+            }
             Text("Backup", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

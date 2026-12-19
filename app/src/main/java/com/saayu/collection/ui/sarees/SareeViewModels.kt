@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
+import com.saayu.collection.data.AppText
 import com.saayu.collection.data.MessageTemplate
 import com.saayu.collection.domain.CustomerMessage
 import androidx.lifecycle.viewModelScope
@@ -325,8 +326,8 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
 
     /** The wholesaler's terms and conditions, shared separately from the price message. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val terms: StateFlow<String> = saree.filterNotNull().flatMapLatest { c.wholesalers.observe(it.wholesalerId) }
-        .map { it?.termsText.orEmpty() }
+    val terms: StateFlow<String> = c.appTexts.observe(AppText.TERMS)
+        .map { it?.value.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     /** The customer message for this saree, from the wholesaler's template. */
@@ -334,12 +335,12 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
     val message: StateFlow<String> = saree.filterNotNull().flatMapLatest { s ->
         combine(
             c.sareeColors.observe(s.id),
-            c.templates.observe(s.wholesalerId),
-            c.wholesalers.observe(s.wholesalerId),
-        ) { colors, template, w ->
+            c.appTexts.observe(AppText.TEMPLATE),
+            c.appTexts.observe(AppText.TERMS),
+        ) { colors, template, terms ->
             CustomerMessage.render(
-                template?.body ?: CustomerMessage.DEFAULT_TEMPLATE,
-                s.name, s.code, s.sellingPrice, colors.map { it.colorName }, w?.termsText.orEmpty(),
+                template?.value ?: CustomerMessage.DEFAULT_TEMPLATE,
+                s.name, s.code, s.sellingPrice, colors.map { it.colorName }, terms?.value.orEmpty(),
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
@@ -391,24 +392,20 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     init {
         viewModelScope.launch {
-            val s = c.sarees.get(sareeId) ?: return@launch
+            // The sample saree is used for the preview when this is opened from Settings.
+            val s = c.sarees.get(sareeId)
+                ?: Saree(wholesalerId = 0, name = "Soft Georgette saree", code = "AB1234", wholesalePrice = 800, margin = 150)
             saree = s
-            colors = c.sareeColors.get(s.id).map { it.colorName }
-            val w = c.wholesalers.get(s.wholesalerId)
-            terms = w?.termsText.orEmpty()
-            wholesalerName.value = w?.name.orEmpty()
+            colors = if (s.id != 0L) c.sareeColors.get(s.id).map { it.colorName } else listOf("Navy Blue")
+            _value.value = TextFieldValue(c.appTexts.get(AppText.TEMPLATE)?.value ?: CustomerMessage.DEFAULT_TEMPLATE)
             // Pick up terms edited on the Terms screen while this screen stays open.
             launch {
-                c.wholesalers.observe(s.wholesalerId).collect {
-                    terms = it?.termsText.orEmpty()
+                c.appTexts.observe(AppText.TERMS).collect {
+                    terms = it?.value.orEmpty()
                     termsLines.value = termsCount()
                     refresh()
                 }
             }
-            wholesalerId.value = s.wholesalerId
-            val t = c.templates.get(s.wholesalerId)
-            existingId = t?.id ?: 0L
-            _value.value = TextFieldValue(t?.body ?: CustomerMessage.DEFAULT_TEMPLATE)
             refresh()
         }
     }
@@ -437,10 +434,8 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
     fun termsCount(): Int = terms.lines().count { it.isNotBlank() }
 
     fun save(onDone: () -> Unit) {
-        val wid = wholesalerId.value
-        if (wid == 0L) return
         viewModelScope.launch {
-            c.templates.upsert(MessageTemplate(id = existingId, wholesalerId = wid, body = _value.value.text))
+            c.appTexts.put(AppText(AppText.TEMPLATE, _value.value.text))
             onDone()
         }
     }

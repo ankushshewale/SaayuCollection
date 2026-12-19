@@ -69,6 +69,15 @@ data class SareeColor(
     val source: ColorSource = ColorSource.TYPED,
 )
 
+/** Settings text that is the same for the whole app, such as the terms and the customer message. */
+@Entity(tableName = "app_text")
+data class AppText(@PrimaryKey val key: String, val value: String) {
+    companion object {
+        const val TERMS = "terms"
+        const val TEMPLATE = "template"
+    }
+}
+
 @Entity(tableName = "customer")
 data class Customer(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

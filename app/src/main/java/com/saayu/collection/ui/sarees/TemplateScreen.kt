@@ -33,15 +33,13 @@ import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
 
-/** Edit the customer message template for the wholesaler of this saree, with a live preview. */
+/** Edit the customer message template, the same for every wholesaler, with a live preview. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Unit) {
     val vm = appViewModel(key = "template-$sareeId") { TemplateViewModel(it, sareeId) }
     val value by vm.value.collectAsStateWithLifecycle()
     val preview by vm.preview.collectAsStateWithLifecycle()
-    val wholesalerId by vm.wholesalerId.collectAsStateWithLifecycle()
-    val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
     val termsLines by vm.termsLines.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -52,7 +50,7 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
                     onClick = { vm.save(onBack) },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Save template", fontWeight = FontWeight.SemiBold) }
-                TextButton(onClick = { onEditTerms(wholesalerId) }, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { onEditTerms(0L) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Edit Terms & Conditions")
                 }
             }
@@ -75,13 +73,11 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
                     AssistChip(onClick = { vm.insert(key) }, label = { Text("{$key}", color = Plum) })
                 }
             }
-            if (wholesalerName.isNotBlank()) {
-                Text(
-                    if (termsLines == 0) "No terms saved for $wholesalerName yet. Tap Edit Terms & Conditions and paste them."
-                    else "Terms for $wholesalerName: {terms} adds $termsLines lines",
-                    color = Muted, fontSize = 13.sp,
-                )
-            }
+            Text(
+                if (termsLines == 0) "No terms saved yet. Tap Edit Terms & Conditions and paste them."
+                else "{terms} adds your terms ($termsLines lines)",
+                color = Muted, fontSize = 13.sp,
+            )
             Text("Preview", color = Muted, fontWeight = FontWeight.SemiBold)
             Surface(
                 shape = RoundedCornerShape(16.dp),

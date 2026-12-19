@@ -298,6 +298,7 @@ fun AppNav(openOrderId: Long = 0L, onOrderOpened: () -> Unit = {}) {
                 onBack = { nav.popBackStack() },
                 onPay = { nav.navigate(Routes.payWholesaler(it)) },
                 onTerms = { nav.navigate(Routes.terms(it, false)) },
+                onTemplate = { nav.navigate(Routes.template(0L)) },
                 onAddWholesaler = { nav.navigate(Routes.wholesalerEdit(0)) },
                 onManage = { nav.navigate(Routes.WHOLESALERS) },
             )

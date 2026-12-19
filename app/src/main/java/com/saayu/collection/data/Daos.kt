@@ -122,6 +122,18 @@ interface MessageTemplateDao {
 }
 
 @Dao
+interface AppTextDao {
+    @Query("SELECT * FROM app_text WHERE `key` = :key")
+    fun observe(key: String): Flow<AppText?>
+
+    @Query("SELECT * FROM app_text WHERE `key` = :key")
+    suspend fun get(key: String): AppText?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(text: AppText)
+}
+
+@Dao
 interface CustomerDao {
     @Query("SELECT * FROM customer ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<Customer>>

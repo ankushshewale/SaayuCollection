@@ -102,9 +102,6 @@ fun EditWholesalerScreen(
                         .height(52.dp),
                 ) { Text(if (onboarding) "Save and continue" else "Save", fontWeight = FontWeight.SemiBold) }
                 if (!onboarding && id != 0L) {
-                    OutlinedButton(onClick = { onEditTerms(id) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Edit terms and conditions")
-                    }
                     TextButton(onClick = { confirmArchive = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Archive wholesaler", color = Muted)
                     }
@@ -184,7 +181,6 @@ fun EditWholesalerScreen(
 fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () -> Unit) {
     val vm = appViewModel(key = "terms-$id") { TermsViewModel(it, id) }
     val text by vm.text.collectAsStateWithLifecycle()
-    val name by vm.name.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = { BackTopBar("Terms and conditions", if (onboarding) null else onBack) },
@@ -217,7 +213,7 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "Paste the terms $name sends. They can be added to the message you send to customers.",
+                "Your terms and conditions, the same for every wholesaler. Customers get them when they are ready to order.",
                 color = Muted,
             )
             com.saayu.collection.ui.sarees.NotesEditor(text, label = "Terms and conditions", minLines = 10) { vm.change(it) }

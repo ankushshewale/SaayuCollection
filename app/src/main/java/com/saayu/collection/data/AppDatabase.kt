@@ -15,8 +15,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SareeOrder::class,
         Payment::class,
         MessageTemplate::class,
+        AppText::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -28,8 +29,18 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun customerDao(): CustomerDao
     abstract fun orderDao(): OrderDao
     abstract fun paymentDao(): PaymentDao
+    abstract fun appTextDao(): AppTextDao
 
     companion object {
+        /** Terms and the customer message become one setting for the whole app; keep what was saved. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `app_text` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))")
+                db.execSQL("INSERT INTO app_text (`key`, `value`) SELECT 'terms', termsText FROM wholesaler WHERE termsText != '' ORDER BY id LIMIT 1")
+                db.execSQL("INSERT INTO app_text (`key`, `value`) SELECT 'template', body FROM message_template ORDER BY id LIMIT 1")
+            }
+        }
+
         /** Orders gain an expected delivery date and an issue note. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
