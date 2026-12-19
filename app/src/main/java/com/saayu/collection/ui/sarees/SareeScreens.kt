@@ -2,8 +2,25 @@ package com.saayu.collection.ui.sarees
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import com.saayu.collection.ui.PhotoImage
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -98,6 +115,7 @@ fun SareesScreen(
     val query by vm.query.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val total by vm.totalCount.collectAsStateWithLifecycle()
+    val covers by vm.covers.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -148,28 +166,31 @@ fun SareesScreen(
                     )
                 }
             }
-            items(sarees, key = { it.id }) { saree -> SareeCard(saree) { onOpenSaree(saree.id) } }
+            items(sarees, key = { it.id }) { saree -> SareeCard(saree, covers[saree.id]) { onOpenSaree(saree.id) } }
         }
     }
 }
 
 @Composable
-private fun SareeCard(saree: Saree, onClick: () -> Unit) {
+private fun SareeCard(saree: Saree, cover: String?, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = RoundedCornerShape(16.dp),
     ) {
-        // Photos arrive in the next step; until then a soft placeholder is shown.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1.2f)
-                .background(Blush),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(saree.name.take(1).uppercase(), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Plum)
+        if (cover != null) {
+            PhotoImage(cover, Modifier.fillMaxWidth().aspectRatio(1.2f))
+        } else {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.2f)
+                    .background(Blush),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(saree.name.take(1).uppercase(), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Plum)
+            }
         }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(saree.name, fontWeight = FontWeight.Bold, maxLines = 2, fontSize = 14.sp)
@@ -246,6 +267,11 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val error by vm.error.collectAsStateWithLifecycle()
     val wholesalers by vm.wholesalers.collectAsStateWithLifecycle()
     val fromMessage by vm.readFromMessage.collectAsStateWithLifecycle()
+    val photos by vm.photos.collectAsStateWithLifecycle()
+    val importing by vm.importing.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        vm.addPhotos(uris)
+    }
 
     Scaffold(
         topBar = { BackTopBar(if (sareeId == 0L) "New saree" else "Edit saree", onBack) },
@@ -280,6 +306,13 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                         .padding(12.dp),
                 )
             }
+            PhotoPicker(
+                photos = photos,
+                importing = importing,
+                onAdd = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onRemove = vm::removePhoto,
+                onMakeCover = vm::makeCover,
+            )
             if (wholesalers.size > 1) {
                 Text("Wholesaler", fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -358,6 +391,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit)
     val vm = appViewModel(key = "saree-detail-$sareeId") { SareeDetailViewModel(it, sareeId) }
     val saree by vm.saree.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
+    val photos by vm.photos.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     val s = saree
 
@@ -373,6 +407,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (photos.isNotEmpty()) PhotoPager(photos.map { it.filePath })
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SareeStatusPill(s.status)
                 Text(
@@ -448,5 +483,116 @@ private fun PriceCell(label: String, value: String, modifier: Modifier, highligh
             fontSize = 17.sp,
             color = if (highlight) PlumDark else MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+/** Photo grid on the add / edit form. The first photo is the cover; tap a photo to make it the cover. */
+@Composable
+private fun PhotoPicker(
+    photos: List<AddSareeViewModel.PhotoItem>,
+    importing: Boolean,
+    onAdd: () -> Unit,
+    onRemove: (AddSareeViewModel.PhotoItem) -> Unit,
+    onMakeCover: (AddSareeViewModel.PhotoItem) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Photos", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (photos.isNotEmpty()) Text("${photos.size} added", color = Muted, fontSize = 13.sp)
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            lazyItems(photos, key = { it.path }) { p ->
+                val isCover = p == photos.first()
+                Box(
+                    Modifier
+                        .size(104.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(if (isCover) 3.dp else 0.dp, if (isCover) Plum else Color.Transparent, RoundedCornerShape(14.dp))
+                        .clickable { onMakeCover(p) },
+                ) {
+                    PhotoImage(p.path, Modifier.fillMaxSize(), maxSide = 300)
+                    if (isCover) {
+                        Text(
+                            "Cover",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(6.dp)
+                                .background(Plum, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { onRemove(p) },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(26.dp)
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Remove photo", tint = Color.White, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            item {
+                Surface(
+                    onClick = onAdd,
+                    enabled = !importing,
+                    shape = RoundedCornerShape(14.dp),
+                    color = Blush,
+                    modifier = Modifier.size(104.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (importing) {
+                            CircularProgressIndicator(Modifier.size(28.dp), color = Plum, strokeWidth = 3.dp)
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = Plum)
+                                Text("Add photos", color = PlumDark, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (photos.size > 1) Text("The cover is shown on the list. Tap a photo to make it the cover.", color = Muted, fontSize = 12.sp)
+    }
+}
+
+/** Swipeable photos with a "1 / 3" badge and dots, as in the saree detail design. */
+@Composable
+private fun PhotoPager(paths: List<String>) {
+    val state = rememberPagerState { paths.size }
+    Box(Modifier.fillMaxWidth().aspectRatio(0.85f).clip(RoundedCornerShape(16.dp))) {
+        HorizontalPager(state, Modifier.fillMaxSize()) { page ->
+            PhotoImage(paths[page], Modifier.fillMaxSize(), maxSide = 1280)
+        }
+        if (paths.size > 1) {
+            Text(
+                "${state.currentPage + 1} / ${paths.size}",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                repeat(paths.size) { i ->
+                    Box(
+                        Modifier
+                            .size(if (i == state.currentPage) 9.dp else 7.dp)
+                            .background(if (i == state.currentPage) Color.White else Color.White.copy(alpha = 0.5f), CircleShape),
+                    )
+                }
+            }
+        }
     }
 }

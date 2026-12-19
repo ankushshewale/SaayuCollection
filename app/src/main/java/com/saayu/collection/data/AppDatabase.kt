@@ -20,4 +20,5 @@ import androidx.room.RoomDatabase
 abstract class AppDatabase : RoomDatabase() {
     abstract fun wholesalerDao(): WholesalerDao
     abstract fun sareeDao(): SareeDao
+    abstract fun sareePhotoDao(): SareePhotoDao
 }

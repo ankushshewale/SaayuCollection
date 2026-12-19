@@ -57,3 +57,25 @@ interface SareeDao {
     @Delete
     suspend fun delete(saree: Saree)
 }
+
+@Dao
+interface SareePhotoDao {
+    @Query("SELECT * FROM saree_photo WHERE sareeId = :sareeId ORDER BY sortOrder, id")
+    fun observe(sareeId: Long): Flow<List<SareePhoto>>
+
+    @Query("SELECT * FROM saree_photo WHERE sareeId = :sareeId ORDER BY sortOrder, id")
+    suspend fun get(sareeId: Long): List<SareePhoto>
+
+    /** Every photo, cover first per saree; the list screen picks the first of each saree. */
+    @Query("SELECT * FROM saree_photo ORDER BY sareeId, sortOrder, id")
+    fun observeAll(): Flow<List<SareePhoto>>
+
+    @Insert
+    suspend fun insert(photo: SareePhoto): Long
+
+    @Query("DELETE FROM saree_photo WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE saree_photo SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setOrder(id: Long, sortOrder: Int)
+}

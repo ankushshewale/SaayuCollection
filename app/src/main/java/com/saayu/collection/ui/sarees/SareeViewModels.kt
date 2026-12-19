@@ -1,9 +1,11 @@
 package com.saayu.collection.ui.sarees
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
 import com.saayu.collection.data.Saree
+import com.saayu.collection.data.SareePhoto
 import com.saayu.collection.data.SareeStatus
 import com.saayu.collection.data.Wholesaler
 import com.saayu.collection.domain.ParsedSaree
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -36,6 +39,11 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
     private val allSarees: StateFlow<List<Saree>> = currentId
         .flatMapLatest { c.sarees.observe(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Cover photo path for each saree that has photos, keyed by saree id. */
+    val covers: StateFlow<Map<Long, String>> = c.sareePhotos.observeAll()
+        .map { photos -> photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -110,8 +118,17 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         }
     }
 
+    /** A photo on the form. id is 0 until it has been saved to the database. */
+    data class PhotoItem(val id: Long, val path: String)
+
     private val _form = MutableStateFlow(Form())
     val form: StateFlow<Form> = _form.asStateFlow()
+    private val _photos = MutableStateFlow<List<PhotoItem>>(emptyList())
+    val photos: StateFlow<List<PhotoItem>> = _photos.asStateFlow()
+    private val _importing = MutableStateFlow(false)
+    val importing: StateFlow<Boolean> = _importing.asStateFlow()
+    private val removedPhotos = mutableListOf<PhotoItem>()
+    private var saved = false
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
     private val _readFromMessage = MutableStateFlow(false)
@@ -130,6 +147,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         if (sareeId != 0L) {
             val s = c.sarees.get(sareeId) ?: return
             createdAt = s.createdAt
+            _photos.value = c.sareePhotos.get(sareeId).map { PhotoItem(it.id, it.filePath) }
             _form.value = Form(
                 name = s.name,
                 code = s.code,
@@ -163,6 +181,35 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         _error.value = null
     }
 
+    /** Compresses and copies the picked photos into the app folder, then adds them to the form. */
+    fun addPhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _importing.value = true
+            var failed = 0
+            for (uri in uris) {
+                val path = c.photos.import(uri)
+                if (path == null) failed++ else _photos.value = _photos.value + PhotoItem(0, path)
+            }
+            _importing.value = false
+            if (failed > 0) _error.value = "$failed photo(s) could not be read"
+        }
+    }
+
+    fun removePhoto(item: PhotoItem) {
+        _photos.value = _photos.value - item
+        if (item.id == 0L) c.photos.delete(item.path) else removedPhotos += item
+    }
+
+    fun makeCover(item: PhotoItem) {
+        _photos.value = listOf(item) + (_photos.value - item)
+    }
+
+    override fun onCleared() {
+        // Leaving without saving: forget the photos copied during this visit.
+        if (!saved) _photos.value.filter { it.id == 0L }.forEach { c.photos.delete(it.path) }
+    }
+
     fun save(onDone: (Long) -> Unit) {
         val f = _form.value
         val price = f.price.toIntOrNull()
@@ -191,6 +238,21 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                     c.sarees.update(saree)
                     sareeId
                 }
+                removedPhotos.forEach {
+                    c.sareePhotos.delete(it.id)
+                    c.photos.delete(it.path)
+                }
+                removedPhotos.clear()
+                _photos.value = _photos.value.mapIndexed { index, p ->
+                    if (p.id == 0L) {
+                        val newId = c.sareePhotos.insert(SareePhoto(sareeId = id, filePath = p.path, isCompressed = true, sortOrder = index))
+                        p.copy(id = newId)
+                    } else {
+                        c.sareePhotos.setOrder(p.id, index)
+                        p
+                    }
+                }
+                saved = true
                 onDone(id)
             }
         }
@@ -202,6 +264,9 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val wholesalerName = MutableStateFlow("")
+
+    val photos: StateFlow<List<SareePhoto>> = c.sareePhotos.observe(sareeId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         viewModelScope.launch {
@@ -218,6 +283,8 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
     fun delete(onDone: () -> Unit) {
         val s = saree.value ?: return
         viewModelScope.launch {
+            // Rows go with the saree (cascade); the files need removing by hand.
+            c.sareePhotos.get(s.id).forEach { c.photos.delete(it.filePath) }
             c.sarees.delete(s)
             onDone()
         }
