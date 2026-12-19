@@ -416,6 +416,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
     val photos by vm.photos.collectAsStateWithLifecycle()
     val sareeColors by vm.colors.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val terms by vm.terms.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     val s = saree
@@ -466,7 +467,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                             modifier = Modifier.clickable { onEditTemplate(s.id) },
                         )
                     }
-                    Text(message)
+                    Text(message, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
             Button(
@@ -474,16 +475,26 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                     val caption = CustomerMessage.statusCaption(s.name, s.code, sareeColors.map { it.colorName }, s.notes)
                     shareToWhatsAppStatus(context, vm.photoFiles(), caption)
                 },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp),
             ) {
-                Icon(Icons.Filled.Share, contentDescription = null)
-                Text("  Share to Status (no price)", fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("  Share to Status", fontWeight = FontWeight.SemiBold)
             }
-            OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Customer ordered: new order")
-            }
-            OutlinedButton(onClick = { copyMessage(context, message) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Copy message for customer")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.weight(1f).height(40.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text("New order", fontSize = 13.sp, maxLines = 1)
+                }
+                OutlinedButton(onClick = { copyMessage(context, message) }, modifier = Modifier.weight(1f).height(40.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text("Copy message", fontSize = 13.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Edit template.", android.widget.Toast.LENGTH_LONG).show()
+                        else copyMessage(context, terms.trim())
+                    },
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) { Text("Copy terms", fontSize = 13.sp, maxLines = 1) }
             }
             Text("Change status", fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

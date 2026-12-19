@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.saayu.collection.domain.ContactInfo
 import com.saayu.collection.domain.ContactParsing
 import kotlinx.coroutines.Dispatchers
@@ -52,19 +53,27 @@ private suspend fun readContact(context: Context, contactUri: Uri): ContactInfo?
         var city = ""
         var pincode = ""
         var formatted = ""
+        val labels = linkedMapOf<String, String>()
         val contactId = ContentUris.parseId(contactUri)
         resolver.query(
             ContactsContract.Data.CONTENT_URI,
             arrayOf(
                 ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1, ContactsContract.Data.DATA2,
                 ContactsContract.Data.DATA4, ContactsContract.Data.DATA7, ContactsContract.Data.DATA9,
+                ContactsContract.Data.DATA3, ContactsContract.Data.IS_PRIMARY,
             ),
             "${ContactsContract.Data.CONTACT_ID} = ?", arrayOf(contactId.toString()), null,
         )?.use { c ->
             while (c.moveToNext()) {
                 when (c.getString(0)) {
                     ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE ->
+                    {
                         phones += (c.getString(1).orEmpty() to c.getInt(2))
+                        val key = ContactParsing.normalizeMobile(c.getString(1).orEmpty())
+                        var label = ContactParsing.typeName(c.getInt(2), c.getString(6).orEmpty())
+                        if (c.getInt(7) != 0) label += ", primary"
+                        labels[key] = labels[key] ?: label
+                    }
                     ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE -> if (formatted.isEmpty() && street.isEmpty()) {
                         formatted = c.getString(1).orEmpty()
                         street = c.getString(3).orEmpty()
@@ -76,7 +85,7 @@ private suspend fun readContact(context: Context, contactUri: Uri): ContactInfo?
         }
         // Without a separate street, keep the whole formatted address.
         val address = street.ifBlank { formatted.replace("\n", ", ") }
-        ContactInfo(name, ContactParsing.orderPhones(phones), address.trim(), city.trim(), pincode.filter { it.isDigit() })
+        ContactInfo(name, ContactParsing.orderPhones(phones), address.trim(), city.trim(), pincode.filter { it.isDigit() }, labels)
     } catch (e: Exception) {
         Log.w("ContactImport", "Could not read contact", e)
         null
@@ -148,7 +157,12 @@ fun ContactImportButton(modifier: Modifier = Modifier, onImported: (ContactInfo,
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     info.phones.forEach { number ->
-                        TextButton(onClick = { choosing = null; onImported(info, number) }, modifier = Modifier.fillMaxWidth()) { Text(number) }
+                        TextButton(onClick = { choosing = null; onImported(info, number) }, modifier = Modifier.fillMaxWidth()) {
+                            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                                Text(number)
+                                Text(info.labels[number].orEmpty(), fontSize = 12.sp, color = com.saayu.collection.ui.theme.Muted)
+                            }
+                        }
                     }
                 }
             },

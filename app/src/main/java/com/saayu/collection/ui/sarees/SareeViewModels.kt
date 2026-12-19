@@ -323,6 +323,12 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
 
     val wholesalerName = MutableStateFlow("")
 
+    /** The wholesaler's terms and conditions, shared separately from the price message. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val terms: StateFlow<String> = saree.filterNotNull().flatMapLatest { c.wholesalers.observe(it.wholesalerId) }
+        .map { it?.termsText.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
     /** The customer message for this saree, from the wholesaler's template. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val message: StateFlow<String> = saree.filterNotNull().flatMapLatest { s ->
@@ -391,6 +397,14 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
             val w = c.wholesalers.get(s.wholesalerId)
             terms = w?.termsText.orEmpty()
             wholesalerName.value = w?.name.orEmpty()
+            // Pick up terms edited on the Terms screen while this screen stays open.
+            launch {
+                c.wholesalers.observe(s.wholesalerId).collect {
+                    terms = it?.termsText.orEmpty()
+                    termsLines.value = termsCount()
+                    refresh()
+                }
+            }
             wholesalerId.value = s.wholesalerId
             val t = c.templates.get(s.wholesalerId)
             existingId = t?.id ?: 0L
@@ -417,6 +431,8 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
         _value.value = TextFieldValue(v.text.replaceRange(start, v.selection.max, token), TextRange(start + token.length))
         refresh()
     }
+
+    val termsLines = MutableStateFlow(0)
 
     fun termsCount(): Int = terms.lines().count { it.isNotBlank() }
 

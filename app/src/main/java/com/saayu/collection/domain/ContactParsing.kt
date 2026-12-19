@@ -8,6 +8,8 @@ data class ContactInfo(
     val address: String = "",
     val city: String = "",
     val pincode: String = "",
+    /** Cleaned number to a short description such as "Mobile" or "Work (main)". */
+    val labels: Map<String, String> = emptyMap(),
 )
 
 object ContactParsing {
@@ -28,6 +30,12 @@ object ContactParsing {
             .map { normalizeMobile(it.first) }
             .filter { it.isNotEmpty() }
             .distinct()
+
+    fun typeName(type: Int, custom: String): String = when (type) {
+        1 -> "Home"; 2 -> "Mobile"; 3 -> "Work"; 4 -> "Work fax"; 5 -> "Home fax"; 6 -> "Pager"
+        12 -> "Main"; 17 -> "Work mobile"; 0 -> custom.ifBlank { "Other" }
+        else -> "Other"
+    }
 
     /** ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE */
     const val MOBILE_TYPE = 2

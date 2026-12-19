@@ -42,6 +42,7 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
     val preview by vm.preview.collectAsStateWithLifecycle()
     val wholesalerId by vm.wholesalerId.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
+    val termsLines by vm.termsLines.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = { BackTopBar("Customer message", onBack) },
@@ -75,7 +76,11 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
                 }
             }
             if (wholesalerName.isNotBlank()) {
-                Text("Terms for $wholesalerName: {terms} adds ${vm.termsCount()} lines", color = Muted, fontSize = 13.sp)
+                Text(
+                    if (termsLines == 0) "No terms saved for $wholesalerName yet. Tap Edit Terms & Conditions and paste them."
+                    else "Terms for $wholesalerName: {terms} adds $termsLines lines",
+                    color = Muted, fontSize = 13.sp,
+                )
             }
             Text("Preview", color = Muted, fontWeight = FontWeight.SemiBold)
             Surface(
