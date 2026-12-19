@@ -220,13 +220,7 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
                 "Paste the terms $name sends. They can be added to the message you send to customers.",
                 color = Muted,
             )
-            Field(
-                "Terms and conditions",
-                text,
-                vm::change,
-                singleLine = false,
-                minLines = 10,
-            )
+            com.saayu.collection.ui.sarees.NotesEditor(text, label = "Terms and conditions", minLines = 10) { vm.change(it) }
         }
     }
 }

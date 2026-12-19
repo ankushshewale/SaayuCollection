@@ -50,7 +50,7 @@ import com.saayu.collection.ui.theme.Plum
 
 /** The saree details box with a WhatsApp style toolbar and a preview of how it will look. */
 @Composable
-fun NotesEditor(notes: String, onChange: (String) -> Unit) {
+fun NotesEditor(notes: String, label: String = "Details", minLines: Int = 5, onChange: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(notes)) }
     // The saree loads after the screen opens, so pick up text that arrives from outside.
     LaunchedEffect(notes) {
@@ -64,7 +64,7 @@ fun NotesEditor(notes: String, onChange: (String) -> Unit) {
     fun lines(kind: LinePrefix) = apply(WhatsAppMarkup.toggleLinePrefix(value.text, value.selection.min, value.selection.max, kind))
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Details", fontWeight = FontWeight.SemiBold)
+        Text(label, fontWeight = FontWeight.SemiBold)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             ToolButton(Icons.Filled.FormatBold, "Bold") { inline(WhatsAppMarkup.BOLD) }
             ToolButton(Icons.Filled.FormatItalic, "Italic") { inline(WhatsAppMarkup.ITALIC) }
@@ -81,7 +81,7 @@ fun NotesEditor(notes: String, onChange: (String) -> Unit) {
                 if (it.text != notes) onChange(it.text)
             },
             modifier = Modifier.fillMaxWidth(),
-            minLines = 5,
+            minLines = minLines,
             shape = RoundedCornerShape(12.dp),
             supportingText = { Text("Select text, then tap a style. Shared exactly like this on WhatsApp.") },
         )
