@@ -1,8 +1,14 @@
 package com.saayu.collection.ui
 
+import android.Manifest
+import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -32,8 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Reads the contact the person picked. The system contact picker gives this app access to that
- * one contact only, so no contacts permission is needed.
+ * Reads the contact the person picked: name, mobile numbers and address. Needs the contacts
+ * permission; without it only the phone-number picker below can be used.
  */
 private suspend fun readContact(context: Context, contactUri: Uri): ContactInfo? = withContext(Dispatchers.IO) {
     try {
@@ -46,14 +52,14 @@ private suspend fun readContact(context: Context, contactUri: Uri): ContactInfo?
         var city = ""
         var pincode = ""
         var formatted = ""
-        val dataUri = Uri.withAppendedPath(contactUri, ContactsContract.Contacts.Data.CONTENT_DIRECTORY)
+        val contactId = ContentUris.parseId(contactUri)
         resolver.query(
-            dataUri,
+            ContactsContract.Data.CONTENT_URI,
             arrayOf(
                 ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1, ContactsContract.Data.DATA2,
                 ContactsContract.Data.DATA4, ContactsContract.Data.DATA7, ContactsContract.Data.DATA9,
             ),
-            null, null, null,
+            "${ContactsContract.Data.CONTACT_ID} = ?", arrayOf(contactId.toString()), null,
         )?.use { c ->
             while (c.moveToNext()) {
                 when (c.getString(0)) {
@@ -72,6 +78,24 @@ private suspend fun readContact(context: Context, contactUri: Uri): ContactInfo?
         val address = street.ifBlank { formatted.replace("\n", ", ") }
         ContactInfo(name, ContactParsing.orderPhones(phones), address.trim(), city.trim(), pincode.filter { it.isDigit() })
     } catch (e: Exception) {
+        Log.w("ContactImport", "Could not read contact", e)
+        null
+    }
+}
+
+/** Name and number from a row of the phone-number picker, which needs no permission. */
+private suspend fun readPickedNumber(context: Context, row: Uri): ContactInfo? = withContext(Dispatchers.IO) {
+    try {
+        context.contentResolver.query(
+            row,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, null,
+        )?.use {
+            if (!it.moveToFirst()) return@use null
+            ContactInfo(it.getString(0).orEmpty(), ContactParsing.orderPhones(listOf(it.getString(1).orEmpty() to ContactParsing.MOBILE_TYPE)))
+        }
+    } catch (e: Exception) {
+        Log.w("ContactImport", "Could not read picked number", e)
         null
     }
 }
@@ -87,18 +111,32 @@ fun ContactImportButton(modifier: Modifier = Modifier, onImported: (ContactInfo,
     var choosing by remember { mutableStateOf<ContactInfo?>(null) }
     var failed by remember { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
-        if (uri != null) scope.launch {
-            val info = readContact(context, uri)
-            when {
-                info == null || info.name.isBlank() -> failed = true
-                info.phones.size > 1 -> choosing = info
-                else -> onImported(info, info.phones.firstOrNull().orEmpty())
-            }
+    fun handle(info: ContactInfo?) {
+        when {
+            info == null || info.name.isBlank() -> failed = true
+            info.phones.size > 1 -> choosing = info
+            else -> onImported(info, info.phones.firstOrNull().orEmpty())
         }
     }
 
-    OutlinedButton(onClick = { picker.launch(null) }, modifier = modifier.fillMaxWidth().height(48.dp)) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
+        if (uri != null) scope.launch { handle(readContact(context, uri)) }
+    }
+    // Without the contacts permission, pick one phone number instead (name and number only).
+    val numberPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.data?.let { row -> scope.launch { handle(readPickedNumber(context, row)) } }
+    }
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) picker.launch(null)
+        else numberPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+    }
+
+    OutlinedButton(
+        onClick = {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) picker.launch(null)
+            else askPermission.launch(Manifest.permission.READ_CONTACTS)
+        }, modifier = modifier.fillMaxWidth().height(48.dp),
+    ) {
         Icon(Icons.Filled.Contacts, contentDescription = null)
         Text("  Import from contacts")
     }
