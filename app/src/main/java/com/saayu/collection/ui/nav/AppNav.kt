@@ -1,0 +1,276 @@
+package com.saayu.collection.ui.nav
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.saayu.collection.AppContainer
+import com.saayu.collection.ui.appViewModel
+import com.saayu.collection.ui.home.HomeScreen
+import com.saayu.collection.ui.onboarding.WelcomeScreen
+import com.saayu.collection.ui.sarees.AddSareeScreen
+import com.saayu.collection.ui.sarees.PasteMessageScreen
+import com.saayu.collection.ui.sarees.SareeDetailScreen
+import com.saayu.collection.ui.sarees.SareesScreen
+import com.saayu.collection.ui.theme.Muted
+import com.saayu.collection.ui.wholesalers.EditWholesalerScreen
+import com.saayu.collection.ui.wholesalers.OnboardDoneScreen
+import com.saayu.collection.ui.wholesalers.TermsScreen
+import com.saayu.collection.ui.wholesalers.WholesalerSwitcherSheet
+import com.saayu.collection.ui.wholesalers.WholesalersScreen
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+object Routes {
+    const val WELCOME = "welcome"
+    const val HOME = "home"
+    const val SAREES = "sarees"
+    const val ORDERS = "orders"
+    const val CUSTOMERS = "customers"
+    const val WHOLESALERS = "wholesalers"
+    const val PASTE = "paste"
+    const val ONBOARD_DONE = "onboardDone"
+    const val WHOLESALER_EDIT = "wholesalerEdit/{id}/{onboarding}"
+    const val TERMS = "terms/{id}/{onboarding}"
+    const val SAREE_EDIT = "sareeEdit/{id}"
+    const val SAREE_DETAIL = "sareeDetail/{id}"
+
+    fun wholesalerEdit(id: Long, onboarding: Boolean = false) = "wholesalerEdit/$id/$onboarding"
+    fun terms(id: Long, onboarding: Boolean = false) = "terms/$id/$onboarding"
+    fun sareeEdit(id: Long) = "sareeEdit/$id"
+    fun sareeDetail(id: Long) = "sareeDetail/$id"
+}
+
+class AppViewModel(c: AppContainer) : ViewModel() {
+    /** null while loading, then true when at least one wholesaler exists. */
+    val hasWholesaler: StateFlow<Boolean?> = c.wholesalers.observeActiveCount()
+        .map<Int, Boolean?> { it > 0 }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+}
+
+private val idArg = navArgument("id") { type = NavType.LongType }
+private val onboardingArg = navArgument("onboarding") { type = NavType.BoolType }
+
+@Composable
+fun AppNav() {
+    val appVm = appViewModel { AppViewModel(it) }
+    val has by appVm.hasWholesaler.collectAsStateWithLifecycle()
+    val known = has
+    if (known == null) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        return
+    }
+    val start = remember { if (known) Routes.HOME else Routes.WELCOME }
+
+    val nav = rememberNavController()
+    NavHost(navController = nav, startDestination = start) {
+        composable(Routes.WELCOME) {
+            WelcomeScreen(onStart = { nav.navigate(Routes.wholesalerEdit(0, true)) })
+        }
+        composable(Routes.WHOLESALER_EDIT, arguments = listOf(idArg, onboardingArg)) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            val onboarding = entry.arguments?.getBoolean("onboarding") ?: false
+            EditWholesalerScreen(
+                id = id,
+                onboarding = onboarding,
+                onBack = { nav.popBackStack() },
+                onSaved = { savedId ->
+                    if (onboarding) nav.navigate(Routes.terms(savedId, true)) else nav.popBackStack()
+                },
+                onArchived = { nav.popBackStack() },
+                onEditTerms = { nav.navigate(Routes.terms(it, false)) },
+            )
+        }
+        composable(Routes.TERMS, arguments = listOf(idArg, onboardingArg)) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            val onboarding = entry.arguments?.getBoolean("onboarding") ?: false
+            TermsScreen(
+                id = id,
+                onboarding = onboarding,
+                onBack = { nav.popBackStack() },
+                onDone = {
+                    if (onboarding) nav.navigate(Routes.ONBOARD_DONE) else nav.popBackStack()
+                },
+            )
+        }
+        composable(Routes.ONBOARD_DONE) {
+            OnboardDoneScreen(onStart = {
+                nav.navigate(Routes.HOME) { popUpTo(0) { inclusive = true } }
+            })
+        }
+        composable(Routes.HOME) {
+            TabScaffold(nav, Routes.HOME) { switcher ->
+                HomeScreen(
+                    onSwitchWholesaler = switcher,
+                    onAddSaree = { nav.navigate(Routes.PASTE) },
+                    onOpenSarees = { navigateTab(nav, Routes.SAREES) },
+                )
+            }
+        }
+        composable(Routes.SAREES) {
+            TabScaffold(nav, Routes.SAREES) { switcher ->
+                SareesScreen(
+                    onSwitchWholesaler = switcher,
+                    onAddSaree = { nav.navigate(Routes.PASTE) },
+                    onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
+                )
+            }
+        }
+        composable(Routes.ORDERS) {
+            TabScaffold(nav, Routes.ORDERS) { _ -> ComingSoon("Orders", "Order tracking arrives in the next step.") }
+        }
+        composable(Routes.CUSTOMERS) {
+            TabScaffold(nav, Routes.CUSTOMERS) { _ -> ComingSoon("Customers", "Customer records arrive in a later step.") }
+        }
+        composable(Routes.WHOLESALERS) {
+            WholesalersScreen(
+                onBack = { nav.popBackStack() },
+                onAdd = { nav.navigate(Routes.wholesalerEdit(0)) },
+                onOpen = { nav.navigate(Routes.wholesalerEdit(it)) },
+            )
+        }
+        composable(Routes.PASTE) {
+            PasteMessageScreen(
+                onBack = { nav.popBackStack() },
+                onContinue = { nav.navigate(Routes.sareeEdit(0)) },
+            )
+        }
+        composable(Routes.SAREE_EDIT, arguments = listOf(idArg)) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            AddSareeScreen(
+                sareeId = id,
+                onBack = { nav.popBackStack() },
+                onSaved = { savedId ->
+                    if (id == 0L) {
+                        nav.navigate(Routes.sareeDetail(savedId)) {
+                            popUpTo(Routes.PASTE) { inclusive = true }
+                        }
+                    } else {
+                        nav.popBackStack()
+                    }
+                },
+            )
+        }
+        composable(Routes.SAREE_DETAIL, arguments = listOf(idArg)) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            SareeDetailScreen(
+                sareeId = id,
+                onBack = { nav.popBackStack() },
+                onEdit = { nav.navigate(Routes.sareeEdit(it)) },
+            )
+        }
+    }
+}
+
+private fun navigateTab(nav: NavHostController, route: String) {
+    nav.navigate(route) {
+        popUpTo(Routes.HOME) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Routes.HOME, "Home", Icons.Filled.Home),
+    Tab(Routes.SAREES, "Sarees", Icons.Filled.Checkroom),
+    Tab(Routes.ORDERS, "Orders", Icons.Filled.ReceiptLong),
+    Tab(Routes.CUSTOMERS, "Customers", Icons.Filled.People),
+)
+
+/** Bottom navigation plus the wholesaler switcher sheet, shared by the four tabs. */
+@Composable
+private fun TabScaffold(
+    nav: NavHostController,
+    current: String,
+    content: @Composable (openSwitcher: () -> Unit) -> Unit,
+) {
+    var showSwitcher by remember { mutableStateOf(false) }
+    val backStack by nav.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route ?: current
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                tabs.forEach { tab ->
+                    NavigationBarItem(
+                        selected = route == tab.route,
+                        onClick = { navigateTab(nav, tab.route) },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            content { showSwitcher = true }
+        }
+    }
+
+    if (showSwitcher) {
+        WholesalerSwitcherSheet(
+            onDismiss = { showSwitcher = false },
+            onAdd = {
+                showSwitcher = false
+                nav.navigate(Routes.wholesalerEdit(0))
+            },
+            onManage = {
+                showSwitcher = false
+                nav.navigate(Routes.WHOLESALERS)
+            },
+        )
+    }
+}
+
+@Composable
+private fun ComingSoon(title: String, message: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(message, color = Muted)
+        }
+    }
+}

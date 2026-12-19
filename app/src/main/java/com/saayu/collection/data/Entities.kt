@@ -1,0 +1,131 @@
+package com.saayu.collection.data
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+enum class SareeStatus { AVAILABLE, SOLD_OUT, NOT_POSTED }
+enum class ColorSource { TYPED, SUGGESTED }
+enum class OrderStatus { PLACED, PAID, SENT_TO_WHOLESALER, SHIPPED, DELIVERED, CANCELLED }
+enum class PaymentDirection { IN, OUT }
+enum class PayMethod { UPI, CASH, BANK_TRANSFER }
+
+@Entity(tableName = "wholesaler")
+data class Wholesaler(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val whatsappNumber: String = "",
+    val deliveryDays: Int = 8,
+    val defaultMargin: Int = 200,
+    val freeShipping: Boolean = true,
+    val termsText: String = "",
+    val isArchived: Boolean = false,
+)
+
+@Entity(
+    tableName = "saree",
+    foreignKeys = [ForeignKey(Wholesaler::class, ["id"], ["wholesalerId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("wholesalerId")],
+)
+data class Saree(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val wholesalerId: Long,
+    val name: String,
+    val code: String = "",
+    val wholesalePrice: Int,
+    val margin: Int,
+    val status: SareeStatus = SareeStatus.NOT_POSTED,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val sellingPrice: Int get() = wholesalePrice + margin
+}
+
+@Entity(
+    tableName = "saree_photo",
+    foreignKeys = [ForeignKey(Saree::class, ["id"], ["sareeId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("sareeId")],
+)
+data class SareePhoto(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sareeId: Long,
+    val filePath: String,
+    val originalUri: String = "",
+    val isCompressed: Boolean = false,
+    val sortOrder: Int = 0,
+)
+
+@Entity(
+    tableName = "saree_color",
+    foreignKeys = [ForeignKey(Saree::class, ["id"], ["sareeId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("sareeId")],
+)
+data class SareeColor(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sareeId: Long,
+    val colorName: String,
+    val colorHex: String = "",
+    val source: ColorSource = ColorSource.TYPED,
+)
+
+@Entity(tableName = "customer")
+data class Customer(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val mobile: String = "",
+    val address: String = "",
+    val city: String = "",
+    val pincode: String = "",
+    val notes: String = "",
+)
+
+@Entity(
+    tableName = "orders",
+    foreignKeys = [
+        ForeignKey(Customer::class, ["id"], ["customerId"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(Saree::class, ["id"], ["sareeId"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("customerId"), Index("sareeId")],
+)
+data class SareeOrder(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val customerId: Long,
+    val sareeId: Long,
+    val colorName: String = "",
+    val sellingPrice: Int,
+    val wholesalePrice: Int,
+    val status: OrderStatus = OrderStatus.PLACED,
+    val courier: String = "",
+    val trackingNumber: String = "",
+    val orderedAt: Long = System.currentTimeMillis(),
+    val sentToWholesalerAt: Long? = null,
+    val shippedAt: Long? = null,
+    val deliveredAt: Long? = null,
+)
+
+@Entity(
+    tableName = "payment",
+    foreignKeys = [ForeignKey(SareeOrder::class, ["id"], ["orderId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("orderId")],
+)
+data class Payment(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val orderId: Long,
+    val direction: PaymentDirection,
+    val amount: Int,
+    val method: PayMethod = PayMethod.UPI,
+    val paidAt: Long = System.currentTimeMillis(),
+    val note: String = "",
+)
+
+@Entity(
+    tableName = "message_template",
+    foreignKeys = [ForeignKey(Wholesaler::class, ["id"], ["wholesalerId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("wholesalerId")],
+)
+data class MessageTemplate(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val wholesalerId: Long,
+    val body: String,
+)

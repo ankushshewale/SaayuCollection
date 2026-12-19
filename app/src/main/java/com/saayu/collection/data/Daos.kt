@@ -1,0 +1,59 @@
+package com.saayu.collection.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+data class SareeCount(val wholesalerId: Long, val count: Int)
+
+@Dao
+interface WholesalerDao {
+    @Query("SELECT * FROM wholesaler WHERE isArchived = 0 ORDER BY name COLLATE NOCASE")
+    fun observeActive(): Flow<List<Wholesaler>>
+
+    @Query("SELECT * FROM wholesaler WHERE isArchived = 0 ORDER BY name COLLATE NOCASE")
+    suspend fun getActive(): List<Wholesaler>
+
+    @Query("SELECT COUNT(*) FROM wholesaler WHERE isArchived = 0")
+    fun observeActiveCount(): Flow<Int>
+
+    @Query("SELECT * FROM wholesaler WHERE id = :id")
+    suspend fun get(id: Long): Wholesaler?
+
+    @Insert
+    suspend fun insert(wholesaler: Wholesaler): Long
+
+    @Update
+    suspend fun update(wholesaler: Wholesaler)
+}
+
+@Dao
+interface SareeDao {
+    /** wholesalerId = 0 means all wholesalers. */
+    @Query("SELECT * FROM saree WHERE (:wholesalerId = 0 OR wholesalerId = :wholesalerId) ORDER BY createdAt DESC")
+    fun observe(wholesalerId: Long): Flow<List<Saree>>
+
+    @Query("SELECT * FROM saree WHERE id = :id")
+    fun observeOne(id: Long): Flow<Saree?>
+
+    @Query("SELECT * FROM saree WHERE id = :id")
+    suspend fun get(id: Long): Saree?
+
+    @Query("SELECT wholesalerId, COUNT(*) AS count FROM saree GROUP BY wholesalerId")
+    fun observeCounts(): Flow<List<SareeCount>>
+
+    @Query("SELECT COUNT(*) FROM saree WHERE wholesalerId = :wholesalerId AND code != '' AND code = :code COLLATE NOCASE AND id != :excludeId")
+    suspend fun countSameCode(wholesalerId: Long, code: String, excludeId: Long): Int
+
+    @Insert
+    suspend fun insert(saree: Saree): Long
+
+    @Update
+    suspend fun update(saree: Saree)
+
+    @Delete
+    suspend fun delete(saree: Saree)
+}
