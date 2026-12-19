@@ -96,8 +96,26 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
         }
     }
 
+    private val _imported = MutableStateFlow(false)
+    /** True after details were filled from a phone contact, so the screen can ask to check them. */
+    val imported: StateFlow<Boolean> = _imported.asStateFlow()
+
     fun change(f: (Form) -> Form) {
         _form.value = f(_form.value)
+        _error.value = null
+    }
+
+    /** Fills the form from a phone contact. Only empty or contact-supplied fields are replaced. */
+    fun importContact(info: com.saayu.collection.domain.ContactInfo, mobile: String) {
+        val f = _form.value
+        _form.value = f.copy(
+            name = info.name.ifBlank { f.name },
+            mobile = mobile.ifBlank { f.mobile },
+            address = info.address.ifBlank { f.address },
+            city = info.city.ifBlank { f.city },
+            pincode = info.pincode.ifBlank { f.pincode },
+        )
+        _imported.value = true
         _error.value = null
     }
 
@@ -108,6 +126,12 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
             return
         }
         viewModelScope.launch {
+            val mobile = f.mobile.trim()
+            val same = if (mobile.isEmpty()) null else c.customers.findByMobile(mobile, id)
+            if (same != null) {
+                _error.value = "${same.name} is already saved with this number"
+                return@launch
+            }
             val customer = Customer(id = id, name = f.name.trim(), mobile = f.mobile.trim(), address = f.address.trim(), city = f.city.trim(), pincode = f.pincode.trim(), notes = f.notes.trim())
             onDone(if (id == 0L) c.customers.insert(customer) else { c.customers.update(customer); id })
         }

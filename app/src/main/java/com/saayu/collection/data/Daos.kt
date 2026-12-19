@@ -132,6 +132,9 @@ interface CustomerDao {
     @Query("SELECT * FROM customer WHERE id = :id")
     fun observe(id: Long): Flow<Customer?>
 
+    @Query("SELECT * FROM customer WHERE mobile = :mobile AND mobile != '' AND id != :excludeId LIMIT 1")
+    suspend fun findByMobile(mobile: String, excludeId: Long): Customer?
+
     @Insert
     suspend fun insert(customer: Customer): Long
 

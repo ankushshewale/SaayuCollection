@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saayu.collection.domain.OrderRules
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
+import com.saayu.collection.ui.ContactImportButton
 import com.saayu.collection.ui.Field
 import com.saayu.collection.ui.StatusPill
 import com.saayu.collection.ui.appViewModel
@@ -250,6 +251,7 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
     val vm = appViewModel(key = "customer-edit-$customerId") { CustomerEditViewModel(it, customerId) }
     val form by vm.form.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val imported by vm.imported.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = { BackTopBar(if (customerId == 0L) "New customer" else "Edit customer", onBack) },
@@ -263,6 +265,15 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
             Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            ContactImportButton { info, mobile -> vm.importContact(info, mobile) }
+            if (imported) {
+                Text(
+                    "Filled from your contacts. Please check the details.",
+                    color = PlumDark,
+                    fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().background(Blush, RoundedCornerShape(12.dp)).padding(12.dp),
+                )
+            }
             Field("Name", form.name, { v -> vm.change { it.copy(name = v) } })
             Field("Mobile", form.mobile, { v -> vm.change { it.copy(mobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
             Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 3)

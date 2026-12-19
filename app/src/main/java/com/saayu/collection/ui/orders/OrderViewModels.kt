@@ -114,6 +114,8 @@ class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long, preset
     fun createCustomer(name: String, mobile: String, address: String, city: String, pincode: String) {
         if (name.isBlank()) return
         viewModelScope.launch {
+            // The same number is the same person: pick the saved customer instead of making a second one.
+            c.customers.findByMobile(mobile.trim(), 0)?.let { pickCustomer(it); return@launch }
             val customer = Customer(name = name.trim(), mobile = mobile.trim(), address = address.trim(), city = city.trim(), pincode = pincode.trim())
             pickCustomer(customer.copy(id = c.customers.insert(customer)))
         }

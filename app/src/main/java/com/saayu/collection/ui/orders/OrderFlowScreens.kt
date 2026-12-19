@@ -48,6 +48,7 @@ import com.saayu.collection.data.Saree
 import com.saayu.collection.domain.OrderRules
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
+import com.saayu.collection.ui.ContactImportButton
 import com.saayu.collection.ui.Field
 import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.digitsOnly
@@ -186,6 +187,13 @@ private fun CustomerDialog(
         text = {
             if (adding) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ContactImportButton { info, number ->
+                        name = info.name
+                        mobile = number
+                        if (info.address.isNotBlank()) address = info.address
+                        if (info.city.isNotBlank()) city = info.city
+                        if (info.pincode.isNotBlank()) pincode = info.pincode
+                    }
                     Field("Name", name, { name = it })
                     Field("Mobile", mobile, { mobile = digitsOnly(it) }, keyboardType = KeyboardType.Phone)
                     Field("Address", address, { address = it }, singleLine = false, minLines = 2)
