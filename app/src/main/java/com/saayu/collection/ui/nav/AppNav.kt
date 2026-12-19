@@ -116,7 +116,7 @@ private val idArg = navArgument("id") { type = NavType.LongType }
 private val onboardingArg = navArgument("onboarding") { type = NavType.BoolType }
 
 @Composable
-fun AppNav() {
+fun AppNav(openOrderId: Long = 0L, onOrderOpened: () -> Unit = {}) {
     val appVm = appViewModel { AppViewModel(it) }
     val has by appVm.hasWholesaler.collectAsStateWithLifecycle()
     val known = has
@@ -127,6 +127,13 @@ fun AppNav() {
     val start = remember { if (known) Routes.HOME else Routes.WELCOME }
 
     val nav = rememberNavController()
+    // A delayed-order notification was tapped: open that order on top of the current screen.
+    androidx.compose.runtime.LaunchedEffect(openOrderId) {
+        if (openOrderId != 0L) {
+            nav.navigate(Routes.order(openOrderId))
+            onOrderOpened()
+        }
+    }
     NavHost(navController = nav, startDestination = start) {
         composable(Routes.WELCOME) {
             WelcomeScreen(onStart = { nav.navigate(Routes.wholesalerEdit(0, true)) })

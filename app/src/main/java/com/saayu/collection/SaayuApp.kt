@@ -55,6 +55,7 @@ class SaayuApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        DelayedOrderWorker.schedule(this)
         CoroutineScope(Dispatchers.IO).launch {
             if (container.settings.autoCleanSoldOut.value) container.cleanOldPhotos()
         }

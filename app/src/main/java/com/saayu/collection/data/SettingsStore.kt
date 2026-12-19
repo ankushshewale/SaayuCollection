@@ -34,7 +34,20 @@ class SettingsStore(context: Context) {
         _lastBackup.value = time
     }
 
+    /** Ids of orders already notified as delayed. */
+    var alertedOrderIds: Set<Long>
+        get() = prefs.getStringSet(KEY_ALERTED, emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
+        set(value) = prefs.edit().putStringSet(KEY_ALERTED, value.map { it.toString() }.toSet()).apply()
+
+    /** True once the notification permission has been asked for. */
+    var askedNotificationPermission: Boolean
+        get() = prefs.getBoolean(KEY_ASKED_NOTIF, false)
+        set(value) = prefs.edit().putBoolean(KEY_ASKED_NOTIF, value).apply()
+
     private companion object {
+        const val KEY_ALERTED = "alerted_order_ids"
+        const val KEY_ASKED_NOTIF = "asked_notification_permission"
+
         const val KEY_LAST_BACKUP = "last_backup"
 
         const val KEY_CURRENT = "current_wholesaler"

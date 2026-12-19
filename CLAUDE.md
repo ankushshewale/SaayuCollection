@@ -28,9 +28,10 @@ All of the steps below are built, compile, and pass `./gradlew test`. They have 
 - Several addresses and tags per customer, "message past customers" banner, "ask to delete original photo".
 - Clean-up uses the saree's added date as the "sold out" date, because sarees do not store when they were marked sold out.
 
+- Delayed-order alerts: `DelayedOrderWorker` (WorkManager, every 6 hours and on app start) notifies once per order when it passes its expected date. Tapping opens the order. Notification permission is asked once on first launch. Rule is in `DelayAlerts`.
+
 ## Next
-1. Test everything on the phone (photos, share to Status, a full order from unpaid to delivered, backup then restore) and fix what breaks. Restore has only been checked through unit tests of the zip code.
-2. Delayed-order alerts: the design promises "you get an alert if it passes"; for now Delayed only shows as a state and filter.
+1. Test everything on the phone (photos, share to Status, a full order from unpaid to delivered, delayed alert, backup then restore) and fix what breaks. Restore has only been checked through unit tests of the zip code, and the alert worker has not run on a device yet.
 
 WhatsApp cannot send automatically: open it with a share intent or wa.me link with the message filled in.
 

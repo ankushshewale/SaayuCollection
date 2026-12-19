@@ -147,6 +147,9 @@ interface OrderDao {
     @Query("SELECT * FROM orders WHERE id = :id")
     fun observe(id: Long): Flow<SareeOrder?>
 
+    @Query("SELECT * FROM orders")
+    suspend fun getAll(): List<SareeOrder>
+
     @Query("SELECT * FROM orders WHERE id = :id")
     suspend fun get(id: Long): SareeOrder?
 
@@ -161,6 +164,9 @@ interface OrderDao {
 interface PaymentDao {
     @Query("SELECT * FROM payment ORDER BY paidAt")
     fun observeAll(): Flow<List<Payment>>
+
+    @Query("SELECT * FROM payment")
+    suspend fun getAll(): List<Payment>
 
     @Query("SELECT * FROM payment WHERE orderId = :orderId ORDER BY paidAt, id")
     fun observeForOrder(orderId: Long): Flow<List<Payment>>
