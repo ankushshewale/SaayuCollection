@@ -19,6 +19,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import com.saayu.collection.ui.PhotoImage
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material3.OutlinedTextField
+import com.saayu.collection.data.SareeColor
+import com.saayu.collection.domain.SareeColors
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
@@ -269,6 +275,8 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val fromMessage by vm.readFromMessage.collectAsStateWithLifecycle()
     val photos by vm.photos.collectAsStateWithLifecycle()
     val importing by vm.importing.collectAsStateWithLifecycle()
+    val colors by vm.colors.collectAsStateWithLifecycle()
+    val suggestions by vm.suggestions.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         vm.addPhotos(uris)
     }
@@ -312,6 +320,14 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                 onAdd = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onRemove = vm::removePhoto,
                 onMakeCover = vm::makeCover,
+            )
+            ColorSection(
+                chosen = colors,
+                suggestions = suggestions,
+                hasPhotos = photos.isNotEmpty(),
+                onAdd = vm::addColor,
+                onAddByName = vm::addColorByName,
+                onRemove = vm::removeColor,
             )
             if (wholesalers.size > 1) {
                 Text("Wholesaler", fontWeight = FontWeight.SemiBold)
@@ -392,6 +408,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit)
     val saree by vm.saree.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
     val photos by vm.photos.collectAsStateWithLifecycle()
+    val sareeColors by vm.colors.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     val s = saree
 
@@ -408,6 +425,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit)
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (photos.isNotEmpty()) PhotoPager(photos.map { it.filePath })
+            if (sareeColors.isNotEmpty()) ColorChips(sareeColors)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SareeStatusPill(s.status)
                 Text(
@@ -591,6 +609,131 @@ private fun PhotoPager(paths: List<String>) {
                             .size(if (i == state.currentPage) 9.dp else 7.dp)
                             .background(if (i == state.currentPage) Color.White else Color.White.copy(alpha = 0.5f), CircleShape),
                     )
+                }
+            }
+        }
+    }
+}
+
+private fun swatchColor(hex: String): Color? =
+    SareeColors.parseHex(hex)?.let { Color(0xFF000000.toInt() or it) }
+
+@Composable
+private fun Swatch(hex: String, size: Int = 18) {
+    val c = swatchColor(hex)
+    Box(
+        Modifier
+            .size(size.dp)
+            .background(c ?: Color.White, CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+    )
+}
+
+/** Colors on the form: chosen chips, suggestions from the photos to tap, and a manual "Other". */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorSection(
+    chosen: List<AddSareeViewModel.ColorItem>,
+    suggestions: List<AddSareeViewModel.ColorItem>,
+    hasPhotos: Boolean,
+    onAdd: (AddSareeViewModel.ColorItem) -> Unit,
+    onAddByName: (String) -> Unit,
+    onRemove: (AddSareeViewModel.ColorItem) -> Unit,
+) {
+    var showOther by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Colors", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (chosen.any { it.source == com.saayu.collection.data.ColorSource.SUGGESTED }) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Plum, modifier = Modifier.size(14.dp))
+                Text(" Detected from photos", color = Plum, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            chosen.forEach { c ->
+                FilterChip(
+                    selected = true,
+                    onClick = { onRemove(c) },
+                    label = { Text(c.name) },
+                    leadingIcon = { Swatch(c.hex) },
+                    trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Remove ${c.name}", modifier = Modifier.size(16.dp)) },
+                )
+            }
+            if (chosen.isEmpty()) Text(if (hasPhotos) "No colors chosen yet." else "Add photos to detect colors, or add them yourself.", color = Muted, fontSize = 13.sp)
+        }
+        if (suggestions.isNotEmpty()) {
+            Text("Suggested - tap to add", color = Muted, fontSize = 13.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                suggestions.forEach { c ->
+                    androidx.compose.material3.AssistChip(
+                        onClick = { onAdd(c) },
+                        label = { Text(c.name) },
+                        leadingIcon = { Swatch(c.hex) },
+                        trailingIcon = { Icon(Icons.Filled.Add, contentDescription = "Add ${c.name}", modifier = Modifier.size(16.dp)) },
+                    )
+                }
+            }
+        }
+        androidx.compose.material3.AssistChip(
+            onClick = { showOther = true },
+            label = { Text("Other") },
+            trailingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        )
+    }
+    if (showOther) {
+        var typed by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showOther = false },
+            title = { Text("Add a color") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SareeColors.all.filter { n -> chosen.none { it.name.equals(n.name, true) } }.forEach { n ->
+                            androidx.compose.material3.AssistChip(
+                                onClick = {
+                                    onAddByName(n.name)
+                                    showOther = false
+                                },
+                                label = { Text(n.name, fontSize = 12.sp) },
+                                leadingIcon = { Swatch(SareeColors.hexString(n.hex), 14) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = typed,
+                        onValueChange = { typed = it },
+                        label = { Text("Or type a name") },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = typed.isNotBlank(),
+                    onClick = {
+                        onAddByName(typed)
+                        showOther = false
+                    },
+                ) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { showOther = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorChips(colors: List<SareeColor>) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        colors.forEach { c ->
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Swatch(c.colorHex, 16)
+                    Text(" ${c.colorName}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

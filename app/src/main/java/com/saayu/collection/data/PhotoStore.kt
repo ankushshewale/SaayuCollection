@@ -7,6 +7,9 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.palette.graphics.Palette
+import com.saayu.collection.domain.NamedColor
+import com.saayu.collection.domain.SareeColors
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,6 +81,27 @@ class PhotoStore(context: Context) {
             while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             BitmapFactory.decodeFile(f.path, opts)?.asImageBitmap()?.also { cache.put(key, it) }
+        }
+    }
+
+    /** Dominant colors of a saved photo, as saree color names, most common first. */
+    suspend fun suggestColors(relativePath: String, max: Int = 4): List<NamedColor> = withContext(Dispatchers.IO) {
+        val f = file(relativePath)
+        if (!f.exists()) return@withContext emptyList()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 200) sample *= 2
+        val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return@withContext emptyList()
+        try {
+            Palette.from(bmp).maximumColorCount(16).generate().swatches
+                .sortedByDescending { it.population }
+                .map { SareeColors.nearest(it.rgb) }
+                .distinctBy { it.name }
+                .take(max)
+        } finally {
+            bmp.recycle()
         }
     }
 
