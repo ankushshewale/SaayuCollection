@@ -46,6 +46,10 @@ interface SareeDao {
     @Query("SELECT * FROM saree WHERE id = :id")
     suspend fun get(id: Long): Saree?
 
+    /** Sold-out sarees added before the given time; their photos can be cleaned. */
+    @Query("SELECT * FROM saree WHERE status = 'SOLD_OUT' AND createdAt < :before")
+    suspend fun soldOutBefore(before: Long): List<Saree>
+
     @Query("SELECT wholesalerId, COUNT(*) AS count FROM saree GROUP BY wholesalerId")
     fun observeCounts(): Flow<List<SareeCount>>
 
@@ -76,6 +80,12 @@ interface SareePhotoDao {
 
     @Insert
     suspend fun insert(photo: SareePhoto): Long
+
+    @Query("SELECT * FROM saree_photo")
+    suspend fun getAll(): List<SareePhoto>
+
+    @Query("DELETE FROM saree_photo WHERE sareeId = :sareeId")
+    suspend fun deleteForSaree(sareeId: Long)
 
     @Query("DELETE FROM saree_photo WHERE id = :id")
     suspend fun delete(id: Long)

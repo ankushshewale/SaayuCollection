@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -74,7 +75,7 @@ class HomeViewModel(c: AppContainer) : ViewModel() {
 }
 
 @Composable
-fun HomeScreen(onSwitchWholesaler: () -> Unit, onAddSaree: () -> Unit, onOpenSarees: () -> Unit) {
+fun HomeScreen(onSwitchWholesaler: () -> Unit, onAddSaree: () -> Unit, onOpenSarees: () -> Unit, onOpenSettings: () -> Unit) {
     val vm = appViewModel { HomeViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val today = SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date())
@@ -92,6 +93,9 @@ fun HomeScreen(onSwitchWholesaler: () -> Unit, onAddSaree: () -> Unit, onOpenSar
                 Text("Hello", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
             WholesalerChip(state.wholesalerName, onSwitchWholesaler)
+            androidx.compose.material3.IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Filled.Settings, contentDescription = "Wholesalers and storage")
+            }
         }
 
         Column(
@@ -123,11 +127,6 @@ fun HomeScreen(onSwitchWholesaler: () -> Unit, onAddSaree: () -> Unit, onOpenSar
             Spacer(Modifier.padding(4.dp))
             Text("Add saree from WhatsApp message", fontWeight = FontWeight.SemiBold)
         }
-        Text(
-            "Orders, payments and customers will appear here in the next steps.",
-            color = Muted,
-            fontSize = 13.sp,
-        )
     }
 }
 

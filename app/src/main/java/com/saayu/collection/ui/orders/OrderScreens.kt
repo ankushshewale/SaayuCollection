@@ -340,7 +340,7 @@ fun OrderDetailScreen(
                         StatCell("Remaining", Pricing.rupees(OrderRules.remaining(d.order.sellingPrice, d.received)), Modifier.weight(1f), strong = true)
                     } else {
                         StatCell("Customer paid", Pricing.rupees(d.received), Modifier.weight(1f))
-                        StatCell("Wholesale cost", Pricing.rupees(d.order.wholesalePrice), Modifier.weight(1f))
+                        StatCell("Wholesaler paid", Pricing.rupees(d.payments.filter { it.direction == com.saayu.collection.data.PaymentDirection.OUT }.sumOf { it.amount }), Modifier.weight(1f))
                         StatCell("Profit", Pricing.rupees(d.order.sellingPrice - d.order.wholesalePrice), Modifier.weight(1f), strong = true)
                     }
                 }

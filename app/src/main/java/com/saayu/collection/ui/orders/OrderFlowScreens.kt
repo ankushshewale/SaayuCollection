@@ -90,8 +90,8 @@ private fun PickerCard(title: String, subtitle: String, empty: String, onChange:
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NewOrderScreen(presetSareeId: Long, onBack: () -> Unit, onSaved: (orderId: Long, paidInFull: Boolean) -> Unit) {
-    val vm = appViewModel(key = "new-order-$presetSareeId") { NewOrderViewModel(it, presetSareeId) }
+fun NewOrderScreen(presetSareeId: Long, presetCustomerId: Long, onBack: () -> Unit, onSaved: (orderId: Long, paidInFull: Boolean) -> Unit) {
+    val vm = appViewModel(key = "new-order-$presetSareeId-$presetCustomerId") { NewOrderViewModel(it, presetSareeId, presetCustomerId) }
     val form by vm.form.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val customers by vm.customers.collectAsStateWithLifecycle()

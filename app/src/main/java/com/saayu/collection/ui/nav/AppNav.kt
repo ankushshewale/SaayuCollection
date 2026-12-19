@@ -43,7 +43,12 @@ import com.saayu.collection.ui.sarees.AddSareeScreen
 import com.saayu.collection.ui.sarees.PasteMessageScreen
 import com.saayu.collection.ui.sarees.SareeDetailScreen
 import com.saayu.collection.ui.sarees.TemplateScreen
+import com.saayu.collection.ui.customers.CustomerDetailScreen
+import com.saayu.collection.ui.customers.CustomerEditScreen
+import com.saayu.collection.ui.customers.CustomersScreen
 import com.saayu.collection.ui.orders.NewOrderScreen
+import com.saayu.collection.ui.settings.PayWholesalerScreen
+import com.saayu.collection.ui.settings.StorageScreen
 import com.saayu.collection.ui.orders.OrderDetailScreen
 import com.saayu.collection.ui.orders.OrdersScreen
 import com.saayu.collection.ui.orders.RecordPaymentScreen
@@ -75,7 +80,11 @@ object Routes {
     const val SAREE_EDIT = "sareeEdit/{id}"
     const val SAREE_DETAIL = "sareeDetail/{id}"
     const val TEMPLATE = "template/{id}"
-    const val ORDER_NEW = "orderNew/{id}"
+    const val ORDER_NEW = "orderNew/{id}?customerId={customerId}"
+    const val CUSTOMER_DETAIL = "customer/{id}"
+    const val CUSTOMER_EDIT = "customerEdit/{id}"
+    const val PAY_WHOLESALER = "payWholesaler/{id}"
+    const val STORAGE = "storage"
     const val ORDER_DETAIL = "order/{id}"
     const val ORDER_PAY = "orderPay/{id}"
     const val ORDER_SEND = "orderSend/{id}"
@@ -86,7 +95,10 @@ object Routes {
     fun sareeEdit(id: Long) = "sareeEdit/$id"
     fun sareeDetail(id: Long) = "sareeDetail/$id"
     fun template(sareeId: Long) = "template/$sareeId"
-    fun orderNew(sareeId: Long = 0) = "orderNew/$sareeId"
+    fun orderNew(sareeId: Long = 0, customerId: Long = 0) = "orderNew/$sareeId?customerId=$customerId"
+    fun customer(id: Long) = "customer/$id"
+    fun customerEdit(id: Long) = "customerEdit/$id"
+    fun payWholesaler(id: Long) = "payWholesaler/$id"
     fun order(id: Long) = "order/$id"
     fun orderPay(id: Long) = "orderPay/$id"
     fun orderSend(id: Long) = "orderSend/$id"
@@ -156,6 +168,7 @@ fun AppNav() {
                     onSwitchWholesaler = switcher,
                     onAddSaree = { nav.navigate(Routes.PASTE) },
                     onOpenSarees = { navigateTab(nav, Routes.SAREES) },
+                    onOpenSettings = { nav.navigate(Routes.STORAGE) },
                 )
             }
         }
@@ -174,7 +187,9 @@ fun AppNav() {
             }
         }
         composable(Routes.CUSTOMERS) {
-            TabScaffold(nav, Routes.CUSTOMERS) { _ -> ComingSoon("Customers", "Customer records arrive in a later step.") }
+            TabScaffold(nav, Routes.CUSTOMERS) { _ ->
+                CustomersScreen(onAdd = { nav.navigate(Routes.customerEdit(0)) }, onOpen = { nav.navigate(Routes.customer(it)) })
+            }
         }
         composable(Routes.WHOLESALERS) {
             WholesalersScreen(
@@ -215,9 +230,13 @@ fun AppNav() {
                 onNewOrder = { nav.navigate(Routes.orderNew(it)) },
             )
         }
-        composable(Routes.ORDER_NEW, arguments = listOf(idArg)) { entry ->
+        composable(
+            Routes.ORDER_NEW,
+            arguments = listOf(idArg, navArgument("customerId") { type = NavType.LongType; defaultValue = 0L }),
+        ) { entry ->
             NewOrderScreen(
                 presetSareeId = entry.arguments?.getLong("id") ?: 0L,
+                presetCustomerId = entry.arguments?.getLong("customerId") ?: 0L,
                 onBack = { nav.popBackStack() },
                 onSaved = { orderId, paidInFull ->
                     nav.navigate(if (paidInFull) Routes.orderSend(orderId) else Routes.order(orderId)) {
@@ -247,6 +266,34 @@ fun AppNav() {
         }
         composable(Routes.ORDER_SHIP, arguments = listOf(idArg)) { entry ->
             ShippingScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() })
+        }
+        composable(Routes.CUSTOMER_DETAIL, arguments = listOf(idArg)) { entry ->
+            CustomerDetailScreen(
+                customerId = entry.arguments?.getLong("id") ?: 0L,
+                onBack = { nav.popBackStack() },
+                onEdit = { nav.navigate(Routes.customerEdit(it)) },
+                onOpenOrder = { nav.navigate(Routes.order(it)) },
+                onNewOrder = { nav.navigate(Routes.orderNew(0, it)) },
+            )
+        }
+        composable(Routes.CUSTOMER_EDIT, arguments = listOf(idArg)) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            CustomerEditScreen(id, onBack = { nav.popBackStack() }, onSaved = { saved ->
+                if (id == 0L) nav.navigate(Routes.customer(saved)) { popUpTo(Routes.CUSTOMER_EDIT) { inclusive = true } }
+                else nav.popBackStack()
+            })
+        }
+        composable(Routes.PAY_WHOLESALER, arguments = listOf(idArg)) { entry ->
+            PayWholesalerScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.STORAGE) {
+            StorageScreen(
+                onBack = { nav.popBackStack() },
+                onPay = { nav.navigate(Routes.payWholesaler(it)) },
+                onTerms = { nav.navigate(Routes.terms(it, false)) },
+                onAddWholesaler = { nav.navigate(Routes.wholesalerEdit(0)) },
+                onManage = { nav.navigate(Routes.WHOLESALERS) },
+            )
         }
         composable(Routes.TEMPLATE, arguments = listOf(idArg)) { entry ->
             TemplateScreen(

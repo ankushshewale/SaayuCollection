@@ -79,7 +79,7 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }
 
-class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long) : ViewModel() {
+class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long, presetCustomerId: Long = 0) : ViewModel() {
     data class Form(
         val customer: Customer? = null,
         val saree: Saree? = null,
@@ -102,6 +102,7 @@ class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long) : View
 
     init {
         if (presetSareeId != 0L) viewModelScope.launch { c.sarees.get(presetSareeId)?.let { pickSaree(it) } }
+        if (presetCustomerId != 0L) viewModelScope.launch { c.customers.get(presetCustomerId)?.let { pickCustomer(it) } }
     }
 
     fun pickCustomer(customer: Customer) {

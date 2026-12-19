@@ -4,27 +4,48 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import com.saayu.collection.data.AppDatabase
+import com.saayu.collection.data.BackupManager
 import com.saayu.collection.data.PhotoStore
 import com.saayu.collection.data.SettingsStore
+import com.saayu.collection.data.Saree
+import com.saayu.collection.domain.Ledger
 import com.saayu.collection.domain.ParsedSaree
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
-    private val db = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
+    val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
         .addMigrations(AppDatabase.MIGRATION_1_2)
         .build()
     val settings = SettingsStore(context)
-    val wholesalers = db.wholesalerDao()
-    val sarees = db.sareeDao()
-    val sareePhotos = db.sareePhotoDao()
-    val sareeColors = db.sareeColorDao()
-    val templates = db.messageTemplateDao()
-    val customers = db.customerDao()
-    val orders = db.orderDao()
-    val payments = db.paymentDao()
+    val wholesalers = database.wholesalerDao()
+    val sarees = database.sareeDao()
+    val sareePhotos = database.sareePhotoDao()
+    val sareeColors = database.sareeColorDao()
+    val templates = database.messageTemplateDao()
+    val customers = database.customerDao()
+    val orders = database.orderDao()
+    val payments = database.paymentDao()
     val photos = PhotoStore(context)
+    val backup = BackupManager(context, database)
 
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */
     var pendingDraft: ParsedSaree? = null
+
+    /** Sold-out sarees (added over 30 days ago) that still have photos. */
+    suspend fun cleanableSarees(now: Long = System.currentTimeMillis()): List<Saree> =
+        sarees.soldOutBefore(Ledger.cleanCutoff(now)).filter { sareePhotos.get(it.id).isNotEmpty() }
+
+    /** Deletes the photos of those sarees; the sarees and their accounts are kept. Returns how many sarees were cleaned. */
+    suspend fun cleanOldPhotos(): Int {
+        val list = cleanableSarees()
+        list.forEach { s ->
+            sareePhotos.get(s.id).forEach { photos.delete(it.filePath) }
+            sareePhotos.deleteForSaree(s.id)
+        }
+        return list.size
+    }
 }
 
 class SaayuApp : Application() {
@@ -34,5 +55,8 @@ class SaayuApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        CoroutineScope(Dispatchers.IO).launch {
+            if (container.settings.autoCleanSoldOut.value) container.cleanOldPhotos()
+        }
     }
 }

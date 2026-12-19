@@ -1,0 +1,275 @@
+package com.saayu.collection.ui.customers
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.saayu.collection.domain.OrderRules
+import com.saayu.collection.domain.Pricing
+import com.saayu.collection.ui.BackTopBar
+import com.saayu.collection.ui.Field
+import com.saayu.collection.ui.StatusPill
+import com.saayu.collection.ui.appViewModel
+import com.saayu.collection.ui.digitsOnly
+import com.saayu.collection.ui.orders.OrderStatePill
+import com.saayu.collection.ui.orders.OrderThumb
+import com.saayu.collection.ui.orders.formatDay
+import com.saayu.collection.ui.orders.openWhatsApp
+import com.saayu.collection.ui.theme.AmberSoft
+import com.saayu.collection.ui.theme.Amber
+import com.saayu.collection.ui.theme.Blush
+import com.saayu.collection.ui.theme.Muted
+import com.saayu.collection.ui.theme.Plum
+import com.saayu.collection.ui.theme.PlumDark
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+private fun Avatar(name: String, size: Int) {
+    Box(Modifier.size(size.dp).background(Blush, CircleShape), contentAlignment = Alignment.Center) {
+        Text(name.take(1).uppercase(), color = PlumDark, fontWeight = FontWeight.Bold, fontSize = (size * 0.4).sp)
+    }
+}
+
+/** The Customers tab. */
+@Composable
+fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit) {
+    val vm = appViewModel { CustomersViewModel(it) }
+    val customers by vm.customers.collectAsStateWithLifecycle()
+    val query by vm.query.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    val counts by vm.counts.collectAsStateWithLifecycle()
+
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+        LazyColumn(
+            Modifier.padding(padding),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Customers", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    FilledIconButton(onClick = onAdd) { Icon(Icons.Filled.Add, contentDescription = "Add customer") }
+                }
+            }
+            item { Field("Search name or phone", query, vm::setQuery) }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CustomerFilter.entries.toList()) { f ->
+                        FilterChip(selected = filter == f, onClick = { vm.setFilter(f) }, label = { Text("${f.label} ${counts[f] ?: 0}") })
+                    }
+                }
+            }
+            if (customers.isEmpty()) {
+                item {
+                    Text(
+                        if ((counts[CustomerFilter.ALL] ?: 0) == 0) "No customers yet. Tap + to add one." else "No customers match.",
+                        color = Muted, modifier = Modifier.padding(vertical = 24.dp),
+                    )
+                }
+            }
+            items(customers, key = { it.customer.id }) { r ->
+                Card(
+                    onClick = { onOpen(r.customer.id) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Avatar(r.customer.name, 48)
+                        Column(Modifier.weight(1f)) {
+                            Text(r.customer.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(
+                                listOfNotNull(r.customer.mobile.ifBlank { null }, r.lastOrderAt?.let { "last ${formatDay(it)}" }).joinToString(" \u00B7 "),
+                                color = Muted, fontSize = 13.sp,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(if (r.orderCount == 1) "1 order" else "${r.orderCount} orders", fontWeight = FontWeight.Bold)
+                            if (r.owes) StatusPill("Owes payment", Blush, PlumDark)
+                            else if (r.isRepeat) StatusPill("Repeat", AmberSoft, Amber)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CustomerDetailScreen(
+    customerId: Long,
+    onBack: () -> Unit,
+    onEdit: (Long) -> Unit,
+    onOpenOrder: (Long) -> Unit,
+    onNewOrder: (Long) -> Unit,
+) {
+    val vm = appViewModel(key = "customer-$customerId") { CustomerDetailViewModel(it, customerId) }
+    val detail by vm.detail.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val d = detail
+
+    Scaffold(
+        topBar = { BackTopBar("Customer", onBack) },
+        bottomBar = {
+            if (d != null) {
+                Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                    Button(onClick = { onNewOrder(customerId) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                        Text("New order for ${d.customer.name.substringBefore(' ')}", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        if (d == null) {
+            Text("Customer not found", color = Muted, modifier = Modifier.padding(padding).padding(24.dp))
+            return@Scaffold
+        }
+        val c = d.customer
+        Column(
+            Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Avatar(c.name, 72)
+                Column(Modifier.weight(1f)) {
+                    Text(c.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    if (c.mobile.isNotBlank()) Text(c.mobile, color = Muted)
+                    Text("${d.orderCount} ${if (d.orderCount == 1) "order" else "orders"} \u00B7 ${Pricing.rupees(d.spent)} spent", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(onClick = { onEdit(c.id) }) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(" Edit")
+                }
+            }
+            if (d.orderCount >= 2) StatusPill("Repeat customer", AmberSoft, Amber)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(
+                    enabled = c.mobile.isNotBlank(),
+                    onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${c.mobile}"))) },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) { Text("Call") }
+                OutlinedButton(
+                    enabled = c.mobile.isNotBlank(),
+                    onClick = { openWhatsApp(context, c.mobile, "") },
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) { Text("WhatsApp") }
+            }
+            val address = OrderRules.address(c.address, c.city, c.pincode)
+            if (address.isNotBlank()) {
+                Text("Delivery address", color = Muted, fontWeight = FontWeight.SemiBold)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(address, Modifier.padding(16.dp)) }
+            }
+            if (c.notes.isNotBlank()) {
+                Text("Notes", color = Muted, fontWeight = FontWeight.SemiBold)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(c.notes, Modifier.padding(16.dp)) }
+            }
+            Text("Order history", color = Muted, fontWeight = FontWeight.SemiBold)
+            if (d.orders.isEmpty()) Text("No orders yet.", color = Muted)
+            d.orders.forEach { r ->
+                Card(
+                    onClick = { onOpenOrder(r.order.id) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OrderThumb(r.cover, r.saree?.name ?: "?", 48)
+                        Column(Modifier.weight(1f)) {
+                            Text(r.saree?.name.orEmpty(), fontWeight = FontWeight.SemiBold)
+                            Text("${Pricing.rupees(r.order.sellingPrice)} \u00B7 ${formatDay(r.order.orderedAt)}", color = Muted, fontSize = 13.sp)
+                        }
+                        OrderStatePill(r.state)
+                    }
+                }
+            }
+            Text(
+                "Customer since " + SimpleDateFormat("MMM yyyy", Locale.ENGLISH).format(Date(d.orders.minOfOrNull { it.order.orderedAt } ?: System.currentTimeMillis())),
+                color = Muted, fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+@Composable
+fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
+    val vm = appViewModel(key = "customer-edit-$customerId") { CustomerEditViewModel(it, customerId) }
+    val form by vm.form.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
+
+    Scaffold(
+        topBar = { BackTopBar(if (customerId == 0L) "New customer" else "Edit customer", onBack) },
+        bottomBar = {
+            Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                Button(onClick = { vm.save(onSaved) }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Save customer", fontWeight = FontWeight.SemiBold) }
+            }
+        },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Field("Name", form.name, { v -> vm.change { it.copy(name = v) } })
+            Field("Mobile", form.mobile, { v -> vm.change { it.copy(mobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
+            Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 3)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field("City", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))
+                Field("Pincode", form.pincode, { v -> vm.change { it.copy(pincode = digitsOnly(v)) } }, Modifier.weight(1f), KeyboardType.Number)
+            }
+            Field("Notes", form.notes, { v -> vm.change { it.copy(notes = v) } }, singleLine = false, minLines = 3)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        }
+    }
+}
