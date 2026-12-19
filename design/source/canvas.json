@@ -1,0 +1,373 @@
+{
+ "v": 3,
+ "attachments": {},
+ "boards": {
+  "AddSaree.dc.html": {
+   "h": 844,
+   "title": "Add saree (photos, colors)",
+   "w": 390,
+   "x": 940,
+   "y": 2400,
+   "is_interactive": true
+  },
+  "Customers.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "title": "Customers",
+   "w": 390,
+   "x": 1410,
+   "y": 1200
+  },
+  "Home.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "title": "Home",
+   "w": 390,
+   "x": 0,
+   "y": 1200
+  },
+  "OrderDetail.dc.html": {
+   "h": 844,
+   "title": "Order: in transit",
+   "w": 390,
+   "x": 1880,
+   "y": 3600,
+   "is_interactive": true
+  },
+  "Orders.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "title": "Orders",
+   "w": 390,
+   "x": 940,
+   "y": 1200
+  },
+  "SareeDetail.dc.html": {
+   "h": 844,
+   "title": "Saree details",
+   "w": 390,
+   "x": 1410,
+   "y": 2400,
+   "is_interactive": true
+  },
+  "Sarees.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "title": "Sarees",
+   "w": 390,
+   "x": 470,
+   "y": 1200
+  },
+  "Settings.dc.html": {
+   "h": 844,
+   "title": "Wholesalers and storage",
+   "w": 390,
+   "x": 1880,
+   "y": 1200,
+   "is_interactive": true
+  },
+  "PasteMessage.dc.html": {
+   "x": 0,
+   "y": 2400,
+   "w": 390,
+   "h": 844,
+   "title": "Add from WhatsApp: step 1 message",
+   "is_interactive": true
+  },
+  "Template.dc.html": {
+   "x": 1880,
+   "y": 2400,
+   "w": 390,
+   "h": 844,
+   "title": "Customer message template",
+   "is_interactive": true
+  },
+  "PastePhotos.dc.html": {
+   "x": 470,
+   "y": 2400,
+   "w": 390,
+   "h": 844,
+   "title": "Add from WhatsApp: step 2 photos",
+   "is_interactive": true
+  },
+  "NewOrder.dc.html": {
+   "x": 0,
+   "y": 3600,
+   "w": 390,
+   "h": 844,
+   "title": "New order",
+   "is_interactive": true
+  },
+  "RecordPayment.dc.html": {
+   "x": 940,
+   "y": 4800,
+   "w": 390,
+   "h": 844,
+   "title": "Record payment",
+   "is_interactive": true
+  },
+  "ShipUpdate.dc.html": {
+   "x": 1410,
+   "y": 3600,
+   "w": 390,
+   "h": 844,
+   "title": "Shipping details",
+   "is_interactive": true
+  },
+  "OrderUnpaid.dc.html": {
+   "x": 0,
+   "y": 4800,
+   "w": 390,
+   "h": 844,
+   "title": "Order: unpaid",
+   "is_interactive": true
+  },
+  "OrderPart.dc.html": {
+   "x": 470,
+   "y": 4800,
+   "w": 390,
+   "h": 844,
+   "title": "Order: part paid",
+   "is_interactive": true
+  },
+  "OrderDelayed.dc.html": {
+   "x": 0,
+   "y": 6000,
+   "w": 390,
+   "h": 844,
+   "title": "Order: delayed delivery",
+   "is_interactive": true
+  },
+  "OrderIssue.dc.html": {
+   "x": 470,
+   "y": 6000,
+   "w": 390,
+   "h": 844,
+   "title": "Order: damaged, return claim",
+   "is_interactive": true
+  },
+  "OrderCancelled.dc.html": {
+   "x": 940,
+   "y": 6000,
+   "w": 390,
+   "h": 844,
+   "title": "Order: out of stock, cancelled",
+   "is_interactive": true
+  },
+  "CustomerDetail.dc.html": {
+   "x": 0,
+   "y": 7200,
+   "w": 390,
+   "h": 844,
+   "title": "Customer profile",
+   "is_interactive": true
+  },
+  "CustomerEdit.dc.html": {
+   "x": 470,
+   "y": 7200,
+   "w": 390,
+   "h": 844,
+   "title": "Add or edit customer",
+   "is_interactive": true
+  },
+  "Welcome.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "1. Welcome",
+   "is_interactive": true
+  },
+  "AddWholesaler.dc.html": {
+   "x": 470,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "2. Your wholesaler",
+   "is_interactive": true
+  },
+  "OnboardTerms.dc.html": {
+   "x": 940,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "3. Terms and conditions",
+   "is_interactive": true
+  },
+  "OnboardDone.dc.html": {
+   "x": 1410,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "4. Setup complete",
+   "is_interactive": true
+  },
+  "SendWholesaler.dc.html": {
+   "x": 470,
+   "y": 3600,
+   "w": 390,
+   "h": 844,
+   "title": "Send customer details to wholesaler",
+   "is_interactive": true
+  },
+  "OrderSent.dc.html": {
+   "x": 940,
+   "y": 3600,
+   "w": 390,
+   "h": 844,
+   "title": "Order: sent, waiting to ship",
+   "is_interactive": true
+  },
+  "WholesalerSwitcher.dc.html": {
+   "x": 0,
+   "y": 8400,
+   "w": 390,
+   "h": 844,
+   "title": "Choose wholesaler (from the top chip)",
+   "is_interactive": true
+  },
+  "Wholesalers.dc.html": {
+   "x": 470,
+   "y": 8400,
+   "w": 390,
+   "h": 844,
+   "title": "All wholesalers",
+   "is_interactive": true
+  },
+  "WholesalerDetail.dc.html": {
+   "x": 940,
+   "y": 8400,
+   "w": 390,
+   "h": 844,
+   "title": "Wholesaler details and settings",
+   "is_interactive": true
+  },
+  "WholesalerLedger.dc.html": {
+   "x": 1410,
+   "y": 8400,
+   "w": 390,
+   "h": 844,
+   "title": "Pay wholesaler",
+   "is_interactive": true
+  },
+  "NewWholesaler.dc.html": {
+   "x": 1880,
+   "y": 8400,
+   "w": 390,
+   "h": 844,
+   "title": "Add another wholesaler",
+   "is_interactive": true
+  }
+ },
+ "createdOnFiles": {
+  "at": "2026-12-18T12:00:00Z",
+  "v": 1
+ },
+ "designSystems": [],
+ "launch": {
+  "view": "canvas"
+ },
+ "notes": {
+  "t1": {
+   "kind": "title1",
+   "maxW": 1800,
+   "text": "Saayu's Collection: 1. First launch",
+   "w": 240,
+   "x": 0,
+   "y": -300
+  },
+  "rules": {
+   "x": 1410,
+   "y": 4800,
+   "w": 420,
+   "fill": "teal",
+   "size": "s",
+   "text": "Order rules in this design\n\n1. Cannot send to the wholesaler until payment is complete.\n2. Part payment: record each payment, remaining amount is shown.\n3. Shipped needs courier and tracking number.\n4. Delayed alert after 8 days from dispatch (Mauli Textiles terms).\n5. Returns only for damaged items, with the customer's unboxing video.\n6. Out of stock: cancel, refund customer, claim refund from wholesaler."
+  },
+  "sec2": {
+   "x": 0,
+   "y": 900,
+   "text": "2. Main screens",
+   "kind": "title1",
+   "maxW": 2270
+  },
+  "sec3": {
+   "x": 0,
+   "y": 2100,
+   "text": "3. Adding a saree and customer message",
+   "kind": "title1",
+   "maxW": 2270
+  },
+  "sec4": {
+   "x": 0,
+   "y": 3300,
+   "text": "4. Taking an order, normal flow",
+   "kind": "title1",
+   "maxW": 2270
+  },
+  "sec5": {
+   "x": 0,
+   "y": 4500,
+   "text": "5. Scenario: payment pending",
+   "kind": "title1",
+   "maxW": 1330
+  },
+  "sec6": {
+   "x": 0,
+   "y": 5700,
+   "text": "6. Scenarios: late delivery, damage, out of stock",
+   "kind": "title1",
+   "maxW": 1330
+  },
+  "sec7": {
+   "x": 0,
+   "y": 6900,
+   "text": "7. Customers",
+   "kind": "title1",
+   "maxW": 860
+  },
+  "sec8": {
+   "x": 0,
+   "y": 8100,
+   "text": "8. Managing multiple wholesalers",
+   "kind": "title1",
+   "maxW": 2270
+  }
+ },
+ "order": [
+  "Welcome.dc.html",
+  "AddWholesaler.dc.html",
+  "OnboardTerms.dc.html",
+  "OnboardDone.dc.html",
+  "Home.dc.html",
+  "Sarees.dc.html",
+  "Orders.dc.html",
+  "Customers.dc.html",
+  "Settings.dc.html",
+  "PasteMessage.dc.html",
+  "PastePhotos.dc.html",
+  "AddSaree.dc.html",
+  "SareeDetail.dc.html",
+  "Template.dc.html",
+  "NewOrder.dc.html",
+  "SendWholesaler.dc.html",
+  "OrderSent.dc.html",
+  "ShipUpdate.dc.html",
+  "OrderDetail.dc.html",
+  "OrderUnpaid.dc.html",
+  "OrderPart.dc.html",
+  "RecordPayment.dc.html",
+  "OrderDelayed.dc.html",
+  "OrderIssue.dc.html",
+  "OrderCancelled.dc.html",
+  "CustomerDetail.dc.html",
+  "CustomerEdit.dc.html",
+  "WholesalerSwitcher.dc.html",
+  "Wholesalers.dc.html",
+  "WholesalerDetail.dc.html",
+  "WholesalerLedger.dc.html",
+  "NewWholesaler.dc.html"
+ ],
+ "pages": [],
+ "title": "Saayu's Collection App"
+}
