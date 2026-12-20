@@ -2,7 +2,16 @@ package com.saayu.collection.ui.cart
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import com.saayu.collection.ui.PhotoImage
+import com.saayu.collection.ui.theme.Blush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,7 +105,7 @@ fun AddToCartDialogContent(sareeId: Long, onDismiss: () -> Unit, onViewCart: () 
         onDismiss()
     }
     Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (conflict) {
                 Text("Start a new cart?", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text("Your cart has sarees from another wholesaler. One order can only hold one wholesaler's sarees.", color = Muted)
@@ -111,10 +120,31 @@ fun AddToCartDialogContent(sareeId: Long, onDismiss: () -> Unit, onViewCart: () 
                         color = Muted, fontSize = 13.sp,
                     )
                 }
+                val chosen = colors.firstOrNull { it.name == color }
+                if (chosen?.photo != null) {
+                    Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(16.dp)).background(Blush), contentAlignment = Alignment.Center) {
+                        PhotoImage(chosen.photo, Modifier.fillMaxWidth().height(240.dp), maxSide = 900, contentScale = ContentScale.Fit)
+                    }
+                }
                 if (colors.isNotEmpty()) {
-                    Text("Color", color = Muted, fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        colors.forEach { name -> FilterChip(color == name, { vm.setColor(name) }, { Text(name) }) }
+                    Text(if (color.isBlank()) "Color" else "Color: $color", color = Muted, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        colors.forEach { option ->
+                            val selected = option.name == color
+                            Column(
+                                Modifier.width(72.dp).clickable { vm.setColor(option.name) },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(Blush)
+                                        .border(if (selected) 3.dp else 1.dp, if (selected) Plum else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                                ) {
+                                    if (option.photo != null) PhotoImage(option.photo, Modifier.size(64.dp), maxSide = 200)
+                                }
+                                Text(option.name, fontSize = 12.sp, maxLines = 1, color = if (selected) Plum else Muted, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

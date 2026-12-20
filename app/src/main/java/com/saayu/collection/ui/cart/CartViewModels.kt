@@ -45,11 +45,14 @@ class CartBarViewModel(c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0 to 0)
 }
 
+/** A color of a saree with the photo that shows it (its own photo, else the saree's cover photo). */
+data class ColorOption(val name: String, val photo: String?)
+
 class AddToCartViewModel(private val c: AppContainer, private val sareeId: Long) : ViewModel() {
     private val _saree = MutableStateFlow<Saree?>(null)
     val saree: StateFlow<Saree?> = _saree.asStateFlow()
-    private val _colors = MutableStateFlow<List<String>>(emptyList())
-    val colors: StateFlow<List<String>> = _colors.asStateFlow()
+    private val _colors = MutableStateFlow<List<ColorOption>>(emptyList())
+    val colors: StateFlow<List<ColorOption>> = _colors.asStateFlow()
     private val _color = MutableStateFlow("")
     val color: StateFlow<String> = _color.asStateFlow()
     private val _quantity = MutableStateFlow(1)
@@ -62,9 +65,12 @@ class AddToCartViewModel(private val c: AppContainer, private val sareeId: Long)
     init {
         viewModelScope.launch {
             _saree.value = c.sarees.get(sareeId)
-            val names = c.sareeColors.get(sareeId).map { it.colorName }.distinct()
-            _colors.value = names
-            _color.value = names.firstOrNull().orEmpty()
+            val cover = c.sareePhotos.get(sareeId).firstOrNull()?.filePath
+            val options = c.sareeColors.get(sareeId).groupBy { it.colorName }.map { (name, rows) ->
+                ColorOption(name, rows.firstOrNull { it.photoPath.isNotBlank() }?.photoPath ?: cover)
+            }
+            _colors.value = options
+            _color.value = options.firstOrNull()?.name.orEmpty()
         }
     }
 
