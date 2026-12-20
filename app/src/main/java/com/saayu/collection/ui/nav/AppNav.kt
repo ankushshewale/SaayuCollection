@@ -49,6 +49,7 @@ import com.saayu.collection.ui.sarees.TemplateScreen
 import com.saayu.collection.ui.customers.CustomerDetailScreen
 import com.saayu.collection.ui.customers.CustomerEditScreen
 import com.saayu.collection.ui.customers.CustomersScreen
+import com.saayu.collection.ui.orders.InvoiceScreen
 import com.saayu.collection.ui.orders.NewOrderScreen
 import com.saayu.collection.ui.settings.PayWholesalerScreen
 import com.saayu.collection.ui.settings.BackupScreen
@@ -94,6 +95,7 @@ object Routes {
     const val ORDER_PAY = "orderPay/{id}"
     const val ORDER_SEND = "orderSend/{id}"
     const val ORDER_SHIP = "orderShip/{id}"
+    const val ORDER_INVOICE = "orderInvoice/{id}"
 
     fun wholesalerEdit(id: Long, onboarding: Boolean = false) = "wholesalerEdit/$id/$onboarding"
     fun terms(id: Long, onboarding: Boolean = false) = "terms/$id/$onboarding"
@@ -108,6 +110,7 @@ object Routes {
     fun orderPay(id: Long) = "orderPay/$id"
     fun orderSend(id: Long) = "orderSend/$id"
     fun orderShip(id: Long) = "orderShip/$id"
+    fun orderInvoice(id: Long) = "orderInvoice/$id"
 }
 
 class AppViewModel(c: AppContainer) : ViewModel() {
@@ -284,7 +287,11 @@ fun AppNav(
                 onRecordPayment = { nav.navigate(Routes.orderPay(it)) },
                 onSend = { nav.navigate(Routes.orderSend(it)) },
                 onShip = { nav.navigate(Routes.orderShip(it)) },
+                onInvoice = { nav.navigate(Routes.orderInvoice(it)) },
             )
+        }
+        composable(Routes.ORDER_INVOICE, arguments = listOf(idArg)) { entry ->
+            InvoiceScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable(Routes.ORDER_PAY, arguments = listOf(idArg)) { entry ->
             RecordPaymentScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })

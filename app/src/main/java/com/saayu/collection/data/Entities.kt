@@ -93,6 +93,8 @@ data class AppText(@PrimaryKey val key: String, val value: String) {
     companion object {
         const val TERMS = "terms"
         const val TEMPLATE = "template"
+        const val SHOP_PHONE = "shop_phone"
+        const val SHOP_ADDRESS = "shop_address"
     }
 }
 

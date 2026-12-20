@@ -15,11 +15,11 @@ private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
  * Opens WhatsApp with the message filled in. WhatsApp cannot send by itself, so Saayu taps send.
  * With a number the chat opens directly; without one, or with a photo, she picks the chat.
  */
-fun openWhatsApp(context: Context, number: String, text: String, photo: File? = null) {
+fun openWhatsApp(context: Context, number: String, text: String, photo: File? = null, mimeType: String = "image/jpeg") {
     if (photo != null) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)
         fun intent(pkg: String?) = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, text)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

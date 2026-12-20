@@ -258,6 +258,7 @@ fun OrderDetailScreen(
     onRecordPayment: (Long) -> Unit,
     onSend: (Long) -> Unit,
     onShip: (Long) -> Unit,
+    onInvoice: (Long) -> Unit = {},
 ) {
     val vm = appViewModel(key = "order-$orderId") { OrderDetailViewModel(it, orderId) }
     val detail by vm.detail.collectAsStateWithLifecycle()
@@ -317,6 +318,7 @@ fun OrderDetailScreen(
                     onClick = { scope.launch { openWhatsApp(context, d.customer?.mobile.orEmpty(), vm.messageWithTerms(d)) } },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Send details + terms to customer") }
+                OutlinedButton(onClick = { onInvoice(orderId) }, modifier = Modifier.fillMaxWidth()) { Text("Invoice") }
             }
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
