@@ -203,6 +203,21 @@ interface OrderDao {
 }
 
 @Dao
+interface OrderItemDao {
+    @Query("SELECT * FROM order_item WHERE orderId = :orderId ORDER BY id")
+    fun observeForOrder(orderId: Long): Flow<List<OrderItem>>
+
+    @Query("SELECT * FROM order_item WHERE orderId = :orderId ORDER BY id")
+    suspend fun getForOrder(orderId: Long): List<OrderItem>
+
+    @Query("SELECT * FROM order_item ORDER BY orderId, id")
+    fun observeAll(): Flow<List<OrderItem>>
+
+    @Insert
+    suspend fun insert(item: OrderItem): Long
+}
+
+@Dao
 interface PaymentDao {
     @Query("SELECT * FROM payment ORDER BY paidAt")
     fun observeAll(): Flow<List<Payment>>

@@ -100,9 +100,10 @@ fun NewOrderScreen(presetSareeId: Long, presetCustomerId: Long, onBack: () -> Un
     val sarees by vm.sarees.collectAsStateWithLifecycle()
     var pickCustomer by remember { mutableStateOf(false) }
     var pickSaree by remember { mutableStateOf(false) }
-    val price = form.price.toIntOrNull() ?: 0
+    val price = form.total
     val received = form.received.toIntOrNull() ?: 0
     val paidInFull = price > 0 && received >= price
+    val wholesalerId = form.lines.firstOrNull()?.saree?.wholesalerId
 
     Scaffold(
         topBar = { BackTopBar("New order", onBack) },
@@ -120,23 +121,28 @@ fun NewOrderScreen(presetSareeId: Long, presetCustomerId: Long, onBack: () -> Un
         ) {
             val c = form.customer
             PickerCard(c?.name.orEmpty(), listOfNotNull(c?.mobile?.ifBlank { null }, c?.city?.ifBlank { null }).joinToString(" \u00B7 "), "Choose the customer") { pickCustomer = true }
-            val s = form.saree
-            PickerCard(s?.name.orEmpty(), listOfNotNull(s?.code?.ifBlank { null }, s?.let { "cost ${Pricing.rupees(it.wholesalePrice)}" }).joinToString(" \u00B7 "), "Choose the saree") { pickSaree = true }
-            if (form.colorNames.isNotEmpty()) {
-                Text("Color", color = Muted, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    form.colorNames.forEach { name ->
-                        FilterChip(selected = form.color == name, onClick = { vm.change { it.copy(color = name) } }, label = { Text(name) })
-                    }
+            if (form.lines.isEmpty()) {
+                PickerCard("", "", "Choose the saree") { pickSaree = true }
+            } else {
+                form.lines.forEachIndexed { i, line ->
+                    OrderLineCard(
+                        line,
+                        onColor = { name -> vm.changeLine(i) { it.copy(color = name) } },
+                        onQuantity = { q -> vm.changeLine(i) { it.copy(quantity = q.coerceIn(1, 99)) } },
+                        onPrice = { v -> vm.changeLine(i) { it.copy(price = digitsOnly(v)) } },
+                        onRemove = { vm.removeLine(i) },
+                    )
+                }
+                OutlinedButton(onClick = { pickSaree = true }, modifier = Modifier.fillMaxWidth()) { Text("Add another saree") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Order total", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(Pricing.rupees(price), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Plum)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Field("Selling price", form.price, { v -> vm.change { it.copy(price = digitsOnly(v)) } }, Modifier.weight(1f), KeyboardType.Number, prefix = "\u20B9")
-                Field("Received now", form.received, { v -> vm.change { it.copy(received = digitsOnly(v)) } }, Modifier.weight(1f), KeyboardType.Number, prefix = "\u20B9")
-            }
+            Field("Received now", form.received, { v -> vm.change { it.copy(received = digitsOnly(v)) } }, Modifier.fillMaxWidth(), KeyboardType.Number, prefix = "\u20B9")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(paidInFull, { vm.change { it.copy(received = it.price) } }, { Text("Full payment") })
-                FilterChip(received in 1 until price, { vm.change { it.copy(received = (price / 2).toString()) } }, { Text("Advance") })
+                FilterChip(paidInFull, { vm.change { it.copy(received = it.total.toString()) } }, { Text("Full payment") })
+                FilterChip(received in 1 until price, { vm.change { it.copy(received = (it.total / 2).toString()) } }, { Text("Advance") })
                 FilterChip(received == 0, { vm.change { it.copy(received = "") } }, { Text("Not paid yet") })
             }
             if (received > 0) {
@@ -165,7 +171,58 @@ fun NewOrderScreen(presetSareeId: Long, presetCustomerId: Long, onBack: () -> Un
 
     if (pickCustomer) CustomerDialog(customers, onDismiss = { pickCustomer = false }, onPick = { vm.pickCustomer(it); pickCustomer = false },
         onCreate = { n, m, a, ci, p, t, d, st -> vm.createCustomer(n, m, a, ci, p, t, d, st); pickCustomer = false })
-    if (pickSaree) SareeDialog(sarees, onDismiss = { pickSaree = false }, onPick = { vm.pickSaree(it); pickSaree = false })
+    if (pickSaree) SareeDialog(
+        sarees.filter { s -> wholesalerId == null || s.wholesalerId == wholesalerId },
+        onDismiss = { pickSaree = false },
+        onPick = { vm.addSaree(it); pickSaree = false },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OrderLineCard(
+    line: NewOrderViewModel.Line,
+    onColor: (String) -> Unit,
+    onQuantity: (Int) -> Unit,
+    onPrice: (String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(line.saree.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        listOfNotNull(line.saree.code.ifBlank { null }, "cost ${Pricing.rupees(line.saree.wholesalePrice)}").joinToString(" \u00B7 "),
+                        color = Muted, fontSize = 13.sp,
+                    )
+                }
+                Text("Remove", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onRemove))
+            }
+            if (line.colorNames.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    line.colorNames.forEach { name ->
+                        FilterChip(selected = line.color == name, onClick = { onColor(name) }, label = { Text(name) })
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Field("Price each", line.price, onPrice, Modifier.weight(1f), KeyboardType.Number, prefix = "\u20B9")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { onQuantity(line.quantity - 1) }, enabled = line.quantity > 1) { Text("\u2212") }
+                    Text("${line.quantity}", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                    OutlinedButton(onClick = { onQuantity(line.quantity + 1) }) { Text("+") }
+                }
+            }
+            if (line.quantity > 1) {
+                Text("${line.quantity} \u00D7 ${Pricing.rupees(line.price.toIntOrNull() ?: 0)} = ${Pricing.rupees((line.price.toIntOrNull() ?: 0) * line.quantity)}", color = Muted, fontSize = 13.sp)
+            }
+        }
+    }
 }
 
 @Composable
@@ -283,7 +340,7 @@ fun RecordPaymentScreen(orderId: Long, onBack: () -> Unit) {
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(detail.customer?.name.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("${detail.saree?.name.orEmpty()} \u00B7 Order #$orderId", color = Muted, fontSize = 13.sp)
+                    Text("${detail.itemsShort} \u00B7 Order #$orderId", color = Muted, fontSize = 13.sp)
                     Row {
                         Column(Modifier.weight(1f)) { Text("Order total", color = Muted, fontSize = 12.sp); Text(Pricing.rupees(detail.order.sellingPrice), fontWeight = FontWeight.Bold) }
                         Column(Modifier.weight(1f)) { Text("Received", color = Muted, fontSize = 12.sp); Text(Pricing.rupees(detail.received), fontWeight = FontWeight.Bold) }
@@ -404,7 +461,7 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit) {
     val couriers = listOf("DTDC", "India Post", "Delhivery")
     val expected = detail?.order?.expectedAt?.let { formatDay(it) } ?: "-"
     val customerMessage = detail?.let {
-        OrderRules.shippedMessage(it.customer?.name.orEmpty(), it.saree?.name.orEmpty(), courier.ifBlank { "the courier" }, tracking.ifBlank { "..." }, expected)
+        OrderRules.shippedMessage(it.customer?.name.orEmpty(), it.itemsPhrase, courier.ifBlank { "the courier" }, tracking.ifBlank { "..." }, expected)
     }.orEmpty()
 
     Scaffold(
@@ -432,7 +489,7 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit) {
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text(detail.customer?.name.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("${detail.saree?.name.orEmpty()} \u00B7 Order #$orderId" + (detail.order.sentToWholesalerAt?.let { " \u00B7 Sent ${formatDay(it)}" } ?: ""), color = Muted, fontSize = 13.sp)
+                    Text("${detail.itemsShort} \u00B7 Order #$orderId" + (detail.order.sentToWholesalerAt?.let { " \u00B7 Sent ${formatDay(it)}" } ?: ""), color = Muted, fontSize = 13.sp)
                 }
             }
             Text("Courier", color = Muted, fontWeight = FontWeight.SemiBold)

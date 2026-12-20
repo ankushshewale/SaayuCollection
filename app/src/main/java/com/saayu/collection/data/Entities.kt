@@ -137,6 +137,29 @@ data class SareeOrder(
     val issueNote: String = "",
 )
 
+/**
+ * One saree line of an order. [SareeOrder.sellingPrice] and [SareeOrder.wholesalePrice] are the totals
+ * of these lines (unit price times quantity); [SareeOrder.sareeId] is the first line's saree.
+ * All lines of an order belong to one wholesaler.
+ */
+@Entity(
+    tableName = "order_item",
+    foreignKeys = [
+        ForeignKey(SareeOrder::class, ["id"], ["orderId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Saree::class, ["id"], ["sareeId"], onDelete = ForeignKey.RESTRICT),
+    ],
+    indices = [Index("orderId"), Index("sareeId")],
+)
+data class OrderItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val orderId: Long,
+    val sareeId: Long,
+    val colorName: String = "",
+    val quantity: Int = 1,
+    val unitPrice: Int,
+    val unitWholesalePrice: Int,
+)
+
 @Entity(
     tableName = "payment",
     foreignKeys = [ForeignKey(SareeOrder::class, ["id"], ["orderId"], onDelete = ForeignKey.CASCADE)],

@@ -40,7 +40,7 @@ class DelayedOrderWorker(private val context: Context, params: WorkerParameters)
                     Intent(context, MainActivity::class.java).putExtra(EXTRA_ORDER_ID, order.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-                val text = "Order #${order.id}: ${customer?.name.orEmpty()}, ${saree?.name.orEmpty()}. Expected by $expected. Ask the wholesaler or courier for an update."
+                val text = "Order #${order.id}: ${customer?.name.orEmpty()}, ${saree?.name.orEmpty()}${c.orderItems.getForOrder(order.id).size.let { if (it > 1) " +${it - 1} more" else "" }}. Expected by $expected. Ask the wholesaler or courier for an update."
                 val n = NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_notify_error)
                     .setContentTitle("Delayed order")

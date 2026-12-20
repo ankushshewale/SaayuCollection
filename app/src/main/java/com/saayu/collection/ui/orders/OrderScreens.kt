@@ -164,7 +164,7 @@ private fun OrderCard(row: OrderRow, onClick: () -> Unit) {
             OrderThumb(row.cover, row.saree?.name ?: "?", 64)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(row.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
-                Text(listOfNotNull(row.saree?.name, row.saree?.code?.ifBlank { null }).joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp, maxLines = 1)
+                Text(listOfNotNull(row.saree?.name, if (row.extraItems > 0) "+${row.extraItems} more" else row.saree?.code?.ifBlank { null }).joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp, maxLines = 1)
                 Text("${Pricing.rupees(row.order.sellingPrice)} \u00B7 paid ${Pricing.rupees(row.received)}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
             OrderStatePill(row.state)
@@ -278,14 +278,14 @@ fun OrderDetailScreen(
                         onSend = { onSend(orderId) },
                         onShip = { onShip(orderId) },
                         onReminder = {
-                            val text = OrderRules.reminderMessage(d.customer?.name.orEmpty(), d.saree?.name.orEmpty(), OrderRules.remaining(d.order.sellingPrice, d.received))
+                            val text = OrderRules.reminderMessage(d.customer?.name.orEmpty(), d.itemsPhrase, OrderRules.remaining(d.order.sellingPrice, d.received))
                             openWhatsApp(context, d.customer?.mobile.orEmpty(), text)
                         },
                         onCancel = { confirmCancel = true },
                         onDelivered = vm::markDelivered,
                         onReportIssue = { reportIssue = true },
                         onClaim = {
-                            val text = "Hi, there is a problem with an order.\nSaree: ${d.saree?.name.orEmpty()} ${d.saree?.code.orEmpty()}\nCustomer: ${d.customer?.name.orEmpty()}\nIssue: ${d.order.issueNote}\nI will share the unboxing video."
+                            val text = "Hi, there is a problem with an order.\nOrder #${d.order.id}: ${d.itemsShort}\nCustomer: ${d.customer?.name.orEmpty()}\nIssue: ${d.order.issueNote}\nI will share the unboxing video."
                             openWhatsApp(context, d.wholesaler?.whatsappNumber.orEmpty(), text)
                         },
                         onResolve = vm::resolveIssue,
@@ -323,18 +323,32 @@ fun OrderDetailScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    OrderThumb(d.cover, d.saree?.name ?: "?", 64)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(d.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(
-                            listOfNotNull(d.saree?.name, d.saree?.code?.ifBlank { null }, d.order.colorName.ifBlank { null }, d.wholesaler?.name).joinToString(" \u00B7 "),
-                            color = Muted, fontSize = 13.sp,
-                        )
-                        Text(
-                            listOfNotNull(d.customer?.mobile?.ifBlank { null }, d.customer?.city?.ifBlank { null }).joinToString(" \u00B7 "),
-                            color = Muted, fontSize = 13.sp,
-                        )
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(d.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        listOfNotNull(d.customer?.mobile?.ifBlank { null }, d.customer?.city?.ifBlank { null }, d.wholesaler?.name).joinToString(" \u00B7 "),
+                        color = Muted, fontSize = 13.sp,
+                    )
+                }
+            }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    d.items.forEach { r ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OrderThumb(r.cover, r.saree?.name ?: "?", 56)
+                            Column(Modifier.weight(1f)) {
+                                Text(r.saree?.name ?: "Saree", fontWeight = FontWeight.SemiBold)
+                                Text(listOfNotNull(r.saree?.code?.ifBlank { null }, r.item.colorName.ifBlank { null }).joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(Pricing.rupees(r.item.unitPrice * r.item.quantity), fontWeight = FontWeight.SemiBold)
+                                if (r.item.quantity > 1) Text("${r.item.quantity} \u00D7 ${Pricing.rupees(r.item.unitPrice)}", color = Muted, fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
             }

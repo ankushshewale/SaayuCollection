@@ -76,7 +76,7 @@ class OrderRulesTest {
     }
 
     @Test fun wholesalerMessageSkipsEmptyLines() {
-        val m = OrderRules.wholesalerMessage("Georgette Handwork", "VK4498", "", 799, "Meena Jadhav", "98765 43210", "Pune")
+        val m = OrderRules.wholesalerMessage(listOf(OrderRules.Line("Georgette Handwork", "VK4498", "", 1, 799)), "Meena Jadhav", "98765 43210", "Pune")
         assertEquals(
             "New order from Saayu's Collection\n\nSaree: Georgette Handwork\nCode: VK4498\nPrice: \u20B9799\n\n" +
                 "Customer: Meena Jadhav\nMobile: 98765 43210\nAddress: Pune",
@@ -87,5 +87,26 @@ class OrderRulesTest {
     @Test fun remainingNeverNegative() {
         assertEquals(0, OrderRules.remaining(999, 1200))
         assertEquals(449, OrderRules.remaining(999, 550))
+    }
+
+    @Test fun wholesalerMessageListsEveryItemWithQuantityAndTotal() {
+        val m = OrderRules.wholesalerMessage(
+            listOf(OrderRules.Line("Silk", "S1", "Red", 2, 500), OrderRules.Line("Cotton", "", "Blue", 1, 300)),
+            "Meena", "", "",
+        )
+        assertEquals(
+            "New order from Saayu's Collection\n\n1. Silk\n   Code: S1\n   Color: Red\n   Quantity: 2\n   Price: \u20B9500 each\n" +
+                "2. Cotton\n   Color: Blue\n   Quantity: 1\n   Price: \u20B9300\n\nTotal: \u20B91,300\n\nCustomer: Meena",
+            m,
+        )
+    }
+
+    @Test fun itemsPhraseForOneAndMany() {
+        assertEquals("Silk saree", OrderRules.itemsPhrase(listOf("Silk")))
+        assertEquals("2 sarees (Silk, Cotton)", OrderRules.itemsPhrase(listOf("Silk", "Cotton")))
+    }
+
+    @Test fun totalIsPriceTimesQuantity() {
+        assertEquals(1300, OrderRules.total(listOf(500 to 2, 300 to 1)))
     }
 }

@@ -65,33 +65,52 @@ object OrderRules {
     fun waLink(number: String, text: String): String =
         "https://wa.me/${whatsappNumber(number)}?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 
-    fun wholesalerMessage(
-        sareeName: String,
-        code: String,
-        color: String,
-        wholesalePrice: Int,
-        customerName: String,
-        mobile: String,
-        address: String,
-    ): String = buildString {
+    /** One saree line of an order, as it is written in messages. */
+    data class Line(val name: String, val code: String, val color: String, val quantity: Int, val unitWholesalePrice: Int)
+
+    /** Total of unit price times quantity over all lines. */
+    fun total(unitPricesAndQuantities: List<Pair<Int, Int>>): Int = unitPricesAndQuantities.sumOf { (price, qty) -> price * qty }
+
+    /** "Silk saree", or "2 sarees (Silk, Cotton)" for an order with several. */
+    fun itemsPhrase(names: List<String>): String = when (names.size) {
+        0 -> "order"
+        1 -> "${names[0]} saree"
+        else -> "${names.size} sarees (${names.joinToString(", ")})"
+    }
+
+    /** One saree of quantity 1 keeps the short layout the wholesaler already knows; more lines are numbered. */
+    fun wholesalerMessage(lines: List<Line>, customerName: String, mobile: String, address: String): String = buildString {
         appendLine("New order from Saayu's Collection")
         appendLine()
-        appendLine("Saree: $sareeName")
-        if (code.isNotBlank()) appendLine("Code: $code")
-        if (color.isNotBlank()) appendLine("Color: $color")
-        appendLine("Price: ${Pricing.rupees(wholesalePrice)}")
+        val single = lines.singleOrNull()?.takeIf { it.quantity == 1 }
+        if (single != null) {
+            appendLine("Saree: ${single.name}")
+            if (single.code.isNotBlank()) appendLine("Code: ${single.code}")
+            if (single.color.isNotBlank()) appendLine("Color: ${single.color}")
+            appendLine("Price: ${Pricing.rupees(single.unitWholesalePrice)}")
+        } else {
+            lines.forEachIndexed { i, l ->
+                appendLine("${i + 1}. ${l.name}")
+                if (l.code.isNotBlank()) appendLine("   Code: ${l.code}")
+                if (l.color.isNotBlank()) appendLine("   Color: ${l.color}")
+                appendLine("   Quantity: ${l.quantity}")
+                appendLine("   Price: ${Pricing.rupees(l.unitWholesalePrice)}" + if (l.quantity > 1) " each" else "")
+            }
+            appendLine()
+            appendLine("Total: ${Pricing.rupees(lines.sumOf { it.unitWholesalePrice * it.quantity })}")
+        }
         appendLine()
         appendLine("Customer: $customerName")
         if (mobile.isNotBlank()) appendLine("Mobile: $mobile")
         if (address.isNotBlank()) appendLine("Address: $address")
     }.trim()
 
-    fun shippedMessage(customerName: String, sareeName: String, courier: String, tracking: String, expected: String): String =
-        "Hi ${customerName.trim().substringBefore(' ')}! Your $sareeName saree has been shipped by $courier. " +
+    fun shippedMessage(customerName: String, items: String, courier: String, tracking: String, expected: String): String =
+        "Hi ${customerName.trim().substringBefore(' ')}! Your $items has been shipped by $courier. " +
             "Tracking number: $tracking. Expected delivery by $expected."
 
-    fun reminderMessage(customerName: String, sareeName: String, remaining: Int): String =
-        "Hi ${customerName.trim().substringBefore(' ')}! A gentle reminder: ${Pricing.rupees(remaining)} is pending for your $sareeName saree. " +
+    fun reminderMessage(customerName: String, items: String, remaining: Int): String =
+        "Hi ${customerName.trim().substringBefore(' ')}! A gentle reminder: ${Pricing.rupees(remaining)} is pending for your $items. " +
             "I will send it to the wholesaler as soon as the payment is received. Thank you!"
 
     fun address(addr: String, city: String, pincode: String, taluka: String = "", district: String = "", state: String = ""): String =

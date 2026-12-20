@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
 import com.saayu.collection.data.Customer
+import com.saayu.collection.data.OrderItem
 import com.saayu.collection.data.OrderStatus
 import com.saayu.collection.data.PayMethod
 import com.saayu.collection.data.Payment
@@ -41,6 +42,8 @@ data class OrderRow(
     val cover: String?,
     val received: Int,
     val state: OrderState,
+    /** Sarees in the order beyond the first one. */
+    val extraItems: Int = 0,
 )
 
 class OrdersViewModel(private val c: AppContainer) : ViewModel() {
@@ -55,15 +58,20 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
         c.customers.observeAll(),
         c.sarees.observe(0),
         c.sareePhotos.observeAll(),
-        c.payments.observeAll(),
-    ) { orders, customers, sarees, photos, payments ->
+        combine(c.payments.observeAll(), c.orderItems.observeAll()) { p, i -> p to i },
+    ) { orders, customers, sarees, photos, paymentsAndItems ->
+        val (payments, items) = paymentsAndItems
         val now = System.currentTimeMillis()
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
         val received = payments.filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }
             .mapValues { e -> e.value.sumOf { it.amount } }
+        val itemCounts = items.groupBy { it.orderId }.mapValues { it.value.size }
         orders.map { o ->
             val r = received[o.id] ?: 0
-            OrderRow(o, customers.firstOrNull { it.id == o.customerId }, sarees.firstOrNull { it.id == o.sareeId }, covers[o.sareeId], r, OrderRules.state(o, r, now))
+            OrderRow(
+                o, customers.firstOrNull { it.id == o.customerId }, sarees.firstOrNull { it.id == o.sareeId }, covers[o.sareeId], r,
+                OrderRules.state(o, r, now), ((itemCounts[o.id] ?: 1) - 1).coerceAtLeast(0),
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -82,15 +90,23 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long, presetCustomerId: Long = 0) : ViewModel() {
-    data class Form(
-        val customer: Customer? = null,
-        val saree: Saree? = null,
+    /** One saree line. Price is the unit price the customer pays. */
+    data class Line(
+        val saree: Saree,
         val colorNames: List<String> = emptyList(),
         val color: String = "",
+        val quantity: Int = 1,
         val price: String = "",
+    )
+
+    data class Form(
+        val customer: Customer? = null,
+        val lines: List<Line> = emptyList(),
         val received: String = "",
         val method: PayMethod = PayMethod.UPI,
-    )
+    ) {
+        val total: Int get() = lines.sumOf { (it.price.toIntOrNull() ?: 0) * it.quantity }
+    }
 
     private val _form = MutableStateFlow(Form())
     val form: StateFlow<Form> = _form.asStateFlow()
@@ -103,7 +119,7 @@ class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long, preset
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
-        if (presetSareeId != 0L) viewModelScope.launch { c.sarees.get(presetSareeId)?.let { pickSaree(it) } }
+        if (presetSareeId != 0L) viewModelScope.launch { c.sarees.get(presetSareeId)?.let { addSaree(it) } }
         if (presetCustomerId != 0L) viewModelScope.launch { c.customers.get(presetCustomerId)?.let { pickCustomer(it) } }
     }
 
@@ -124,18 +140,29 @@ class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long, preset
         }
     }
 
-    fun pickSaree(saree: Saree) {
+    /** Adds a line. All lines of an order come from one wholesaler, so a saree from another one is refused. */
+    fun addSaree(saree: Saree) {
         viewModelScope.launch {
+            val first = _form.value.lines.firstOrNull()
+            if (first != null && first.saree.wholesalerId != saree.wholesalerId) {
+                _error.value = "All sarees in one order must be from the same wholesaler. Make a separate order for this one."
+                return@launch
+            }
             val colors = c.sareeColors.get(saree.id).map { it.colorName }.distinct()
-            _form.value = _form.value.copy(
-                saree = saree,
-                colorNames = colors,
-                color = colors.firstOrNull().orEmpty(),
-                price = saree.sellingPrice.toString(),
-                received = "",
-            )
+            val line = Line(saree, colors, colors.firstOrNull().orEmpty(), 1, saree.sellingPrice.toString())
+            _form.value = _form.value.copy(lines = _form.value.lines + line, received = "")
             _error.value = null
         }
+    }
+
+    fun removeLine(index: Int) {
+        _form.value = _form.value.copy(lines = _form.value.lines.filterIndexed { i, _ -> i != index }, received = "")
+        _error.value = null
+    }
+
+    fun changeLine(index: Int, f: (Line) -> Line) {
+        _form.value = _form.value.copy(lines = _form.value.lines.mapIndexed { i, l -> if (i == index) f(l) else l })
+        _error.value = null
     }
 
     fun change(f: (Form) -> Form) {
@@ -145,25 +172,36 @@ class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long, preset
 
     fun save(onDone: (orderId: Long, paidInFull: Boolean) -> Unit) {
         val f = _form.value
-        val price = f.price.toIntOrNull() ?: 0
+        val total = f.total
         val received = f.received.toIntOrNull() ?: 0
         val customer = f.customer
-        val saree = f.saree
         when {
             customer == null -> _error.value = "Choose the customer"
-            saree == null -> _error.value = "Choose the saree"
-            price <= 0 -> _error.value = "Enter the selling price"
-            received > price -> _error.value = "Received is more than the selling price"
+            f.lines.isEmpty() -> _error.value = "Choose the saree"
+            f.lines.any { (it.price.toIntOrNull() ?: 0) <= 0 } -> _error.value = "Enter the selling price of every saree"
+            received > total -> _error.value = "Received is more than the order total"
             else -> viewModelScope.launch {
+                val first = f.lines.first()
                 val id = c.orders.insert(
-                    SareeOrder(customerId = customer.id, sareeId = saree.id, colorName = f.color, sellingPrice = price, wholesalePrice = saree.wholesalePrice),
+                    SareeOrder(
+                        customerId = customer.id, sareeId = first.saree.id, colorName = first.color, sellingPrice = total,
+                        wholesalePrice = f.lines.sumOf { it.saree.wholesalePrice * it.quantity },
+                    ),
                 )
+                f.lines.forEach { l ->
+                    c.orderItems.insert(
+                        OrderItem(orderId = id, sareeId = l.saree.id, colorName = l.color, quantity = l.quantity,
+                            unitPrice = l.price.toIntOrNull() ?: 0, unitWholesalePrice = l.saree.wholesalePrice),
+                    )
+                }
                 if (received > 0) c.payments.insert(Payment(orderId = id, direction = PaymentDirection.IN, amount = received, method = f.method))
-                onDone(id, received >= price)
+                onDone(id, received >= total)
             }
         }
     }
 }
+
+data class OrderItemRow(val item: OrderItem, val saree: Saree?, val cover: String?)
 
 data class OrderDetail(
     val order: SareeOrder,
@@ -174,7 +212,15 @@ data class OrderDetail(
     val payments: List<Payment>,
     val received: Int,
     val state: OrderState,
-)
+    val items: List<OrderItemRow> = emptyList(),
+) {
+    /** "Silk saree", or "2 sarees (Silk, Cotton)" for messages to the customer. */
+    val itemsPhrase: String get() = OrderRules.itemsPhrase(items.mapNotNull { it.saree?.name }.ifEmpty { listOfNotNull(saree?.name) })
+
+    /** Names with quantity for short labels, such as "Silk x2, Cotton". */
+    val itemsShort: String get() = items.mapNotNull { r -> r.saree?.name?.let { if (r.item.quantity > 1) "$it x${r.item.quantity}" else it } }
+        .ifEmpty { listOfNotNull(saree?.name) }.joinToString(", ")
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrderDetailViewModel(private val c: AppContainer, private val orderId: Long) : ViewModel() {
@@ -184,13 +230,15 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
             c.sarees.observeOne(order.sareeId),
             c.sareePhotos.observe(order.sareeId),
             c.payments.observeForOrder(orderId),
-        ) { customer, saree, photos, payments ->
+            c.orderItems.observeForOrder(orderId),
+        ) { customer, saree, photos, payments, items ->
             val received = OrderRules.received(order, payments)
             OrderDetail(
                 order, customer, saree,
                 saree?.let { c.wholesalers.get(it.wholesalerId) },
                 photos.firstOrNull()?.filePath, payments, received,
                 OrderRules.state(order, received, System.currentTimeMillis()),
+                items.map { OrderItemRow(it, c.sarees.get(it.sareeId), c.sareePhotos.get(it.sareeId).firstOrNull()?.filePath) },
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -199,13 +247,16 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
         viewModelScope.launch { c.orders.get(orderId)?.let { c.orders.update(f(it)) } }
     }
 
-    /** The saree message followed by the terms, for the customer who has decided to order. */
+    /** The message of each saree in the order, followed by the terms once, for the customer who has decided to order. */
     suspend fun messageWithTerms(d: OrderDetail): String {
-        val s = d.saree ?: return ""
-        val colors = c.sareeColors.get(s.id).map { it.colorName }.distinct()
         val template = CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value)
-        val message = CustomerMessage.render(template, s.name, s.code, s.sellingPrice, colors, "", CustomerMessage.detailsOf(s.notes))
-        return CustomerMessage.withTerms(message, c.appTexts.get(AppText.TERMS)?.value.orEmpty())
+        val parts = d.items.mapNotNull { r ->
+            val s = r.saree ?: return@mapNotNull null
+            val colors = c.sareeColors.get(s.id).map { it.colorName }.distinct()
+            CustomerMessage.render(template, s.name, s.code, r.item.unitPrice, colors, "", CustomerMessage.detailsOf(s.notes))
+        }
+        if (parts.isEmpty()) return ""
+        return CustomerMessage.withTerms(parts.joinToString("\n\n"), c.appTexts.get(AppText.TERMS)?.value.orEmpty())
     }
 
     fun cancel() = update { it.copy(status = OrderStatus.CANCELLED) }
@@ -269,7 +320,7 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
     }
 
     fun message(d: OrderDetail): String = OrderRules.wholesalerMessage(
-        d.saree?.name.orEmpty(), d.saree?.code.orEmpty(), d.order.colorName, d.order.wholesalePrice,
+        d.items.map { OrderRules.Line(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitWholesalePrice) },
         d.customer?.name.orEmpty(), d.customer?.mobile.orEmpty(),
         OrderRules.address(d.customer?.address.orEmpty(), d.customer?.city.orEmpty(), d.customer?.pincode.orEmpty(),
             d.customer?.taluka.orEmpty(), d.customer?.district.orEmpty(), d.customer?.state.orEmpty()),

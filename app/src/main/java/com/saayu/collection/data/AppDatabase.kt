@@ -14,11 +14,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SareeVideo::class,
         Customer::class,
         SareeOrder::class,
+        OrderItem::class,
         Payment::class,
         MessageTemplate::class,
         AppText::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,10 +31,30 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messageTemplateDao(): MessageTemplateDao
     abstract fun customerDao(): CustomerDao
     abstract fun orderDao(): OrderDao
+    abstract fun orderItemDao(): OrderItemDao
     abstract fun paymentDao(): PaymentDao
     abstract fun appTextDao(): AppTextDao
 
     companion object {
+        /** Orders can hold several sarees. Every existing order becomes an order with one item. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `order_item` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `orderId` INTEGER NOT NULL, " +
+                        "`sareeId` INTEGER NOT NULL, `colorName` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `unitPrice` INTEGER NOT NULL, " +
+                        "`unitWholesalePrice` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`orderId`) REFERENCES `orders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, " +
+                        "FOREIGN KEY(`sareeId`) REFERENCES `saree`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_order_item_orderId` ON `order_item` (`orderId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_order_item_sareeId` ON `order_item` (`sareeId`)")
+                db.execSQL(
+                    "INSERT INTO order_item (orderId, sareeId, colorName, quantity, unitPrice, unitWholesalePrice) " +
+                        "SELECT id, sareeId, colorName, 1, sellingPrice, wholesalePrice FROM orders",
+                )
+            }
+        }
+
         /** Customers gain taluka, district and state. */
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
