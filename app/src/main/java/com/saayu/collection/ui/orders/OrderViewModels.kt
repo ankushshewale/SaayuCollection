@@ -326,7 +326,11 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
             d.customer?.taluka.orEmpty(), d.customer?.district.orEmpty(), d.customer?.state.orEmpty()),
     )
 
-    fun coverFile(d: OrderDetail) = d.cover?.let { c.photos.file(it) }?.takeIf { it.exists() }
+    /** One photo per saree in the order: the photo of the chosen color when it has one, else the cover. */
+    suspend fun photoFiles(d: OrderDetail): List<java.io.File> = d.items.distinctBy { it.item.sareeId to it.item.colorName }.mapNotNull { r ->
+        val colorPhoto = c.sareeColors.get(r.item.sareeId).firstOrNull { it.colorName == r.item.colorName && it.photoPath.isNotBlank() }?.photoPath
+        (colorPhoto ?: r.cover)?.let { c.photos.file(it) }?.takeIf { it.exists() }
+    }.distinct()
 
     /** Marks the order as sent. Refused unless the customer has paid in full. */
     fun markSent(onDone: () -> Unit) {

@@ -380,7 +380,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
     val generated = detail?.let { vm.message(it) }.orEmpty()
     var edited by remember(generated) { mutableStateOf(generated) }
     val message = edited
-    val photo = detail?.let { vm.coverFile(it) }
+    val photos by androidx.compose.runtime.produceState(emptyList<java.io.File>(), detail) { value = detail?.let { vm.photoFiles(it) }.orEmpty() }
 
     Scaffold(
         topBar = { BackTopBar("Send to wholesaler", onBack) },
@@ -388,7 +388,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
             BottomActions {
                 Button(
                     enabled = canSend,
-                    onClick = { openWhatsApp(context, detail?.wholesaler?.whatsappNumber.orEmpty(), message, if (attach) photo else null) },
+                    onClick = { openWhatsAppWithPhotos(context, detail?.wholesaler?.whatsappNumber.orEmpty(), message, if (attach) photos else emptyList()) },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Share on WhatsApp", fontWeight = FontWeight.SemiBold) }
                 OutlinedButton(enabled = canSend, onClick = { vm.markSent(onTracking) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
@@ -433,11 +433,11 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                 minLines = 6,
                 shape = RoundedCornerShape(16.dp),
             )
-            if (photo != null) {
+            if (photos.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Attach saree photo", fontWeight = FontWeight.Bold)
-                        Text("Cover photo goes with the message", color = Muted, fontSize = 13.sp)
+                        Text(if (photos.size > 1) "Attach ${photos.size} saree photos" else "Attach saree photo", fontWeight = FontWeight.Bold)
+                        Text(if (photos.size > 1) "One photo of each saree, in its chosen color" else "The photo goes with the message", color = Muted, fontSize = 13.sp)
                     }
                     Switch(checked = attach, onCheckedChange = vm::setAttach)
                 }
