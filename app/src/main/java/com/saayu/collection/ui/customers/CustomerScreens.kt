@@ -204,7 +204,7 @@ fun CustomerDetailScreen(
                     modifier = Modifier.weight(1f).height(48.dp),
                 ) { Text("WhatsApp") }
             }
-            val address = OrderRules.address(c.address, c.city, c.pincode)
+            val address = OrderRules.address(c.address, c.city, c.pincode, c.taluka, c.district, c.state)
             if (address.isNotBlank()) {
                 Text("Delivery address", color = Muted, fontWeight = FontWeight.SemiBold)
                 Card(
@@ -302,9 +302,14 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
             Field("Mobile", form.mobile, { v -> vm.change { it.copy(mobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
             Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 3)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Field("City", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))
-                Field("Pincode", form.pincode, { v -> vm.change { it.copy(pincode = digitsOnly(v)) } }, Modifier.weight(1f), KeyboardType.Number)
+                Field("City / Village", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))
+                Field("Taluka", form.taluka, { v -> vm.change { it.copy(taluka = v) } }, Modifier.weight(1f))
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field("District", form.district, { v -> vm.change { it.copy(district = v) } }, Modifier.weight(1f))
+                Field("State", form.state, { v -> vm.change { it.copy(state = v) } }, Modifier.weight(1f))
+            }
+            Field("Pincode", form.pincode, { v -> vm.change { it.copy(pincode = digitsOnly(v)) } }, Modifier.fillMaxWidth(), KeyboardType.Number)
             Field("Notes", form.notes, { v -> vm.change { it.copy(notes = v) } }, singleLine = false, minLines = 3)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         }

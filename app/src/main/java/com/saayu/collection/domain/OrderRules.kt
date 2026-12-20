@@ -94,6 +94,6 @@ object OrderRules {
         "Hi ${customerName.trim().substringBefore(' ')}! A gentle reminder: ${Pricing.rupees(remaining)} is pending for your $sareeName saree. " +
             "I will send it to the wholesaler as soon as the payment is received. Thank you!"
 
-    fun address(addr: String, city: String, pincode: String): String =
-        listOf(addr, city, pincode).filter { it.isNotBlank() }.joinToString(", ")
+    fun address(addr: String, city: String, pincode: String, taluka: String = "", district: String = "", state: String = ""): String =
+        listOf(addr, city, taluka, district, state, pincode).filter { it.isNotBlank() }.joinToString(", ")
 }

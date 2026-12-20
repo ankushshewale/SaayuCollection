@@ -19,12 +19,13 @@ private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
  */
 fun shareToWhatsAppStatus(context: Context, photos: List<File>, caption: String) {
     if (photos.isEmpty()) {
-        Toast.makeText(context, "Add photos to this saree first", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Add photos or videos to this saree first", Toast.LENGTH_SHORT).show()
         return
     }
     val uris = ArrayList(photos.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
     fun intent(pkg: String?) = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-        type = "image/jpeg"
+        val allVideo = photos.all { it.extension.lowercase() != "jpg" }
+        type = if (photos.all { it.extension.lowercase() == "jpg" }) "image/jpeg" else if (allVideo) "video/*" else "*/*"
         putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
         putExtra(Intent.EXTRA_TEXT, caption)
         clipData = ClipData.newRawUri("", uris.first()).also { cd -> uris.drop(1).forEach { cd.addItem(ClipData.Item(it)) } }
@@ -41,7 +42,7 @@ fun shareToWhatsAppStatus(context: Context, photos: List<File>, caption: String)
         } catch (_: ActivityNotFoundException) {
         }
     }
-    context.startActivity(Intent.createChooser(intent(null), "Share photos"))
+    context.startActivity(Intent.createChooser(intent(null), "Share saree"))
 }
 
 fun copyMessage(context: Context, text: String) {

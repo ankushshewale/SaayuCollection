@@ -11,14 +11,27 @@ import java.util.zip.ZipOutputStream
 object BackupZip {
     const val DB_ENTRY = "saayu.db"
     const val PHOTOS_DIR = "photos"
+    const val VIDEOS_DIR = "videos"
+    const val THUMBS_DIR = "video_thumbs"
 
-    fun write(out: OutputStream, dbFile: File, photosDir: File) {
+    fun write(out: OutputStream, dbFile: File, photosDir: File, thumbsDir: File? = null, videosDir: File? = null) {
         ZipOutputStream(out).use { zip ->
             zip.putNextEntry(ZipEntry(DB_ENTRY))
             dbFile.inputStream().use { it.copyTo(zip) }
             zip.closeEntry()
             photosDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
                 zip.putNextEntry(ZipEntry("$PHOTOS_DIR/${f.name}"))
+                f.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            // Thumbnails are small and always saved; the videos themselves only when asked for.
+            thumbsDir?.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
+                zip.putNextEntry(ZipEntry("$THUMBS_DIR/${f.name}"))
+                f.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            videosDir?.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
+                zip.putNextEntry(ZipEntry("$VIDEOS_DIR/${f.name}"))
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
             }

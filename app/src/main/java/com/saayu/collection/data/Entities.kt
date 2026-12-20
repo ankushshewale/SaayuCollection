@@ -56,6 +56,22 @@ data class SareePhoto(
     val sortOrder: Int = 0,
 )
 
+/** A video of a saree. The original file is kept as it is; [thumbPath] is a small JPEG of its first frame. */
+@Entity(
+    tableName = "saree_video",
+    foreignKeys = [ForeignKey(Saree::class, ["id"], ["sareeId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("sareeId")],
+)
+data class SareeVideo(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sareeId: Long,
+    val filePath: String,
+    val thumbPath: String = "",
+    val durationMs: Long = 0,
+    val sizeBytes: Long = 0,
+    val sortOrder: Int = 0,
+)
+
 @Entity(
     tableName = "saree_color",
     foreignKeys = [ForeignKey(Saree::class, ["id"], ["sareeId"], onDelete = ForeignKey.CASCADE)],
@@ -89,6 +105,9 @@ data class Customer(
     val city: String = "",
     val pincode: String = "",
     val notes: String = "",
+    val taluka: String = "",
+    val district: String = "",
+    val state: String = "",
 )
 
 @Entity(

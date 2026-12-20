@@ -20,6 +20,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ fun BackupScreen(onBack: () -> Unit) {
     val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val withVideos by vm.includeVideos.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
     val dateFormat = remember { SimpleDateFormat("d MMM yyyy, h:mm a", Locale.ENGLISH) }
@@ -76,6 +78,13 @@ fun BackupScreen(onBack: () -> Unit) {
                 fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
             )
             Text("One file with all your sarees, photos, customers and orders. Save it to Google Drive or phone storage.", color = Muted, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Include videos", fontWeight = FontWeight.SemiBold)
+                    Text("Videos are large and can make the backup file very big. Photos are always included.", color = Muted, fontSize = 12.sp)
+                }
+                Switch(checked = withVideos, onCheckedChange = vm::setIncludeVideos)
+            }
             Button(
                 enabled = !busy,
                 onClick = { backupLauncher.launch("saayu-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()) + ".zip") },

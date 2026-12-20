@@ -100,7 +100,8 @@ class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
 }
 
 class CustomerEditViewModel(private val c: AppContainer, private val id: Long) : ViewModel() {
-    data class Form(val name: String = "", val mobile: String = "", val address: String = "", val city: String = "", val pincode: String = "", val notes: String = "")
+    data class Form(val name: String = "", val mobile: String = "", val address: String = "", val city: String = "", val pincode: String = "", val notes: String = "",
+        val taluka: String = "", val district: String = "", val state: String = "")
 
     private val _form = MutableStateFlow(Form())
     val form: StateFlow<Form> = _form.asStateFlow()
@@ -109,7 +110,7 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
 
     init {
         if (id != 0L) viewModelScope.launch {
-            c.customers.get(id)?.let { _form.value = Form(it.name, it.mobile, it.address, it.city, it.pincode, it.notes) }
+            c.customers.get(id)?.let { _form.value = Form(it.name, it.mobile, it.address, it.city, it.pincode, it.notes, it.taluka, it.district, it.state) }
         }
     }
 
@@ -149,7 +150,8 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
                 _error.value = "${same.name} is already saved with this number"
                 return@launch
             }
-            val customer = Customer(id = id, name = f.name.trim(), mobile = f.mobile.trim(), address = f.address.trim(), city = f.city.trim(), pincode = f.pincode.trim(), notes = f.notes.trim())
+            val customer = Customer(id = id, name = f.name.trim(), mobile = f.mobile.trim(), address = f.address.trim(), city = f.city.trim(), pincode = f.pincode.trim(), notes = f.notes.trim(),
+                taluka = f.taluka.trim(), district = f.district.trim(), state = f.state.trim())
             onDone(if (id == 0L) c.customers.insert(customer) else { c.customers.update(customer); id })
         }
     }

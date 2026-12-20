@@ -13,6 +13,8 @@ import com.saayu.collection.data.Saree
 import com.saayu.collection.data.ColorSource
 import com.saayu.collection.data.SareeColor
 import com.saayu.collection.data.SareePhoto
+import com.saayu.collection.data.SareeVideo
+import com.saayu.collection.data.VideoStore
 import com.saayu.collection.domain.SareeColors
 import com.saayu.collection.data.SareeStatus
 import com.saayu.collection.data.Wholesaler
@@ -138,6 +140,13 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
     val importing: StateFlow<Boolean> = _importing.asStateFlow()
     private val removedPhotos = mutableListOf<PhotoItem>()
 
+    /** A video on the form. id is 0 until it has been saved to the database. */
+    data class VideoItem(val id: Long, val path: String, val thumbPath: String, val durationMs: Long, val sizeBytes: Long)
+
+    private val _videos = MutableStateFlow<List<VideoItem>>(emptyList())
+    val videos: StateFlow<List<VideoItem>> = _videos.asStateFlow()
+    private val removedVideos = mutableListOf<VideoItem>()
+
     /** A color chip on the form. hex is "#RRGGBB" or empty for a name the user typed. */
     data class ColorItem(val name: String, val hex: String, val source: ColorSource, val photoPath: String = "")
 
@@ -170,6 +179,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
             val s = c.sarees.get(sareeId) ?: return
             createdAt = s.createdAt
             _photos.value = c.sareePhotos.get(sareeId).map { PhotoItem(it.id, it.filePath) }
+            _videos.value = c.sareeVideos.get(sareeId).map { VideoItem(it.id, it.filePath, it.thumbPath, it.durationMs, it.sizeBytes) }
             _colors.value = c.sareeColors.get(sareeId).map { ColorItem(it.colorName, it.colorHex, it.source, it.photoPath) }
             hadSavedColors = _colors.value.isNotEmpty()
             // Colors detected before they were tied to photos are worked out again, photo by photo.
@@ -204,6 +214,13 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                 status = if (draft?.inStock == false) SareeStatus.SOLD_OUT else SareeStatus.NOT_POSTED,
                 wholesalerId = wholesaler?.id ?: 0,
             )
+            // Photos and videos shared from WhatsApp are copied in like picked ones.
+            val sharedPhotos = c.pendingSharedPhotos
+            val sharedVideos = c.pendingSharedVideos
+            c.pendingSharedPhotos = emptyList()
+            c.pendingSharedVideos = emptyList()
+            addPhotos(sharedPhotos)
+            addVideos(sharedVideos)
         }
     }
 
@@ -228,6 +245,26 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
             _importing.value = false
             if (failed > 0) _error.value = "$failed photo(s) could not be read"
         }
+    }
+
+    /** Copies the picked videos as they are (no compression) into the app folder and adds them to the form. */
+    fun addVideos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _importing.value = true
+            var failed = 0
+            for (uri in uris) {
+                val v = c.videos.import(uri)
+                if (v == null) failed++ else _videos.value = _videos.value + VideoItem(0, v.path, v.thumbPath, v.durationMs, v.sizeBytes)
+            }
+            _importing.value = false
+            if (failed > 0) _error.value = "$failed video(s) could not be read"
+        }
+    }
+
+    fun removeVideo(item: VideoItem) {
+        _videos.value = _videos.value - item
+        if (item.id == 0L) c.videos.delete(item.path, item.thumbPath) else removedVideos += item
     }
 
     private fun addDetected(path: String, found: List<com.saayu.collection.data.PhotoStore.ColorShare>) {
@@ -269,7 +306,10 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     override fun onCleared() {
         // Leaving without saving: forget the photos copied during this visit.
-        if (!saved) _photos.value.filter { it.id == 0L }.forEach { c.photos.delete(it.path) }
+        if (!saved) {
+            _photos.value.filter { it.id == 0L }.forEach { c.photos.delete(it.path) }
+            _videos.value.filter { it.id == 0L }.forEach { c.videos.delete(it.path, it.thumbPath) }
+        }
     }
 
     fun save(onDone: (Long) -> Unit) {
@@ -314,6 +354,20 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                         p
                     }
                 }
+                removedVideos.forEach {
+                    c.sareeVideos.delete(it.id)
+                    c.videos.delete(it.path, it.thumbPath)
+                }
+                removedVideos.clear()
+                _videos.value = _videos.value.mapIndexed { index, v ->
+                    if (v.id == 0L) {
+                        val newId = c.sareeVideos.insert(SareeVideo(sareeId = id, filePath = v.path, thumbPath = v.thumbPath, durationMs = v.durationMs, sizeBytes = v.sizeBytes, sortOrder = index))
+                        v.copy(id = newId)
+                    } else {
+                        c.sareeVideos.setOrder(v.id, index)
+                        v
+                    }
+                }
                 c.sareeColors.deleteForSaree(id)
                 _colors.value.forEach {
                     c.sareeColors.insert(SareeColor(sareeId = id, colorName = it.name, colorHex = it.hex, source = it.source, photoPath = it.photoPath))
@@ -354,11 +408,26 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
     /** Full paths of the photos, for sharing. */
     fun photoFiles(): List<java.io.File> = photos.value.map { c.photos.file(it.filePath) }.filter { it.exists() }
 
+    /** Photos to share for the chosen colors: those colors' photos, or all photos if a typed (photo-less) color is chosen. */
+    fun photoFilesFor(chosen: List<SareeColor>): List<java.io.File> {
+        if (chosen.isEmpty() || chosen.any { it.photoPath.isBlank() }) return photoFiles()
+        val paths = chosen.map { it.photoPath }.toSet()
+        return photos.value.filter { it.filePath in paths }.map { c.photos.file(it.filePath) }.filter { it.exists() }
+    }
+
     val colors: StateFlow<List<SareeColor>> = c.sareeColors.observe(sareeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val photos: StateFlow<List<SareePhoto>> = c.sareePhotos.observe(sareeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val videos: StateFlow<List<SareeVideo>> = c.sareeVideos.observe(sareeId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Full paths of the videos that are on the phone, for sharing. */
+    fun videoFiles(): List<java.io.File> = videos.value.map { c.videos.file(it.filePath) }.filter { it.exists() }
+
+    fun videoFile(v: SareeVideo): java.io.File = c.videos.file(v.filePath)
 
     init {
         viewModelScope.launch {
@@ -377,6 +446,7 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
         viewModelScope.launch {
             // Rows go with the saree (cascade); the files need removing by hand.
             c.sareePhotos.get(s.id).forEach { c.photos.delete(it.filePath) }
+            c.sareeVideos.get(s.id).forEach { c.videos.delete(it.filePath, it.thumbPath) }
             c.sarees.delete(s)
             onDone()
         }

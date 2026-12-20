@@ -147,7 +147,7 @@ fun NewOrderScreen(presetSareeId: Long, presetCustomerId: Long, onBack: () -> Un
                 }
             }
             if (c != null) {
-                val addr = OrderRules.address(c.address, c.city, c.pincode)
+                val addr = OrderRules.address(c.address, c.city, c.pincode, c.taluka, c.district, c.state)
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -164,7 +164,7 @@ fun NewOrderScreen(presetSareeId: Long, presetCustomerId: Long, onBack: () -> Un
     }
 
     if (pickCustomer) CustomerDialog(customers, onDismiss = { pickCustomer = false }, onPick = { vm.pickCustomer(it); pickCustomer = false },
-        onCreate = { n, m, a, ci, p -> vm.createCustomer(n, m, a, ci, p); pickCustomer = false })
+        onCreate = { n, m, a, ci, p, t, d, st -> vm.createCustomer(n, m, a, ci, p, t, d, st); pickCustomer = false })
     if (pickSaree) SareeDialog(sarees, onDismiss = { pickSaree = false }, onPick = { vm.pickSaree(it); pickSaree = false })
 }
 
@@ -173,7 +173,7 @@ private fun CustomerDialog(
     customers: List<Customer>,
     onDismiss: () -> Unit,
     onPick: (Customer) -> Unit,
-    onCreate: (String, String, String, String, String) -> Unit,
+    onCreate: (String, String, String, String, String, String, String, String) -> Unit,
 ) {
     var adding by remember { mutableStateOf(customers.isEmpty()) }
     var name by remember { mutableStateOf("") }
@@ -181,6 +181,9 @@ private fun CustomerDialog(
     var address by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
     var pincode by remember { mutableStateOf("") }
+    var taluka by remember { mutableStateOf("") }
+    var district by remember { mutableStateOf("") }
+    var state by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -199,9 +202,14 @@ private fun CustomerDialog(
                     Field("Mobile", mobile, { mobile = digitsOnly(it) }, keyboardType = KeyboardType.Phone)
                     Field("Address", address, { address = it }, singleLine = false, minLines = 2)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Field("City", city, { city = it }, Modifier.weight(1f))
-                        Field("Pincode", pincode, { pincode = digitsOnly(it) }, Modifier.weight(1f), KeyboardType.Number)
+                        Field("City / Village", city, { city = it }, Modifier.weight(1f))
+                        Field("Taluka", taluka, { taluka = it }, Modifier.weight(1f))
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Field("District", district, { district = it }, Modifier.weight(1f))
+                        Field("State", state, { state = it }, Modifier.weight(1f))
+                    }
+                    Field("Pincode", pincode, { pincode = digitsOnly(it) }, Modifier.fillMaxWidth(), KeyboardType.Number)
                 }
             } else {
                 Column {
@@ -218,7 +226,7 @@ private fun CustomerDialog(
             }
         },
         confirmButton = {
-            if (adding) TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name, mobile, address, city, pincode) }) { Text("Save customer") }
+            if (adding) TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name, mobile, address, city, pincode, taluka, district, state) }) { Text("Save customer") }
             else TextButton(onClick = { adding = true }) { Text("New customer") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

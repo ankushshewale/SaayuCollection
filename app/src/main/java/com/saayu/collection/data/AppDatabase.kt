@@ -11,19 +11,21 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Saree::class,
         SareePhoto::class,
         SareeColor::class,
+        SareeVideo::class,
         Customer::class,
         SareeOrder::class,
         Payment::class,
         MessageTemplate::class,
         AppText::class,
     ],
-    version = 4,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun wholesalerDao(): WholesalerDao
     abstract fun sareeDao(): SareeDao
     abstract fun sareePhotoDao(): SareePhotoDao
+    abstract fun sareeVideoDao(): SareeVideoDao
     abstract fun sareeColorDao(): SareeColorDao
     abstract fun messageTemplateDao(): MessageTemplateDao
     abstract fun customerDao(): CustomerDao
@@ -32,6 +34,27 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun appTextDao(): AppTextDao
 
     companion object {
+        /** Customers gain taluka, district and state. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE customer ADD COLUMN taluka TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE customer ADD COLUMN district TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE customer ADD COLUMN state TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Sarees can have videos. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `saree_video` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sareeId` INTEGER NOT NULL, " +
+                        "`filePath` TEXT NOT NULL, `thumbPath` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, `sizeBytes` INTEGER NOT NULL, " +
+                        "`sortOrder` INTEGER NOT NULL, FOREIGN KEY(`sareeId`) REFERENCES `saree`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_saree_video_sareeId` ON `saree_video` (`sareeId`)")
+            }
+        }
+
         /** Each color can belong to one photo. */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {

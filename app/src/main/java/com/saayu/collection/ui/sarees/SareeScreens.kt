@@ -1,6 +1,26 @@
 package com.saayu.collection.ui.sarees
 
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.ui.viewinterop.AndroidView
+import com.saayu.collection.data.SareeVideo
+import com.saayu.collection.data.VideoStore
+
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -282,11 +302,15 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
     val wholesalers by vm.wholesalers.collectAsStateWithLifecycle()
     val fromMessage by vm.readFromMessage.collectAsStateWithLifecycle()
     val photos by vm.photos.collectAsStateWithLifecycle()
+    val videos by vm.videos.collectAsStateWithLifecycle()
     val importing by vm.importing.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
     val suggestions by vm.suggestions.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         vm.addPhotos(uris)
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        vm.addVideos(uris)
     }
 
     Scaffold(
@@ -328,6 +352,12 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                 onAdd = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onRemove = vm::removePhoto,
                 onMakeCover = vm::makeCover,
+            )
+            VideoPicker(
+                videos = videos,
+                importing = importing,
+                onAdd = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+                onRemove = vm::removeVideo,
             )
             ColorSection(
                 photos = photos,
@@ -416,14 +446,80 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
     val saree by vm.saree.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
     val photos by vm.photos.collectAsStateWithLifecycle()
+    val videos by vm.videos.collectAsStateWithLifecycle()
     val sareeColors by vm.colors.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val terms by vm.terms.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
+    var unpicked by remember { mutableStateOf(setOf<String>()) }
+    var viewerAt by remember { mutableStateOf<Int?>(null) }
+    var fullscreenVideo by remember { mutableStateOf<java.io.File?>(null) }
+    var includeVideos by remember { mutableStateOf(true) }
     val s = saree
+    val allNames = sareeColors.map { it.colorName }.distinct()
+    val pickedNames = allNames.filter { it !in unpicked }
+    fun chosenFiles(): List<java.io.File> =
+        if (pickedNames.size == allNames.size) vm.photoFiles()
+        else vm.photoFilesFor(sareeColors.filter { it.colorName in pickedNames })
+    /** Photos of the chosen colors, plus the videos when "Include videos" is on. */
+    fun shareFiles(): List<java.io.File> = chosenFiles() + if (includeVideos) vm.videoFiles() else emptyList()
 
-    Scaffold(topBar = { BackTopBar(s?.name ?: "Saree", onBack) }) { padding ->
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    Scaffold(
+        topBar = {
+            androidx.compose.material3.TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            s?.name ?: "Saree",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                        val sub = listOfNotNull(
+                            s?.code?.takeIf { it.isNotBlank() }?.let { "Code $it" },
+                            wholesalerName.ifBlank { null },
+                        ).joinToString(" \u00B7 ")
+                        if (sub.isNotEmpty()) Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1)
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        bottomBar = {
+            if (s != null) {
+                Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 8.dp) {
+                    Row(
+                        Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                val caption = CustomerMessage.statusCaption(s.name, s.code, pickedNames, s.notes)
+                                shareToWhatsAppStatus(context, shareFiles(), caption)
+                            },
+                            modifier = Modifier.weight(1.4f).height(48.dp),
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Share to Status", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { shareToWhatsAppStatus(context, shareFiles(), message) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text("To customer", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                    }
+                }
+            }
+        },
+    ) { padding ->
         if (s == null) {
             Box(Modifier.padding(padding).fillMaxWidth().padding(24.dp)) { Text("Saree not found", color = Muted) }
             return@Scaffold
@@ -433,30 +529,43 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 .padding(padding)
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val photoPaths = photos.map { it.filePath }
-            val pager = rememberPagerState { photoPaths.size }
+            val pager = rememberPagerState { photoPaths.size + videos.size }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            if (photos.isNotEmpty()) PhotoPager(photoPaths, pager)
-            if (sareeColors.isNotEmpty()) {
-                // Tapping a color shows the photo of that color.
-                ColorChips(
-                    colors = sareeColors.distinctBy { it.colorName to it.photoPath },
-                    shownPhoto = photoPaths.getOrNull(pager.currentPage),
-                    onPick = { c ->
-                        val index = photoPaths.indexOf(c.photoPath)
-                        if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
-                    },
+            if (photos.isNotEmpty() || videos.isNotEmpty()) {
+                PhotoPager(
+                    paths = photoPaths,
+                    videos = videos,
+                    state = pager,
+                    fileOf = vm::videoFile,
+                    onOpen = { viewerAt = pager.currentPage },
+                    onFullscreen = { fullscreenVideo = it },
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SareeStatusPill(s.status)
-                Text(
-                    listOf(if (s.code.isNotBlank()) "Code ${s.code}" else null, wholesalerName.ifBlank { null })
-                        .filterNotNull().joinToString(" \u00B7 "),
-                    color = Muted,
-                    fontSize = 13.sp,
+            if (videos.isNotEmpty()) {
+                FilterChip(
+                    selected = includeVideos,
+                    onClick = { includeVideos = !includeVideos },
+                    label = { Text(if (videos.size == 1) "Include video when sharing" else "Include ${videos.size} videos when sharing") },
+                    leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                )
+            }
+            if (allNames.isNotEmpty()) {
+                // Tick the colors to share; tapping a swatch also shows that color's photo.
+                ColorSwatches(
+                    colors = sareeColors.distinctBy { it.colorName },
+                    picked = pickedNames.toSet(),
+                    shownPhoto = photoPaths.getOrNull(pager.currentPage),
+                    onToggle = { c ->
+                        val on = c.colorName in unpicked
+                        if (on) unpicked = unpicked - c.colorName
+                        else if (pickedNames.size > 1) unpicked = unpicked + c.colorName
+                        val index = photoPaths.indexOf(c.photoPath)
+                        if (on && index >= 0) scope.launch { pager.animateScrollToPage(index) }
+                    },
+                    onAll = { unpicked = emptySet() },
                 )
             }
             Card(
@@ -464,59 +573,54 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Row(Modifier.padding(16.dp)) {
-                    PriceCell("Wholesale", Pricing.rupees(s.wholesalePrice), Modifier.weight(1f))
-                    PriceCell("Your margin", Pricing.rupees(s.margin), Modifier.weight(1f))
-                    PriceCell("Selling price", Pricing.rupees(s.sellingPrice), Modifier.weight(1f), highlight = true)
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Selling price", color = Muted, fontSize = 12.sp)
+                        Text(Pricing.rupees(s.sellingPrice), fontWeight = FontWeight.Bold, fontSize = 26.sp, color = PlumDark)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Wholesale ${Pricing.rupees(s.wholesalePrice)}", color = Muted, fontSize = 13.sp)
+                        Text("Margin ${Pricing.rupees(s.margin)}", color = Muted, fontSize = 13.sp)
+                    }
+                    SareeStatusPill(s.status)
                 }
             }
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Message for customer", color = Muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         Text(
-                            "Edit template",
+                            "Edit",
                             color = Plum,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
                             modifier = Modifier.clickable { onEditTemplate(s.id) },
                         )
                     }
-                    MarkupText(message, maxLines = 3)
+                    MarkupText(message, maxLines = 2)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { copyMessage(context, message) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text("Copy", fontSize = 13.sp, color = Plum)
+                        }
+                        TextButton(
+                            onClick = {
+                                if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Edit template.", android.widget.Toast.LENGTH_LONG).show()
+                                else copyMessage(context, CustomerMessage.withTerms(message, terms))
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text("Copy + terms", fontSize = 13.sp, color = Plum) }
+                        TextButton(
+                            onClick = {
+                                if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Edit template.", android.widget.Toast.LENGTH_LONG).show()
+                                else copyMessage(context, terms.trim())
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) { Text("Terms only", fontSize = 13.sp, color = Plum) }
+                    }
                 }
             }
-            Button(
-                onClick = {
-                    val caption = CustomerMessage.statusCaption(s.name, s.code, sareeColors.map { it.colorName }.distinct(), s.notes)
-                    shareToWhatsAppStatus(context, vm.photoFiles(), caption)
-                },
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-            ) {
-                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("  Share to Status", fontWeight = FontWeight.SemiBold)
-            }
-            TextButton(
-                onClick = {
-                    if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Settings.", android.widget.Toast.LENGTH_LONG).show()
-                    else copyMessage(context, CustomerMessage.withTerms(message, terms))
-                },
-                modifier = Modifier.fillMaxWidth().height(36.dp),
-            ) { Text("Customer confirmed? Copy message + terms", fontSize = 13.sp, color = Plum) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.weight(1f).height(40.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text("New order", fontSize = 13.sp, maxLines = 1)
-                }
-                OutlinedButton(onClick = { copyMessage(context, message) }, modifier = Modifier.weight(1f).height(40.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text("Copy message", fontSize = 13.sp, maxLines = 1)
-                }
-                OutlinedButton(
-                    onClick = {
-                        if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Edit template.", android.widget.Toast.LENGTH_LONG).show()
-                        else copyMessage(context, terms.trim())
-                    },
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                ) { Text("Copy terms", fontSize = 13.sp, maxLines = 1) }
+            OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                Text("New order", fontWeight = FontWeight.SemiBold)
             }
             Text("Change status", fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -546,6 +650,12 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
             }
         }
     }
+
+    viewerAt?.let { start ->
+        PhotoViewer(photos.map { it.filePath }, start, onClose = { viewerAt = null })
+    }
+
+    fullscreenVideo?.let { f -> VideoViewer(f, onClose = { fullscreenVideo = null }) }
 
     if (confirmDelete) {
         AlertDialog(
@@ -651,16 +761,93 @@ private fun PhotoPicker(
     }
 }
 
-/** Swipeable photos with a "1 / 3" badge and dots, as in the saree detail design. */
+/** Videos on the add / edit form: thumbnail with a play badge and length. Originals are kept as they are. */
 @Composable
-private fun PhotoPager(paths: List<String>, state: androidx.compose.foundation.pager.PagerState) {
-    Box(Modifier.fillMaxWidth().aspectRatio(0.85f).clip(RoundedCornerShape(16.dp))) {
-        HorizontalPager(state, Modifier.fillMaxSize()) { page ->
-            PhotoImage(paths[page], Modifier.fillMaxSize(), maxSide = 1280)
+private fun VideoPicker(
+    videos: List<AddSareeViewModel.VideoItem>,
+    importing: Boolean,
+    onAdd: () -> Unit,
+    onRemove: (AddSareeViewModel.VideoItem) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Videos", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (videos.isNotEmpty()) {
+                val size = VideoStore.formatSize(videos.sumOf { it.sizeBytes })
+                Text("${videos.size} added \u00B7 $size", color = Muted, fontSize = 13.sp)
+            }
         }
-        if (paths.size > 1) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            lazyItems(videos, key = { it.path }) { v ->
+                Box(Modifier.size(104.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
+                    if (v.thumbPath.isNotEmpty()) PhotoImage(v.thumbPath, Modifier.fillMaxSize(), maxSide = 300)
+                    Box(
+                        Modifier.align(Alignment.Center).size(36.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+                    Text(
+                        VideoStore.formatDuration(v.durationMs),
+                        color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart).padding(6.dp)
+                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    IconButton(
+                        onClick = { onRemove(v) },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                    ) { Icon(Icons.Filled.Close, contentDescription = "Remove video", tint = Color.White, modifier = Modifier.size(16.dp)) }
+                }
+            }
+            item {
+                Surface(
+                    onClick = onAdd,
+                    enabled = !importing,
+                    shape = RoundedCornerShape(14.dp),
+                    color = Blush,
+                    border = BorderStroke(1.dp, Plum.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(104.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (importing) {
+                            CircularProgressIndicator(Modifier.size(28.dp), color = Plum, strokeWidth = 3.dp)
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Filled.Videocam, contentDescription = null, tint = Plum)
+                                Text("Add video", color = PlumDark, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (videos.isEmpty()) Text("Optional. The video is kept in its original quality, so it can take space.", color = Muted, fontSize = 12.sp)
+    }
+}
+
+/** Swipeable photos, then videos, with a "1 / 3" badge. Tap a photo to open it full screen; tap a video to play it. */
+@Composable
+private fun PhotoPager(
+    paths: List<String>,
+    videos: List<SareeVideo>,
+    state: androidx.compose.foundation.pager.PagerState,
+    fileOf: (SareeVideo) -> java.io.File,
+    onOpen: () -> Unit,
+    onFullscreen: (java.io.File) -> Unit,
+) {
+    val total = paths.size + videos.size
+    Box(Modifier.fillMaxWidth().aspectRatio(1.2f).clip(RoundedCornerShape(16.dp))) {
+        HorizontalPager(state, Modifier.fillMaxSize()) { page ->
+            if (page < paths.size) {
+                PhotoImage(paths[page], Modifier.fillMaxSize().clickable { onOpen() }, maxSide = 1280)
+            } else {
+                val v = videos[page - paths.size]
+                VideoPage(v, fileOf(v), active = state.currentPage == page, onFullscreen = onFullscreen)
+            }
+        }
+        if (total > 1) {
             Text(
-                "${state.currentPage + 1} / ${paths.size}",
+                "${state.currentPage + 1} / $total",
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -670,21 +857,171 @@ private fun PhotoPager(paths: List<String>, state: androidx.compose.foundation.p
                     .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
-            Row(
-                Modifier.align(Alignment.BottomCenter).padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                repeat(paths.size) { i ->
-                    Box(
-                        Modifier
-                            .size(if (i == state.currentPage) 9.dp else 7.dp)
-                            .background(if (i == state.currentPage) Color.White else Color.White.copy(alpha = 0.5f), CircleShape),
+        }
+    }
+}
+
+/** A video page: first-frame thumbnail with a play button and the length; tapping plays it right here. */
+@Composable
+private fun VideoPage(video: SareeVideo, file: java.io.File, active: Boolean, onFullscreen: (java.io.File) -> Unit) {
+    var playing by remember { mutableStateOf(false) }
+    // Swiping away stops the video.
+    androidx.compose.runtime.LaunchedEffect(active) { if (!active) playing = false }
+    val available = file.exists()
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (playing && available) {
+            VideoPlayer(file, Modifier.fillMaxSize())
+            IconButton(
+                onClick = { playing = false; onFullscreen(file) },
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(36.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape),
+            ) { Icon(Icons.Filled.Fullscreen, contentDescription = "Full screen", tint = Color.White) }
+        } else {
+            if (video.thumbPath.isNotEmpty()) PhotoImage(video.thumbPath, Modifier.fillMaxSize(), maxSide = 1280)
+            Box(Modifier.fillMaxSize().clickable(enabled = available) { playing = true }, contentAlignment = Alignment.Center) {
+                if (available) {
+                    Box(Modifier.size(64.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play video", tint = Color.White, modifier = Modifier.size(40.dp))
+                    }
+                } else {
+                    Text(
+                        "This video is not on this phone.\nIt was left out of the backup.",
+                        color = Color.White, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(12.dp),
                     )
                 }
+            }
+            Text(
+                "Video \u00B7 " + VideoStore.formatDuration(video.durationMs),
+                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.BottomStart).padding(10.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** The system video player view with play / pause and a seek bar. Starts playing at once. */
+@Composable
+private fun VideoPlayer(file: java.io.File, modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            val view = android.widget.VideoView(ctx)
+            val controls = android.widget.MediaController(ctx)
+            controls.setAnchorView(view)
+            view.setMediaController(controls)
+            view.setVideoURI(android.net.Uri.fromFile(file))
+            view.setOnPreparedListener { view.start() }
+            view
+        },
+        onRelease = { it.stopPlayback() },
+    )
+}
+
+/** Full-screen video with a close button. */
+@Composable
+private fun VideoViewer(file: java.io.File, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            VideoPlayer(file, Modifier.fillMaxSize())
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
             }
         }
     }
 }
+
+/** Full-screen photos: swipe between them, pinch or double tap to zoom. */
+@Composable
+private fun PhotoViewer(paths: List<String>, start: Int, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val state = rememberPagerState(initialPage = start.coerceIn(0, (paths.size - 1).coerceAtLeast(0))) { paths.size }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            HorizontalPager(state, Modifier.fillMaxSize()) { page ->
+                ZoomableImage(paths[page])
+            }
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+            }
+            if (paths.size > 1) {
+                Text(
+                    "${state.currentPage + 1} / ${paths.size}",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomableImage(path: String) {
+    var scale by remember { mutableStateOf(1f) }
+    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    fun clamp(o: androidx.compose.ui.geometry.Offset, sc: Float): androidx.compose.ui.geometry.Offset {
+        val mx = size.width * (sc - 1f) / 2f
+        val my = size.height * (sc - 1f) / 2f
+        return androidx.compose.ui.geometry.Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .androidx_onSize { size = it }
+            .androidx_pointer(
+                onDoubleTap = { if (scale > 1f) { scale = 1f; offset = androidx.compose.ui.geometry.Offset.Zero } else scale = 2.5f },
+                scale = { scale },
+                onTransform = { zoom, pan ->
+                    val ns = (scale * zoom).coerceIn(1f, 5f)
+                    scale = ns
+                    offset = if (ns <= 1f) androidx.compose.ui.geometry.Offset.Zero else clamp(offset + pan, ns)
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        PhotoImage(
+            path,
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale; scaleY = scale
+                translationX = offset.x; translationY = offset.y
+            },
+            maxSide = 1280,
+            contentScale = ContentScale.Fit,
+        )
+    }
+}
+
+private fun Modifier.androidx_onSize(onSize: (androidx.compose.ui.unit.IntSize) -> Unit): Modifier =
+    this.onSizeChanged(onSize)
+
+/** Pinch and pan only take over the touch when zoomed in or with two fingers, so the pager still swipes. */
+private fun Modifier.androidx_pointer(
+    onDoubleTap: () -> Unit,
+    scale: () -> Float,
+    onTransform: (Float, androidx.compose.ui.geometry.Offset) -> Unit,
+): Modifier = this
+    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTap() }) }
+    .pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            do {
+                val event = awaitPointerEvent()
+                if (event.changes.size > 1 || scale() > 1f) {
+                    onTransform(event.calculateZoom(), event.calculatePan())
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
 
 private fun swatchColor(hex: String): Color? =
     SareeColors.parseHex(hex)?.let { Color(0xFF000000.toInt() or it) }
@@ -841,20 +1178,39 @@ private fun PhotoColorRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorChips(colors: List<SareeColor>, shownPhoto: String?, onPick: (SareeColor) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        colors.forEach { c ->
-            val shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto
-            Surface(
-                onClick = { onPick(c) },
-                shape = RoundedCornerShape(999.dp),
-                color = if (shown) Blush else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(if (shown) 1.5.dp else 1.dp, if (shown) Plum else MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Swatch(c.colorHex, 16)
-                    Text(" ${c.colorName}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+private fun ColorSwatches(
+    colors: List<SareeColor>,
+    picked: Set<String>,
+    shownPhoto: String?,
+    onToggle: (SareeColor) -> Unit,
+    onAll: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            colors.forEach { c ->
+                val on = c.colorName in picked
+                val shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .border(if (shown) 2.dp else 0.dp, if (shown) Plum else Color.Transparent, CircleShape)
+                        .padding(4.dp)
+                        .clickable { onToggle(c) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Swatch(c.colorHex, 32)
+                    if (on) {
+                        val dark = (swatchColor(c.colorHex)?.luminance() ?: 1f) < 0.6f
+                        Icon(Icons.Filled.Check, contentDescription = "Selected", tint = if (dark) Color.White else Color.Black, modifier = Modifier.size(18.dp))
+                    }
                 }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val text = if (picked.size == colors.size) "Sharing all ${colors.size} colors" else "Sharing ${picked.joinToString(", ")}"
+            Text(text, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (picked.size != colors.size) {
+                Text("All", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { onAll() }.padding(start = 12.dp))
             }
         }
     }

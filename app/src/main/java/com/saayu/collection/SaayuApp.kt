@@ -7,6 +7,7 @@ import com.saayu.collection.data.AppDatabase
 import com.saayu.collection.data.BackupManager
 import com.saayu.collection.data.PhotoStore
 import com.saayu.collection.data.SettingsStore
+import com.saayu.collection.data.VideoStore
 import com.saayu.collection.data.Saree
 import com.saayu.collection.domain.Ledger
 import com.saayu.collection.domain.ParsedSaree
@@ -16,12 +17,13 @@ import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
         .build()
     val settings = SettingsStore(context)
     val wholesalers = database.wholesalerDao()
     val sarees = database.sareeDao()
     val sareePhotos = database.sareePhotoDao()
+    val sareeVideos = database.sareeVideoDao()
     val sareeColors = database.sareeColorDao()
     val templates = database.messageTemplateDao()
     val appTexts = database.appTextDao()
@@ -29,21 +31,28 @@ class AppContainer(context: Context) {
     val orders = database.orderDao()
     val payments = database.paymentDao()
     val photos = PhotoStore(context)
-    val backup = BackupManager(context, database)
+    val videos = VideoStore(context)
+    val backup = BackupManager(context, database, settings)
 
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */
     var pendingDraft: ParsedSaree? = null
 
+    /** Photos and videos shared into the app (from WhatsApp), waiting for the add-saree screen to copy them. */
+    var pendingSharedPhotos: List<android.net.Uri> = emptyList()
+    var pendingSharedVideos: List<android.net.Uri> = emptyList()
+
     /** Sold-out sarees (added over 30 days ago) that still have photos. */
     suspend fun cleanableSarees(now: Long = System.currentTimeMillis()): List<Saree> =
-        sarees.soldOutBefore(Ledger.cleanCutoff(now)).filter { sareePhotos.get(it.id).isNotEmpty() }
+        sarees.soldOutBefore(Ledger.cleanCutoff(now)).filter { sareePhotos.get(it.id).isNotEmpty() || sareeVideos.get(it.id).isNotEmpty() }
 
-    /** Deletes the photos of those sarees; the sarees and their accounts are kept. Returns how many sarees were cleaned. */
+    /** Deletes the photos and videos of those sarees; the sarees and their accounts are kept. Returns how many sarees were cleaned. */
     suspend fun cleanOldPhotos(): Int {
         val list = cleanableSarees()
         list.forEach { s ->
             sareePhotos.get(s.id).forEach { photos.delete(it.filePath) }
             sareePhotos.deleteForSaree(s.id)
+            sareeVideos.get(s.id).forEach { videos.delete(it.filePath, it.thumbPath) }
+            sareeVideos.deleteForSaree(s.id)
         }
         return list.size
     }

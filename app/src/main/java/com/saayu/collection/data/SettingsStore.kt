@@ -25,6 +25,15 @@ class SettingsStore(context: Context) {
         _autoClean.value = on
     }
 
+    private val _backupVideos = MutableStateFlow(prefs.getBoolean(KEY_BACKUP_VIDEOS, false))
+    /** When on, backups also include saree videos (they can make the file very large). Off by default. */
+    val backupIncludeVideos: StateFlow<Boolean> = _backupVideos.asStateFlow()
+
+    fun setBackupIncludeVideos(on: Boolean) {
+        prefs.edit().putBoolean(KEY_BACKUP_VIDEOS, on).apply()
+        _backupVideos.value = on
+    }
+
     private val _lastBackup = MutableStateFlow(prefs.getLong(KEY_LAST_BACKUP, 0L))
     /** When the last backup was written, or 0 if never. */
     val lastBackupAt: StateFlow<Long> = _lastBackup.asStateFlow()
@@ -58,6 +67,7 @@ class SettingsStore(context: Context) {
         const val KEY_ALERTED = "alerted_order_ids"
         const val KEY_ASKED_NOTIF = "asked_notification_permission"
 
+        const val KEY_BACKUP_VIDEOS = "backup_include_videos"
         const val KEY_LAST_BACKUP = "last_backup"
         const val KEY_BACKUPS = "backup_history"
 

@@ -36,6 +36,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.saayu.collection.AppContainer
+import com.saayu.collection.SaayuApp
+import com.saayu.collection.SharedContent
+import com.saayu.collection.domain.WhatsAppParser
 import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.home.HomeScreen
 import com.saayu.collection.ui.onboarding.WelcomeScreen
@@ -118,7 +121,12 @@ private val idArg = navArgument("id") { type = NavType.LongType }
 private val onboardingArg = navArgument("onboarding") { type = NavType.BoolType }
 
 @Composable
-fun AppNav(openOrderId: Long = 0L, onOrderOpened: () -> Unit = {}) {
+fun AppNav(
+    openOrderId: Long = 0L,
+    onOrderOpened: () -> Unit = {},
+    shared: SharedContent? = null,
+    onSharedHandled: () -> Unit = {},
+) {
     val appVm = appViewModel { AppViewModel(it) }
     val has by appVm.hasWholesaler.collectAsStateWithLifecycle()
     val known = has
@@ -135,6 +143,18 @@ fun AppNav(openOrderId: Long = 0L, onOrderOpened: () -> Unit = {}) {
             nav.navigate(Routes.order(openOrderId))
             onOrderOpened()
         }
+    }
+    // Something was shared from WhatsApp: open a new saree with its photos, videos and message.
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    androidx.compose.runtime.LaunchedEffect(shared) {
+        val s = shared ?: return@LaunchedEffect
+        onSharedHandled()
+        if (!known) return@LaunchedEffect // no wholesaler yet: finish set-up first
+        val c = (appContext as SaayuApp).container
+        c.pendingDraft = if (s.text.isNotBlank()) WhatsAppParser.parse(s.text) else null
+        c.pendingSharedPhotos = s.photos
+        c.pendingSharedVideos = s.videos
+        nav.navigate(Routes.sareeEdit(0)) { popUpTo(Routes.HOME) }
     }
     NavHost(navController = nav, startDestination = start) {
         composable(Routes.WELCOME) {
@@ -220,8 +240,10 @@ fun AppNav(openOrderId: Long = 0L, onOrderOpened: () -> Unit = {}) {
                 onBack = { nav.popBackStack() },
                 onSaved = { savedId ->
                     if (id == 0L) {
+                        // Came from the paste screen, or straight from a WhatsApp share (no paste screen).
+                        val fromPaste = nav.previousBackStackEntry?.destination?.route == Routes.PASTE
                         nav.navigate(Routes.sareeDetail(savedId)) {
-                            popUpTo(Routes.PASTE) { inclusive = true }
+                            popUpTo(if (fromPaste) Routes.PASTE else Routes.SAREE_EDIT) { inclusive = true }
                         }
                     } else {
                         nav.popBackStack()

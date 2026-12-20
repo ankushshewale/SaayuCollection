@@ -113,12 +113,13 @@ class NewOrderViewModel(private val c: AppContainer, presetSareeId: Long, preset
     }
 
     /** Saves a new customer and selects it. */
-    fun createCustomer(name: String, mobile: String, address: String, city: String, pincode: String) {
+    fun createCustomer(name: String, mobile: String, address: String, city: String, pincode: String, taluka: String = "", district: String = "", state: String = "") {
         if (name.isBlank()) return
         viewModelScope.launch {
             // The same number is the same person: pick the saved customer instead of making a second one.
             c.customers.findByMobile(mobile.trim(), 0)?.let { pickCustomer(it); return@launch }
-            val customer = Customer(name = name.trim(), mobile = mobile.trim(), address = address.trim(), city = city.trim(), pincode = pincode.trim())
+            val customer = Customer(name = name.trim(), mobile = mobile.trim(), address = address.trim(), city = city.trim(), pincode = pincode.trim(),
+                taluka = taluka.trim(), district = district.trim(), state = state.trim())
             pickCustomer(customer.copy(id = c.customers.insert(customer)))
         }
     }
@@ -270,7 +271,8 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
     fun message(d: OrderDetail): String = OrderRules.wholesalerMessage(
         d.saree?.name.orEmpty(), d.saree?.code.orEmpty(), d.order.colorName, d.order.wholesalePrice,
         d.customer?.name.orEmpty(), d.customer?.mobile.orEmpty(),
-        OrderRules.address(d.customer?.address.orEmpty(), d.customer?.city.orEmpty(), d.customer?.pincode.orEmpty()),
+        OrderRules.address(d.customer?.address.orEmpty(), d.customer?.city.orEmpty(), d.customer?.pincode.orEmpty(),
+            d.customer?.taluka.orEmpty(), d.customer?.district.orEmpty(), d.customer?.state.orEmpty()),
     )
 
     fun coverFile(d: OrderDetail) = d.cover?.let { c.photos.file(it) }?.takeIf { it.exists() }

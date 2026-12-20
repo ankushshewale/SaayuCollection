@@ -8,9 +8,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Manual backup to one file (Drive or phone storage, chosen by the file picker) and restore from it. */
-class BackupManager(private val context: Context, private val db: AppDatabase) {
+class BackupManager(private val context: Context, private val db: AppDatabase, private val settings: SettingsStore) {
     private val dbFile: File get() = context.getDatabasePath(DB_NAME)
     private val photosDir: File get() = File(context.filesDir, PhotoStore.DIR)
+    private val videosDir: File get() = File(context.filesDir, VideoStore.DIR)
+    private val thumbsDir: File get() = File(context.filesDir, VideoStore.THUMB_DIR)
 
     class Result(val error: String?, val record: BackupRecord? = null)
 
@@ -23,7 +25,8 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
             // Fold the write-ahead log into the main database file first.
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
             val out = context.contentResolver.openOutputStream(target, "wt") ?: return@withContext Result("Could not write the file")
-            BackupZip.write(out, dbFile, photosDir)
+            val withVideos = settings.backupIncludeVideos.value
+            BackupZip.write(out, dbFile, photosDir, thumbsDir, if (withVideos) videosDir else null)
             // Remember the file so the history can restore it later, if the system allows it.
             try {
                 context.contentResolver.takePersistableUriPermission(
@@ -44,6 +47,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
                 BackupRecord(
                     System.currentTimeMillis(), name, target.toString(), size,
                     count("saree"), count("saree_photo"), count("wholesaler"), count("customer"), count("orders"), count("payment"),
+                    if (withVideos) count("saree_video") else 0,
                 ),
             )
         } catch (e: Exception) {
@@ -87,6 +91,14 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
             photosDir.deleteRecursively()
             val newPhotos = File(tmp, BackupZip.PHOTOS_DIR)
             if (newPhotos.exists()) newPhotos.copyRecursively(photosDir, overwrite = true) else photosDir.mkdirs()
+            thumbsDir.deleteRecursively()
+            File(tmp, BackupZip.THUMBS_DIR).takeIf { it.exists() }?.copyRecursively(thumbsDir, overwrite = true)
+            // Videos only come back if the backup holds them; otherwise those sarees show a thumbnail only.
+            val newVideos = File(tmp, BackupZip.VIDEOS_DIR)
+            if (newVideos.exists()) {
+                videosDir.deleteRecursively()
+                newVideos.copyRecursively(videosDir, overwrite = true)
+            }
             null
         } catch (e: Exception) {
             "Restore failed: ${e.message ?: "unknown error"}"
@@ -97,6 +109,6 @@ class BackupManager(private val context: Context, private val db: AppDatabase) {
 
     companion object {
         const val DB_NAME = "saayu.db"
-        const val DB_VERSION = 4
+        const val DB_VERSION = 6
     }
 }

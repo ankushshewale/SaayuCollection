@@ -95,6 +95,8 @@ data class WholesalerOwed(val wholesaler: Wholesaler, val sareeCount: Int, val o
 class BackupViewModel(private val c: AppContainer) : ViewModel() {
     val history: StateFlow<List<com.saayu.collection.data.BackupRecord>> = c.settings.backupHistory
     val lastBackup: StateFlow<Long> = c.settings.lastBackupAt
+    val includeVideos: StateFlow<Boolean> = c.settings.backupIncludeVideos
+    fun setIncludeVideos(on: Boolean) = c.settings.setBackupIncludeVideos(on)
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
     private val _busy = MutableStateFlow(false)
@@ -165,7 +167,8 @@ class StorageViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val all = c.sareePhotos.getAll()
             val bytes = all.sumOf { c.photos.file(it.filePath).let { f -> if (f.exists()) f.length() else 0L } }
-            _storage.value = Storage(bytes, all.size, c.cleanableSarees().size)
+            val videoBytes = c.videos.file(com.saayu.collection.data.VideoStore.DIR).listFiles()?.sumOf { it.length() } ?: 0L
+            _storage.value = Storage(bytes + videoBytes, all.size, c.cleanableSarees().size)
         }
     }
 
