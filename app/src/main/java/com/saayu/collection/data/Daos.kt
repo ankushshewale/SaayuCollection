@@ -123,6 +123,9 @@ interface SareeColorDao {
     @Query("SELECT * FROM saree_color WHERE sareeId = :sareeId ORDER BY id")
     suspend fun get(sareeId: Long): List<SareeColor>
 
+    @Query("SELECT * FROM saree_color ORDER BY id")
+    fun observeAll(): Flow<List<SareeColor>>
+
     @Insert
     suspend fun insert(color: SareeColor): Long
 

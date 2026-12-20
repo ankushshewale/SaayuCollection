@@ -27,11 +27,16 @@ data class CartLine(val item: CartItem, val saree: Saree?, val cover: String?) {
     val total: Int get() = item.unitPrice * item.quantity
 }
 
-private fun cartLines(c: AppContainer): Flow<List<CartLine>> = combine(c.cart.observe(), c.sarees.observe(0), c.sareePhotos.observeAll()) { items, sarees, photos ->
-    val byId = sarees.associateBy { it.id }
-    val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
-    items.map { CartLine(it, byId[it.sareeId], covers[it.sareeId]) }
-}
+/** Each line shows the photo of its chosen color, or the saree's cover photo when that color has none. */
+private fun cartLines(c: AppContainer): Flow<List<CartLine>> =
+    combine(c.cart.observe(), c.sarees.observe(0), c.sareePhotos.observeAll(), c.sareeColors.observeAll()) { items, sarees, photos, colors ->
+        val byId = sarees.associateBy { it.id }
+        val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
+        items.map { item ->
+            val colorPhoto = colors.firstOrNull { it.sareeId == item.sareeId && it.colorName == item.colorName && it.photoPath.isNotBlank() }?.photoPath
+            CartLine(item, byId[item.sareeId], colorPhoto ?: covers[item.sareeId])
+        }
+    }
 
 /** The small "N items" bar shown above the tabs. */
 class CartBarViewModel(c: AppContainer) : ViewModel() {

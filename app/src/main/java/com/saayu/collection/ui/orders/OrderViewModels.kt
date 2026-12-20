@@ -126,7 +126,10 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
                 saree?.let { c.wholesalers.get(it.wholesalerId) },
                 photos.firstOrNull()?.filePath, payments, received,
                 OrderRules.state(order, received, System.currentTimeMillis()),
-                items.map { OrderItemRow(it, c.sarees.get(it.sareeId), c.sareePhotos.get(it.sareeId).firstOrNull()?.filePath) },
+                items.map { i ->
+                    val colorPhoto = c.sareeColors.get(i.sareeId).firstOrNull { it.colorName == i.colorName && it.photoPath.isNotBlank() }?.photoPath
+                    OrderItemRow(i, c.sarees.get(i.sareeId), colorPhoto ?: c.sareePhotos.get(i.sareeId).firstOrNull()?.filePath)
+                },
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
