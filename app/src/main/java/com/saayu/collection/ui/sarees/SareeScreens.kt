@@ -620,7 +620,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 }
             }
             OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                Text("New order", fontWeight = FontWeight.SemiBold)
+                Text("Add to cart", fontWeight = FontWeight.SemiBold)
             }
             Text("Change status", fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

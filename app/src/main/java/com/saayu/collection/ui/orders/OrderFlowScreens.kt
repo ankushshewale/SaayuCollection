@@ -60,19 +60,19 @@ import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
 import com.saayu.collection.ui.theme.PlumDark
 
-private fun methodLabel(m: PayMethod) = when (m) {
+internal fun methodLabel(m: PayMethod) = when (m) {
     PayMethod.UPI -> "UPI"
     PayMethod.CASH -> "Cash"
     PayMethod.BANK_TRANSFER -> "Bank transfer"
 }
 
 @Composable
-private fun BottomActions(content: @Composable () -> Unit) {
+internal fun BottomActions(content: @Composable () -> Unit) {
     Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 
 @Composable
-private fun PickerCard(title: String, subtitle: String, empty: String, onChange: () -> Unit) {
+internal fun PickerCard(title: String, subtitle: String, empty: String, onChange: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -90,143 +90,8 @@ private fun PickerCard(title: String, subtitle: String, empty: String, onChange:
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NewOrderScreen(presetSareeId: Long, presetCustomerId: Long, onBack: () -> Unit, onSaved: (orderId: Long, paidInFull: Boolean) -> Unit) {
-    val vm = appViewModel(key = "new-order-$presetSareeId-$presetCustomerId") { NewOrderViewModel(it, presetSareeId, presetCustomerId) }
-    val form by vm.form.collectAsStateWithLifecycle()
-    val error by vm.error.collectAsStateWithLifecycle()
-    val customers by vm.customers.collectAsStateWithLifecycle()
-    val sarees by vm.sarees.collectAsStateWithLifecycle()
-    var pickCustomer by remember { mutableStateOf(false) }
-    var pickSaree by remember { mutableStateOf(false) }
-    val price = form.total
-    val received = form.received.toIntOrNull() ?: 0
-    val paidInFull = price > 0 && received >= price
-    val wholesalerId = form.lines.firstOrNull()?.saree?.wholesalerId
-
-    Scaffold(
-        topBar = { BackTopBar("New order", onBack) },
-        bottomBar = {
-            BottomActions {
-                Button(onClick = { vm.save(onSaved) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text(if (paidInFull) "Save and send to wholesaler" else "Save order", fontWeight = FontWeight.SemiBold)
-                }
-            }
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val c = form.customer
-            PickerCard(c?.name.orEmpty(), listOfNotNull(c?.mobile?.ifBlank { null }, c?.city?.ifBlank { null }).joinToString(" \u00B7 "), "Choose the customer") { pickCustomer = true }
-            if (form.lines.isEmpty()) {
-                PickerCard("", "", "Choose the saree") { pickSaree = true }
-            } else {
-                form.lines.forEachIndexed { i, line ->
-                    OrderLineCard(
-                        line,
-                        onColor = { name -> vm.changeLine(i) { it.copy(color = name) } },
-                        onQuantity = { q -> vm.changeLine(i) { it.copy(quantity = q.coerceIn(1, 99)) } },
-                        onPrice = { v -> vm.changeLine(i) { it.copy(price = digitsOnly(v)) } },
-                        onRemove = { vm.removeLine(i) },
-                    )
-                }
-                OutlinedButton(onClick = { pickSaree = true }, modifier = Modifier.fillMaxWidth()) { Text("Add another saree") }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Order total", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(Pricing.rupees(price), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Plum)
-                }
-            }
-            Field("Received now", form.received, { v -> vm.change { it.copy(received = digitsOnly(v)) } }, Modifier.fillMaxWidth(), KeyboardType.Number, prefix = "\u20B9")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(paidInFull, { vm.change { it.copy(received = it.total.toString()) } }, { Text("Full payment") })
-                FilterChip(received in 1 until price, { vm.change { it.copy(received = (it.total / 2).toString()) } }, { Text("Advance") })
-                FilterChip(received == 0, { vm.change { it.copy(received = "") } }, { Text("Not paid yet") })
-            }
-            if (received > 0) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PayMethod.entries.forEach { m ->
-                        FilterChip(form.method == m, { vm.change { it.copy(method = m) } }, { Text(methodLabel(m)) })
-                    }
-                }
-            }
-            if (c != null) {
-                val addr = OrderRules.address(c.address, c.city, c.pincode, c.taluka, c.district, c.state)
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Deliver to", color = Muted, fontSize = 13.sp)
-                        Text(addr.ifBlank { "No address saved for this customer" })
-                    }
-                }
-            }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-        }
-    }
-
-    if (pickCustomer) CustomerDialog(customers, onDismiss = { pickCustomer = false }, onPick = { vm.pickCustomer(it); pickCustomer = false },
-        onCreate = { n, m, a, ci, p, t, d, st -> vm.createCustomer(n, m, a, ci, p, t, d, st); pickCustomer = false })
-    if (pickSaree) SareeDialog(
-        sarees.filter { s -> wholesalerId == null || s.wholesalerId == wholesalerId },
-        onDismiss = { pickSaree = false },
-        onPick = { vm.addSaree(it); pickSaree = false },
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OrderLineCard(
-    line: NewOrderViewModel.Line,
-    onColor: (String) -> Unit,
-    onQuantity: (Int) -> Unit,
-    onPrice: (String) -> Unit,
-    onRemove: () -> Unit,
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(line.saree.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(
-                        listOfNotNull(line.saree.code.ifBlank { null }, "cost ${Pricing.rupees(line.saree.wholesalePrice)}").joinToString(" \u00B7 "),
-                        color = Muted, fontSize = 13.sp,
-                    )
-                }
-                Text("Remove", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onRemove))
-            }
-            if (line.colorNames.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    line.colorNames.forEach { name ->
-                        FilterChip(selected = line.color == name, onClick = { onColor(name) }, label = { Text(name) })
-                    }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Field("Price each", line.price, onPrice, Modifier.weight(1f), KeyboardType.Number, prefix = "\u20B9")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { onQuantity(line.quantity - 1) }, enabled = line.quantity > 1) { Text("\u2212") }
-                    Text("${line.quantity}", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 12.dp))
-                    OutlinedButton(onClick = { onQuantity(line.quantity + 1) }) { Text("+") }
-                }
-            }
-            if (line.quantity > 1) {
-                Text("${line.quantity} \u00D7 ${Pricing.rupees(line.price.toIntOrNull() ?: 0)} = ${Pricing.rupees((line.price.toIntOrNull() ?: 0) * line.quantity)}", color = Muted, fontSize = 13.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CustomerDialog(
+internal fun CustomerDialog(
     customers: List<Customer>,
     onDismiss: () -> Unit,
     onPick: (Customer) -> Unit,
@@ -286,30 +151,6 @@ private fun CustomerDialog(
             if (adding) TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name, mobile, address, city, pincode, taluka, district, state) }) { Text("Save customer") }
             else TextButton(onClick = { adding = true }) { Text("New customer") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun SareeDialog(sarees: List<Saree>, onDismiss: () -> Unit, onPick: (Saree) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Choose saree") },
-        text = {
-            Column {
-                Field("Search name or code", query, { query = it })
-                LazyColumn(Modifier.height(320.dp)) {
-                    items(sarees.filter { it.name.contains(query, true) || it.code.contains(query, true) }, key = { it.id }) { s ->
-                        Column(Modifier.fillMaxWidth().clickable { onPick(s) }.padding(vertical = 10.dp)) {
-                            Text(s.name, fontWeight = FontWeight.SemiBold)
-                            Text("${s.code} \u00B7 ${Pricing.rupees(s.sellingPrice)}", color = Muted, fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

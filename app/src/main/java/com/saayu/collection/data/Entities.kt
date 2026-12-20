@@ -139,6 +139,20 @@ data class SareeOrder(
     val issueNote: String = "",
 )
 
+/** A saree waiting in the cart. There is one cart; the customer is chosen at checkout. */
+@Entity(
+    tableName = "cart_item",
+    foreignKeys = [ForeignKey(Saree::class, ["id"], ["sareeId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("sareeId")],
+)
+data class CartItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sareeId: Long,
+    val colorName: String = "",
+    val quantity: Int = 1,
+    val unitPrice: Int,
+)
+
 /**
  * One saree line of an order. [SareeOrder.sellingPrice] and [SareeOrder.wholesalePrice] are the totals
  * of these lines (unit price times quantity); [SareeOrder.sareeId] is the first line's saree.

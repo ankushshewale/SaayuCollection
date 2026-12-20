@@ -203,6 +203,30 @@ interface OrderDao {
 }
 
 @Dao
+interface CartDao {
+    @Query("SELECT * FROM cart_item ORDER BY id")
+    fun observeAll(): Flow<List<CartItem>>
+
+    @Query("SELECT * FROM cart_item ORDER BY id")
+    suspend fun getAll(): List<CartItem>
+
+    @Insert
+    suspend fun insert(item: CartItem): Long
+
+    @Query("UPDATE cart_item SET quantity = :quantity WHERE id = :id")
+    suspend fun setQuantity(id: Long, quantity: Int)
+
+    @Query("UPDATE cart_item SET unitPrice = :price WHERE id = :id")
+    suspend fun setPrice(id: Long, price: Int)
+
+    @Query("DELETE FROM cart_item WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM cart_item")
+    suspend fun clear()
+}
+
+@Dao
 interface OrderItemDao {
     @Query("SELECT * FROM order_item WHERE orderId = :orderId ORDER BY id")
     fun observeForOrder(orderId: Long): Flow<List<OrderItem>>

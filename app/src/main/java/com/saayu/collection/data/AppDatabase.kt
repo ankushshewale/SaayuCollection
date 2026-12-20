@@ -14,12 +14,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SareeVideo::class,
         Customer::class,
         SareeOrder::class,
+        CartItem::class,
         OrderItem::class,
         Payment::class,
         MessageTemplate::class,
         AppText::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,11 +32,24 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messageTemplateDao(): MessageTemplateDao
     abstract fun customerDao(): CustomerDao
     abstract fun orderDao(): OrderDao
+    abstract fun cartDao(): CartDao
     abstract fun orderItemDao(): OrderItemDao
     abstract fun paymentDao(): PaymentDao
     abstract fun appTextDao(): AppTextDao
 
     companion object {
+        /** The cart is kept on the phone. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `cart_item` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sareeId` INTEGER NOT NULL, " +
+                        "`colorName` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `unitPrice` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`sareeId`) REFERENCES `saree`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cart_item_sareeId` ON `cart_item` (`sareeId`)")
+            }
+        }
+
         /** Orders can hold several sarees. Every existing order becomes an order with one item. */
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
