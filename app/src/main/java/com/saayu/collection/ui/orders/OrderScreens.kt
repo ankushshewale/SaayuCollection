@@ -1,6 +1,31 @@
 package com.saayu.collection.ui.orders
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.saayu.collection.domain.OrderDays
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
@@ -52,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saayu.collection.data.OrderStatus
@@ -81,7 +107,7 @@ import java.util.Locale
 private val Red = Color(0xFF9B1C1C)
 private val RedSoft = Color(0xFFFBE4E1)
 
-fun formatDay(millis: Long): String = SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(millis))
+fun formatDay(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
 
 @Composable
 fun OrderStatePill(state: OrderState) {
@@ -105,36 +131,59 @@ fun OrderThumb(cover: String?, letter: String, size: Int) {
     }
 }
 
-/** The Orders tab: filters and a list of orders. */
+private val AmberDot = Color(0xFFE0A21A)
+
+/** Material's default body text is wide and tall; this keeps the order screens as tight as the design. */
+private val TightText = androidx.compose.ui.text.TextStyle(letterSpacing = 0.sp, lineHeight = 1.25.em)
+
+/** Text colour and dot colour for an order's state, matching the pill colours used elsewhere. */
+private fun statePalette(state: OrderState): Pair<Color, Color> = when (state) {
+    OrderState.BALANCE_DUE, OrderState.TO_SEND, OrderState.READY_TO_SHIP -> Amber to AmberDot
+    OrderState.SENT, OrderState.CONFIRMED, OrderState.SHIPPED, OrderState.DELIVERED -> Green to Green
+    OrderState.DELAYED, OrderState.ISSUE -> Red to Red
+    OrderState.CANCELLED -> Grey to Grey
+}
+
+private fun formatTime(millis: Long): String = SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(millis)).lowercase()
+
+fun formatDayTime(millis: Long): String = "${formatDay(millis)} \u00B7 ${formatTime(millis)}"
+
+/** The Orders tab: filters and the orders, grouped by the day they were placed, with profit. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit) {
     val vm = appViewModel { OrdersViewModel(it) }
     val orders by vm.orders.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
+    val now = System.currentTimeMillis()
+    val days = remember(orders) {
+        orders.sortedByDescending { it.order.orderedAt }.groupBy { OrderDays.startOfDay(it.order.orderedAt) }.toList()
+    }
 
     // The tab bar scaffold already pads for the system bars.
+    androidx.compose.material3.ProvideTextStyle(TightText) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { padding ->
         LazyColumn(
             Modifier.padding(padding),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Orders", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    FilledIconButton(onClick = onNewOrder) { Icon(Icons.Filled.Add, contentDescription = "New order") }
+                Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Orders", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    FilledIconButton(onClick = onNewOrder, modifier = Modifier.size(48.dp), shape = RoundedCornerShape(16.dp)) {
+                        Icon(Icons.Filled.Add, contentDescription = "New order")
+                    }
                 }
             }
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(OrderFilter.entries.toList()) { f ->
-                        FilterChip(
-                            selected = filter == f,
-                            onClick = { vm.setFilter(f) },
-                            label = { Text("${f.label} ${counts[f] ?: 0}") },
-                        )
+                Column {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        items(OrderFilter.entries.toList()) { f ->
+                            OrderTab(f.label, counts[f] ?: 0, filter == f) { vm.setFilter(f) }
+                        }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
             if (orders.isEmpty()) {
@@ -147,78 +196,130 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit) {
                     )
                 }
             }
-            items(orders, key = { it.order.id }) { row -> OrderCard(row) { onOpen(row.order.id) } }
+            days.forEach { (day, rows) ->
+                stickyHeader(key = "day-$day") { DayHeader(rows, now) }
+                itemsIndexed(rows, key = { _, r -> r.order.id }) { i, row ->
+                    val r = 16.dp
+                    val shape = RoundedCornerShape(
+                        topStart = if (i == 0) r else 0.dp, topEnd = if (i == 0) r else 0.dp,
+                        bottomStart = if (i == rows.lastIndex) r else 0.dp, bottomEnd = if (i == rows.lastIndex) r else 0.dp,
+                    )
+                    OrderRowItem(row, shape, showDivider = i < rows.lastIndex) { onOpen(row.order.id) }
+                }
+            }
         }
+    }
     }
 }
 
 @Composable
-private fun OrderCard(row: OrderRow, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            OrderThumb(row.cover, row.saree?.name ?: "?", 64)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(row.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
-                Text(listOfNotNull(row.saree?.name, if (row.extraItems > 0) "+${row.extraItems} more" else row.saree?.code?.ifBlank { null }).joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp, maxLines = 1)
-                Text("${Pricing.rupees(row.order.sellingPrice)} \u00B7 paid ${Pricing.rupees(row.received)}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            OrderStatePill(row.state)
+private fun OrderTab(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+    Column(Modifier.clickable(onClick = onClick)) {
+        Row(Modifier.height(45.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) MaterialTheme.colorScheme.onSurface else Muted)
+            Text(
+                "$count", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (selected) Plum else Muted,
+                modifier = Modifier.background(if (selected) Blush else GreySoft, RoundedCornerShape(10.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+            )
         }
+        Box(Modifier.fillMaxWidth().height(3.dp).background(if (selected) Plum else Color.Transparent))
+    }
+}
+
+/** "Today  Mon, 21 Dec" on the left; the day's order count, sales and profit on the right. Cancelled orders are not counted. */
+@Composable
+private fun DayHeader(rows: List<OrderRow>, now: Long) {
+    val first = rows.first().order.orderedAt
+    val live = rows.filter { it.state != OrderState.CANCELLED }
+    val sales = live.sumOf { it.order.sellingPrice }
+    val profit = live.sumOf { OrderDays.profit(it.order.sellingPrice, it.order.wholesalePrice) }
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(OrderDays.label(first, now), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+        OrderDays.sub(first, now).takeIf { it.isNotEmpty() }?.let { Text(it, color = Muted, fontSize = 12.sp, maxLines = 1) }
+        Text(
+            buildAnnotatedString {
+                if (live.isEmpty()) { append("${rows.size} cancelled"); return@buildAnnotatedString }
+                append("${OrderDays.orders(live.size)} \u00B7 ${Pricing.rupees(sales)} \u00B7 ")
+                withStyle(SpanStyle(color = Green, fontWeight = FontWeight.Bold)) { append("Profit ${Pricing.rupees(profit)}") }
+            },
+            color = Muted, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End, modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OrderRowItem(row: OrderRow, shape: androidx.compose.ui.graphics.Shape, showDivider: Boolean, onClick: () -> Unit) {
+    val o = row.order
+    val cancelled = row.state == OrderState.CANCELLED
+    val paidFull = OrderRules.isPaidInFull(o.sellingPrice, row.received)
+    val (textColor, dotColor) = statePalette(row.state)
+    Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OrderThumb(row.cover, row.saree?.name ?: "?", 52)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(row.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(row.saree?.name, if (row.extraItems > 0) "+${row.extraItems} more" else row.saree?.code?.ifBlank { null }).joinToString(" \u00B7 "),
+                color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+                    Text(row.state.label, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("#${o.id} \u00B7 ${formatTime(o.orderedAt)}", color = Muted, fontSize = 12.sp)
+            }
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (paidFull && !cancelled) Icon(Icons.Filled.Check, contentDescription = "Paid in full", tint = Green, modifier = Modifier.size(14.dp))
+                Text(Pricing.rupees(o.sellingPrice), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+            if (!paidFull && !cancelled) Text("paid ${Pricing.rupees(row.received)}", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            if (!cancelled) Text("Profit ${Pricing.rupees(OrderDays.profit(o.sellingPrice, o.wholesalePrice))}", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+    if (showDivider) HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
 @Composable
 private fun Banner(text: String, background: Color, content: Color) {
-    Text(
-        text,
-        color = content,
-        modifier = Modifier.fillMaxWidth().background(background, RoundedCornerShape(16.dp)).padding(16.dp),
-    )
+    Row(
+        Modifier.fillMaxWidth().background(background, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (background == GreenSoft) {
+            Box(Modifier.size(32.dp).background(Green, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+        Text(text, color = content, fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
+    }
 }
 
-@Composable
-private fun StatCell(label: String, value: String, modifier: Modifier, strong: Boolean = false) {
-    Column(modifier) {
-        Text(label, color = Muted, fontSize = 12.sp)
-        Text(value, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = if (strong) PlumDark else MaterialTheme.colorScheme.onSurface)
-    }
+/** One icon per kind of step, so the steps are easy to tell apart; a step still waiting shows a clock. */
+private fun stepIcon(title: String): androidx.compose.ui.graphics.vector.ImageVector = when {
+    title.startsWith("Order placed") -> Icons.Filled.CalendarMonth
+    title.startsWith("Payment") -> Icons.Filled.Payments
+    title.startsWith("Sent to") -> Icons.AutoMirrored.Filled.Send
+    title.startsWith("Wholesaler confirmed") -> Icons.Filled.Verified
+    title.startsWith("Paid to wholesaler") -> Icons.Filled.AccountBalanceWallet
+    title.startsWith("Shipped") -> Icons.Filled.LocalShipping
+    title.startsWith("Delivered") -> Icons.Filled.Inventory2
+    else -> Icons.Filled.Check
 }
 
 private data class Step(val title: String, val note: String, val done: Boolean, val active: Boolean = false)
 
-@Composable
-private fun Timeline(steps: List<Step>) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            steps.forEach { s ->
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(
-                        Modifier
-                            .size(26.dp)
-                            .background(if (s.done) Plum else Color.Transparent, CircleShape)
-                            .border(2.dp, if (s.done || s.active) Plum else MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (s.done) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    }
-                    Column {
-                        Text(s.title, fontWeight = FontWeight.Bold, color = if (s.done || s.active) MaterialTheme.colorScheme.onSurface else Muted)
-                        Text(s.note, color = Muted, fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-    }
-}
 
 private fun timeline(d: OrderDetail): List<Step> {
     val o = d.order
@@ -228,17 +329,17 @@ private fun timeline(d: OrderDetail): List<Step> {
     val delivered = o.deliveredAt != null
     val lastPay = d.payments.lastOrNull { it.direction == com.saayu.collection.data.PaymentDirection.IN }
     return buildList {
-        add(Step("Order placed", formatDay(o.orderedAt), true))
+        add(Step("Order placed", formatDayTime(o.orderedAt), true))
         add(
             Step(
                 if (paidFull) "Payment received" else "Payment",
-                if (paidFull && lastPay != null) "${Pricing.rupees(d.received)} \u00B7 ${formatDay(lastPay.paidAt)}"
+                if (paidFull && lastPay != null) "${Pricing.rupees(d.received)} \u00B7 ${formatDayTime(lastPay.paidAt)}"
                 else "Waiting for ${Pricing.rupees(OrderRules.remaining(o.sellingPrice, d.received))}",
                 paidFull,
                 active = !paidFull,
             ),
         )
-        add(Step("Sent to wholesaler", if (sent) formatDay(o.sentToWholesalerAt!!) else if (paidFull) "Ready to send" else "Locked until fully paid", sent, active = paidFull && !sent))
+        add(Step("Sent to wholesaler", if (sent) formatDayTime(o.sentToWholesalerAt!!) else if (paidFull) "Ready to send" else "Locked until fully paid", sent, active = paidFull && !sent))
         val confirmed = o.status in setOf(OrderStatus.CONFIRMED, OrderStatus.SHIPPED, OrderStatus.DELIVERED)
         add(Step("Wholesaler confirmed", if (confirmed) "Confirmed" else "Waiting for the wholesaler", confirmed, active = sent && !confirmed))
         val paidWholesaler = confirmed && d.paidToWholesaler >= o.wholesalePrice
@@ -252,6 +353,199 @@ private fun timeline(d: OrderDetail): List<Step> {
             ),
         )
         add(Step("Delivered", if (delivered) formatDay(o.deliveredAt!!) else o.expectedAt?.let { "Expected by ${formatDay(it)}" } ?: "Mark when it arrives", delivered, active = shipped && !delivered))
+    }
+}
+
+private val SectionShape = RoundedCornerShape(18.dp)
+
+@Composable
+private fun SectionCard(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = SectionShape,
+    ) { Column(content = content) }
+}
+
+
+/** A five part progress bar with the stage names, then the latest dated steps and what comes after. */
+@Composable
+private fun ProgressCard(d: OrderDetail) {
+    val cancelled = d.order.status == OrderStatus.CANCELLED
+    val steps = timeline(d)
+    // The bar has one part for each step of the order, the same steps that are listed below it.
+    val current = steps.indexOfFirst { it.active }.takeIf { it >= 0 } ?: steps.indexOfFirst { !it.done }
+    val shown = steps.filter { it.done || it.active }
+    val rest = steps.filter { !it.done && !it.active }.map { it.title }
+    fun short(t: String) = when {
+        t.startsWith("Order placed") -> "Ordered"
+        t.startsWith("Payment") -> "Paid"
+        t.startsWith("Sent to") -> "Sent"
+        t.startsWith("Wholesaler confirmed") -> "Confirmed"
+        t.startsWith("Paid to wholesaler") -> "Paid wholesaler"
+        else -> t
+    }
+    SectionCard {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                steps.forEachIndexed { i, st ->
+                    Box(
+                        Modifier.weight(1f).height(6.dp).background(
+                            when { cancelled -> MaterialTheme.colorScheme.outlineVariant; st.done -> Plum; i == current -> AmberDot; else -> MaterialTheme.colorScheme.outlineVariant },
+                            RoundedCornerShape(3.dp),
+                        ),
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (current >= 0 && !cancelled) {
+                    val lastDone = steps.take(current).lastOrNull { it.done }
+                    if (lastDone != null) Text(short(lastDone.title), color = Muted, fontSize = 12.sp, maxLines = 1)
+                    Text(short(steps[current].title), color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        steps.drop(current + 1).take(2).joinToString(" \u2192 ") { short(it.title) }, color = Muted, fontSize = 12.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Text(if (cancelled) "Order cancelled" else "All steps done", color = Muted, fontSize = 12.sp)
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            shown.forEachIndexed { i, s ->
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(32.dp).background(Blush, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                        Icon(if (s.done) stepIcon(s.title) else Icons.Filled.Schedule, contentDescription = null, tint = Plum, modifier = Modifier.size(16.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, color = Muted, fontSize = 12.sp)
+                        Text(s.note, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+            }
+            if (rest.isNotEmpty() && !cancelled) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text("Then: ${rest.joinToString(" \u00B7 ")}", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoneyRow(label: String, value: String, sub: String = "", valueColor: Color = Color.Unspecified) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Muted, fontSize = 13.sp)
+            if (sub.isNotEmpty()) Text(sub, color = Muted, fontSize = 12.sp)
+        }
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = valueColor)
+    }
+}
+
+/** What is in the order, then the money: total, what the customer and the wholesaler have paid, and the profit. */
+@Composable
+private fun SummaryCard(d: OrderDetail) {
+    val o = d.order
+    val paidFull = OrderRules.isPaidInFull(o.sellingPrice, d.received)
+    val wsDue = OrderRules.wholesalerDue(o, d.paidToWholesaler)
+    val profit = OrderDays.profit(o.sellingPrice, o.wholesalePrice)
+    SectionCard {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text("ORDER ITEMS", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                d.items.forEach { r ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OrderThumb(r.cover, r.saree?.name ?: "?", 48)
+                        Column(Modifier.weight(1f)) {
+                            Text(r.saree?.name ?: "Saree", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(r.saree?.code?.ifBlank { null }, r.item.colorName.ifBlank { null }?.let { "Color $it" }, "Qty ${r.item.quantity}").joinToString(" \u00B7 "),
+                                color = Muted, fontSize = 13.sp,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(Pricing.rupees(r.item.unitPrice * r.item.quantity), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            if (r.item.quantity > 1) Text("${r.item.quantity} \u00D7 ${Pricing.rupees(r.item.unitPrice)}", color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            MoneyRow("Order total", Pricing.rupees(o.sellingPrice))
+            MoneyRow(
+                "Customer paid", Pricing.rupees(d.received),
+                if (paidFull) "Paid in full" else "${Pricing.rupees(OrderRules.remaining(o.sellingPrice, d.received))} remaining",
+                if (paidFull) Green else Amber,
+            )
+            MoneyRow("Wholesaler price", Pricing.rupees(o.wholesalePrice))
+            MoneyRow(
+                "Wholesaler paid", Pricing.rupees(d.paidToWholesaler),
+                when { o.sentToWholesalerAt == null -> "Not sent yet"; wsDue == 0 -> "Paid in full"; else -> "${Pricing.rupees(wsDue)} due" },
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp).background(GreenSoft, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Profit", fontWeight = FontWeight.Bold, color = Green)
+                    Text("${Pricing.rupees(o.sellingPrice)} selling \u2212 ${Pricing.rupees(o.wholesalePrice)} wholesale", color = Green, fontSize = 12.sp)
+                }
+                Text(Pricing.rupees(profit), fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Green)
+            }
+        }
+    }
+}
+
+/** The customer, and where the parcel goes, in one card. */
+@Composable
+private fun CustomerCard(d: OrderDetail, onChange: () -> Unit) {
+    val delivery = d.order.delivery(d.customer)
+    SectionCard {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(d.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(listOfNotNull(d.customer?.mobile?.ifBlank { null }, d.wholesaler?.name).joinToString(" \u00B7 "), color = Muted, fontSize = 14.sp)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (delivery.label.isBlank()) "Deliver to" else "Deliver to \u00B7 ${delivery.label}", color = Muted, fontSize = 12.sp)
+                Text(listOf(delivery.name, delivery.mobile).filter { it.isNotBlank() }.joinToString(" \u00B7 "), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(delivery.address.ifBlank { "No address on this order" }, color = Muted, fontSize = 14.sp)
+                if (!OrderRules.canChangeAddress(d.order)) Text("Locked: the order has shipped", color = Muted, fontSize = 12.sp)
+            }
+            if (OrderRules.canChangeAddress(d.order)) {
+                TextButton(onClick = onChange) { Text("Change", color = Plum, fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, action: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp).heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = Plum, modifier = Modifier.size(22.dp))
+        Text(label, fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        FilledTonalButton(
+            onClick = onClick, modifier = Modifier.height(40.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Blush, contentColor = Plum),
+            contentPadding = PaddingValues(horizontal = 14.dp),
+        ) { Text(action, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+    }
+}
+
+@Composable
+private fun ShareCard(onCards: () -> Unit, onTerms: () -> Unit, onInvoice: () -> Unit) {
+    Text("SHARE WITH CUSTOMER", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, modifier = Modifier.padding(start = 4.dp))
+    SectionCard {
+        ShareRow(Icons.Filled.Style, "Send order cards to customer", "Send", onCards)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        ShareRow(Icons.AutoMirrored.Filled.Notes, "Send details + terms to customer", "Send", onTerms)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        ShareRow(Icons.Filled.Receipt, "Invoice", "Open", onInvoice)
     }
 }
 
@@ -293,11 +587,13 @@ fun OrderDetailScreen(
         )
     }
 
+    androidx.compose.material3.ProvideTextStyle(TightText) {
     Scaffold(
         topBar = { BackTopBar("Order #$orderId", onBack) },
         bottomBar = {
             if (d != null) {
-                Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    HorizontalDivider(Modifier.padding(horizontal = 0.dp), color = Color.Transparent)
                     OrderActions(
                         d,
                         onRecordPayment = { onRecordPayment(orderId) },
@@ -337,58 +633,15 @@ fun OrderDetailScreen(
             Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f))
-                OrderStatePill(d.state)
-            }
             stateBanner(d)?.let { (text, bg, fg) -> Banner(text, bg, fg) }
             if (d.order.status != OrderStatus.CANCELLED && d.state != OrderState.BALANCE_DUE) {
                 val diff = d.received - d.order.sellingPrice
                 if (diff < 0) Banner("The customer owes ${Pricing.rupees(-diff)} more after the price change.", AmberSoft, Amber)
                 if (diff > 0) Banner("Refund due: ${Pricing.rupees(diff)} to the customer after the price change.", AmberSoft, Amber)
             }
-            if (d.order.status != com.saayu.collection.data.OrderStatus.CANCELLED) {
-                OutlinedButton(
-                    onClick = { showCards = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Send order cards to customer") }
-                OutlinedButton(
-                    onClick = { scope.launch { openWhatsApp(context, d.customer?.mobile.orEmpty(), vm.messageWithTerms(d)) } },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Send details + terms to customer") }
-                OutlinedButton(onClick = { onInvoice(orderId) }, modifier = Modifier.fillMaxWidth()) { Text("Invoice") }
-            }
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(d.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(
-                        listOfNotNull(d.customer?.mobile?.ifBlank { null }, d.wholesaler?.name).joinToString(" \u00B7 "),
-                        color = Muted, fontSize = 13.sp,
-                    )
-                }
-            }
-            val delivery = d.order.delivery(d.customer)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(if (delivery.label.isBlank()) "Deliver to" else "Deliver to \u00B7 ${delivery.label}", color = Muted, fontSize = 13.sp)
-                        Text(listOf(delivery.name, delivery.mobile).filter { it.isNotBlank() }.joinToString(" \u00B7 "), fontWeight = FontWeight.SemiBold)
-                        Text(delivery.address.ifBlank { "No address on this order" })
-                        if (!OrderRules.canChangeAddress(d.order)) Text("Locked: the order has shipped", color = Muted, fontSize = 12.sp)
-                    }
-                    if (OrderRules.canChangeAddress(d.order)) {
-                        Text("Change", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { pickAddress = true })
-                    }
-                }
-            }
+            ProgressCard(d)
+            SummaryCard(d)
+            CustomerCard(d, onChange = { pickAddress = true })
             if (pickAddress) {
                 val options by vm.addresses.collectAsStateWithLifecycle()
                 androidx.compose.material3.AlertDialog(
@@ -410,47 +663,16 @@ fun OrderDetailScreen(
                     dismissButton = { TextButton(onClick = { pickAddress = false }) { Text("Close") } },
                 )
             }
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    d.items.forEach { r ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OrderThumb(r.cover, r.saree?.name ?: "?", 56)
-                            Column(Modifier.weight(1f)) {
-                                Text(r.saree?.name ?: "Saree", fontWeight = FontWeight.SemiBold)
-                                Text(listOfNotNull(r.saree?.code?.ifBlank { null }, r.item.colorName.ifBlank { null }).joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(Pricing.rupees(r.item.unitPrice * r.item.quantity), fontWeight = FontWeight.SemiBold)
-                                if (r.item.quantity > 1) Text("${r.item.quantity} \u00D7 ${Pricing.rupees(r.item.unitPrice)}", color = Muted, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
+            if (d.order.status != OrderStatus.CANCELLED) {
+                ShareCard(
+                    onCards = { showCards = true },
+                    onTerms = { scope.launch { openWhatsApp(context, d.customer?.mobile.orEmpty(), vm.messageWithTerms(d)) } },
+                    onInvoice = { onInvoice(orderId) },
+                )
             }
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Row(Modifier.padding(16.dp)) {
-                    if (d.order.status == OrderStatus.PLACED && d.state != OrderState.TO_SEND) {
-                        StatCell("Order total", Pricing.rupees(d.order.sellingPrice), Modifier.weight(1f))
-                        StatCell("Received", Pricing.rupees(d.received), Modifier.weight(1f))
-                        StatCell("Remaining", Pricing.rupees(OrderRules.remaining(d.order.sellingPrice, d.received)), Modifier.weight(1f), strong = true)
-                    } else {
-                        StatCell("Customer paid", Pricing.rupees(d.received), Modifier.weight(1f))
-                        StatCell("Wholesaler paid", Pricing.rupees(d.payments.filter { it.direction == com.saayu.collection.data.PaymentDirection.OUT }.sumOf { it.amount }), Modifier.weight(1f))
-                        StatCell("Profit", Pricing.rupees(d.order.sellingPrice - d.order.wholesalePrice), Modifier.weight(1f), strong = true)
-                    }
-                }
-            }
-            Timeline(timeline(d))
             if (d.order.issueNote.isNotBlank()) Text("Issue: ${d.order.issueNote}", color = Red, fontWeight = FontWeight.SemiBold)
         }
+    }
     }
 
     if (confirmCancel) {
@@ -514,12 +736,12 @@ private fun OrderActions(
     onResolve: () -> Unit,
     onCopyTracking: () -> Unit,
 ) {
-    @Composable fun primary(text: String, onClick: () -> Unit) =
-        Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(text, fontWeight = FontWeight.SemiBold) }
-    @Composable fun secondary(text: String, onClick: () -> Unit) =
-        OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(text, fontWeight = FontWeight.SemiBold) }
-    @Composable fun quiet(text: String, onClick: () -> Unit) =
-        TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(text, color = Muted) }
+    var primaryAction: Pair<String, () -> Unit>? = null
+    var secondaryAction: Pair<String, () -> Unit>? = null
+    var quietAction: Pair<String, () -> Unit>? = null
+    fun primary(text: String, onClick: () -> Unit) { primaryAction = text to onClick }
+    fun secondary(text: String, onClick: () -> Unit) { secondaryAction = text to onClick }
+    fun quiet(text: String, onClick: () -> Unit) { quietAction = text to onClick }
 
     when (d.state) {
         OrderState.BALANCE_DUE -> {
@@ -563,5 +785,26 @@ private fun OrderActions(
             secondary("Mark issue resolved", onResolve)
         }
         OrderState.CANCELLED -> {}
+    }
+
+    // The main action sits on the right, the lesser one beside it, and "Cancel order" (or a quiet link) below.
+    val main = primaryAction
+    val other = secondaryAction
+    val link = quietAction
+    if (main != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (other != null) {
+                OutlinedButton(
+                    onClick = other.second, modifier = Modifier.weight(0.42f).height(52.dp),
+                    border = BorderStroke(1.5.dp, Color(0xFFCDB6C2)), contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text(other.first, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            }
+            Button(onClick = main.second, modifier = Modifier.weight(0.58f).height(52.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text(main.first, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
+    if (link != null) {
+        TextButton(onClick = link.second, modifier = Modifier.fillMaxWidth()) { Text(link.first, color = Red, fontWeight = FontWeight.Medium) }
     }
 }
