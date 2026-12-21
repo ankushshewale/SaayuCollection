@@ -159,6 +159,12 @@ data class SareeOrder(
     val shipName: String = "",
     val shipMobile: String = "",
     val shipAddress: String = "",
+    /** The same address in parts, for cards that show each part with its label. */
+    val shipStreet: String = "",
+    val shipTaluka: String = "",
+    val shipDistrict: String = "",
+    val shipState: String = "",
+    val shipPincode: String = "",
     val courier: String = "",
     val trackingNumber: String = "",
     val orderedAt: Long = System.currentTimeMillis(),

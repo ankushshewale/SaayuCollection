@@ -60,6 +60,16 @@ class AddressEditViewModel(private val c: AppContainer, private val customerId: 
         _error.value = null
     }
 
+    fun paste(p: com.saayu.collection.domain.PastedCustomer) {
+        val f = _form.value
+        _form.value = f.copy(
+            receiverName = p.name.ifBlank { f.receiverName }, receiverMobile = p.mobile.ifBlank { f.receiverMobile }, address = p.address.ifBlank { f.address },
+            taluka = p.taluka.ifBlank { f.taluka }, district = p.district.ifBlank { f.district }, state = p.state.ifBlank { f.state },
+            pincode = p.pincode.ifBlank { f.pincode },
+        )
+        _error.value = null
+    }
+
     fun save(onDone: () -> Unit) {
         val a = _form.value.let {
             it.copy(
@@ -94,6 +104,7 @@ fun AddressEditScreen(customerId: Long, addressId: Long, onBack: () -> Unit) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PasteDetailsButton { vm.paste(it) }
             Field("Name of this address", form.label, { v -> vm.change { it.copy(label = v) } }, supportingText = "For example Home, Office, Mother's house")
             Field("Receiver name", form.receiverName, { v -> vm.change { it.copy(receiverName = v) } }, supportingText = "Who receives the parcel. The courier and wholesaler see this.")
             Field("Receiver mobile", form.receiverMobile, { v -> vm.change { it.copy(receiverMobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)

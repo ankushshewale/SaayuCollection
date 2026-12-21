@@ -31,9 +31,13 @@ fun CardFieldsPicker(fields: CardFields, showCustomer: Boolean, onChange: (CardF
             if (showCustomer) {
                 FieldBox("Price", fields.price) { onChange(fields.copy(price = it)) }
                 FieldBox("Quantity", fields.quantity) { onChange(fields.copy(quantity = it)) }
-                FieldBox("Customer name", fields.customerName) { onChange(fields.copy(customerName = it)) }
-                FieldBox("Contact", fields.contact) { onChange(fields.copy(contact = it)) }
+                FieldBox("Receiver name", fields.customerName) { onChange(fields.copy(customerName = it)) }
+                FieldBox("Mobile", fields.contact) { onChange(fields.copy(contact = it)) }
                 FieldBox("Address", fields.address) { onChange(fields.copy(address = it)) }
+                FieldBox("Taluka", fields.taluka) { onChange(fields.copy(taluka = it)) }
+                FieldBox("District", fields.district) { onChange(fields.copy(district = it)) }
+                FieldBox("State", fields.state) { onChange(fields.copy(state = it)) }
+                FieldBox("Pin code", fields.pincode) { onChange(fields.copy(pincode = it)) }
             }
         }
     }

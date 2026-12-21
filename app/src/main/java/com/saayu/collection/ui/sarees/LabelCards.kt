@@ -24,6 +24,10 @@ data class CardSpec(
     val customerName: String = "",
     val contact: String = "",
     val address: String = "",
+    val taluka: String = "",
+    val district: String = "",
+    val state: String = "",
+    val pincode: String = "",
 )
 
 enum class CardStyle {
@@ -161,10 +165,17 @@ private fun labelLines(spec: CardSpec, style: CardStyle, f: CardFields): List<Li
         else if (i == 0 && style == CardStyle.WHOLESALER && !line.dot) Line(line.text, 56f, INK, line.dot)
         else line
     }
-    val who = spec.customerName.takeIf { f.customerName && it.isNotBlank() }
-    val phone = spec.contact.takeIf { f.contact && it.isNotBlank() }?.let { "Phone: $it" }
-    val address = spec.address.takeIf { f.address && it.isNotBlank() }
-    val deliver = listOfNotNull(who, phone, address)
+    // Each detail of the delivery block has its own label, shown only when ticked.
+    fun labelled(on: Boolean, label: String, value: String) = value.takeIf { on && it.isNotBlank() }?.let { "$label: $it" }
+    val deliver = listOfNotNull(
+        labelled(f.customerName, "Name", spec.customerName),
+        labelled(f.contact, "Mobile", spec.contact),
+        labelled(f.address, "Address", spec.address),
+        labelled(f.taluka, "Taluka", spec.taluka),
+        labelled(f.district, "District", spec.district),
+        labelled(f.state, "State", spec.state),
+        labelled(f.pincode, "Pin code", spec.pincode),
+    )
     val priceLine = if (f.price && spec.price > 0) Line("Price: ₹${java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(spec.price)}", 40f, GRAY) else null
     val qty = if (f.quantity) Line("Quantity: ${spec.quantity}", 40f, GRAY) else null
     val tail = buildList {
@@ -172,9 +183,7 @@ private fun labelLines(spec: CardSpec, style: CardStyle, f: CardFields): List<Li
         priceLine?.let { add(it) }
         if (deliver.isNotEmpty()) {
             add(Line("Deliver to", 38f, PLUM, bold = true, gapBefore = if (base.isEmpty()) 0f else 22f))
-            who?.let { add(Line(it, 38f, INK, wrap = true)) }
-            phone?.let { add(Line(it, 38f, INK, wrap = true)) }
-            address?.let { add(Line(it, 38f, INK, wrap = true)) }
+            deliver.forEach { add(Line(it, 38f, INK, wrap = true)) }
         }
     }
     return base + tail

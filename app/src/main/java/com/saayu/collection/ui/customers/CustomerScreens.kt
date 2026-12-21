@@ -325,6 +325,7 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ContactImportButton { info, mobile -> vm.importContact(info, mobile) }
+            if (customerId == 0L) PasteDetailsButton { vm.paste(it) }
             if (imported) {
                 Text(
                     "Filled from your contacts. Please check the details.",

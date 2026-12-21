@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessageTemplate::class,
         AppText::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +40,25 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun appTextDao(): AppTextDao
 
     companion object {
+        /** Orders keep the delivery address in parts too, so cards can label each part. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (col in listOf("shipStreet", "shipTaluka", "shipDistrict", "shipState", "shipPincode")) {
+                    db.execSQL("ALTER TABLE orders ADD COLUMN $col TEXT NOT NULL DEFAULT ''")
+                }
+                // Orders placed to a saved address take its parts. Others keep the whole address as one line.
+                db.execSQL(
+                    "UPDATE orders SET " +
+                        "shipStreet = (SELECT TRIM(address || CASE WHEN city != '' THEN CASE WHEN address != '' THEN ', ' ELSE '' END || city ELSE '' END) FROM customer_address WHERE customer_address.id = orders.addressId), " +
+                        "shipTaluka = (SELECT taluka FROM customer_address WHERE customer_address.id = orders.addressId), " +
+                        "shipDistrict = (SELECT district FROM customer_address WHERE customer_address.id = orders.addressId), " +
+                        "shipState = (SELECT state FROM customer_address WHERE customer_address.id = orders.addressId), " +
+                        "shipPincode = (SELECT pincode FROM customer_address WHERE customer_address.id = orders.addressId) " +
+                        "WHERE addressId != 0",
+                )
+            }
+        }
+
         /**
          * A customer can have several delivery addresses, and each order is for one of them. Every customer's
          * saved address becomes their first (default) address, and their orders point to it.
