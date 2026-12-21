@@ -247,15 +247,13 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
     val total by vm.total.collectAsStateWithLifecycle()
     val customers by vm.customers.collectAsStateWithLifecycle()
     var pickCustomer by remember { mutableStateOf(false) }
-    val received = form.received.toIntOrNull() ?: 0
-    val paidInFull = total > 0 && received >= total
 
     Scaffold(
         topBar = { BackTopBar("Customer and payment", onBack) },
         bottomBar = {
             BottomActions {
                 Button(onClick = { vm.place(onPlaced) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text(if (paidInFull) "Place order and send to wholesaler" else "Place order", fontWeight = FontWeight.SemiBold)
+                    Text("Place order", fontWeight = FontWeight.SemiBold)
                 }
             }
         },
@@ -296,18 +294,23 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
                     }
                 }
             }
-            Field("Received now", form.received, { v -> vm.change { it.copy(received = digitsOnly(v)) } }, Modifier.fillMaxWidth(), KeyboardType.Number, prefix = "\u20B9")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(paidInFull, { vm.change { it.copy(received = total.toString()) } }, { Text("Full payment") })
-                FilterChip(received in 1 until total, { vm.change { it.copy(received = (total / 2).toString()) } }, { Text("Advance") })
-                FilterChip(received == 0, { vm.change { it.copy(received = "") } }, { Text("Not paid yet") })
-            }
-            if (received > 0) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PayMethod.entries.forEach { m -> FilterChip(form.method == m, { vm.change { it.copy(method = m) } }, { Text(methodLabel(m)) }) }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Full payment in advance", fontWeight = FontWeight.SemiBold)
+                    Text("Collect ${Pricing.rupees(total)} before placing the order.", color = Muted, fontSize = 13.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PayMethod.entries.forEach { m -> FilterChip(form.method == m, { vm.change { it.copy(method = m) } }, { Text(methodLabel(m)) }) }
+                    }
+                    Row(Modifier.fillMaxWidth().clickable { vm.change { it.copy(paidConfirmed = !it.paidConfirmed) } }, verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = form.paidConfirmed, onCheckedChange = { v -> vm.change { it.copy(paidConfirmed = v) } })
+                        Text("I received the full ${Pricing.rupees(total)}")
+                    }
                 }
             }
-            if (!paidInFull) Text("The order goes to the wholesaler once the customer has paid in full.", color = Muted, fontSize = 13.sp)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         }
     }

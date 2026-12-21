@@ -131,7 +131,7 @@ class CartViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
-    data class Form(val customer: Customer? = null, val received: String = "", val method: PayMethod = PayMethod.UPI)
+    data class Form(val customer: Customer? = null, val paidConfirmed: Boolean = false, val method: PayMethod = PayMethod.UPI)
 
     private val _form = MutableStateFlow(Form())
     val form: StateFlow<Form> = _form.asStateFlow()
@@ -168,7 +168,6 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
 
     fun place(onDone: (orderId: Long, paidInFull: Boolean) -> Unit) {
         val f = _form.value
-        val received = f.received.toIntOrNull() ?: 0
         val customer = f.customer
         viewModelScope.launch {
             val items = c.cart.items()
@@ -179,7 +178,7 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
                 customer == null -> _error.value = "Choose the customer"
                 items.any { it.unitPrice <= 0 } -> _error.value = "Enter the selling price of every saree"
                 sarees.values.any { it == null } -> _error.value = "A saree in your cart was deleted. Remove it and try again."
-                received > total -> _error.value = "Received is more than the order total"
+                !f.paidConfirmed -> _error.value = "Confirm that you received the full payment"
                 else -> {
                     val first = items.first()
                     val id = c.orders.insert(
@@ -194,10 +193,10 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
                                 unitPrice = i.unitPrice, unitWholesalePrice = sarees[i.sareeId]?.wholesalePrice ?: 0),
                         )
                     }
-                    if (received > 0) c.payments.insert(Payment(orderId = id, direction = PaymentDirection.IN, amount = received, method = f.method))
+                    c.payments.insert(Payment(orderId = id, direction = PaymentDirection.IN, amount = total, method = f.method))
                     c.cart.clear()
                     c.cartCustomerId = 0L
-                    onDone(id, received >= total)
+                    onDone(id, true)
                 }
             }
         }
