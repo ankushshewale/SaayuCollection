@@ -139,53 +139,26 @@ class PhotoStore(context: Context) {
     data class ColorShare(val color: NamedColor, val share: Float)
 
     /** Dominant colors of a saved photo, as saree color names, most common first. */
-    suspend fun suggestColors(relativePath: String, max: Int = 4): List<NamedColor> =
+    suspend fun suggestColors(relativePath: String, max: Int = 1): List<NamedColor> =
         colorShares(relativePath, max).map { it.color }
 
     /**
-     * The saree's colors in a photo with how much of the saree each covers. The saree is usually in the
-     * middle of the photo, so the centre counts most and the edges (garden, wall) count little.
-     * Very grey pixels count less than strongly coloured ones, but cream and white sarees still show up.
+     * The saree's color in a photo: one color only (the body, see [SareeColors.bodyColor]), with share 1.
+     * The list shape is kept so the phone and laptop screens need no change.
      */
-    suspend fun colorShares(relativePath: String, max: Int = 4): List<ColorShare> = withContext(Dispatchers.IO) {
+    suspend fun colorShares(relativePath: String, max: Int = 1): List<ColorShare> = withContext(Dispatchers.IO) {
         val f = file(relativePath)
         if (!f.exists()) return@withContext emptyList()
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, bounds)
         var sample = 1
-        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 120) sample *= 2
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 240) sample *= 2
         val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: return@withContext emptyList()
         try {
-            val w = bmp.width
-            val h = bmp.height
-            val pixels = IntArray(w * h)
-            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-            val weights = HashMap<String, Double>()
-            val named = HashMap<String, NamedColor>()
-            val cache = HashMap<Int, NamedColor>()
-            val hsv = FloatArray(3)
-            var total = 0.0
-            for (y in 0 until h) {
-                val dy = (y + 0.5f) / h - 0.55f
-                for (x in 0 until w) {
-                    val dx = (x + 0.5f) / w - 0.5f
-                    val centre = Math.exp(-((dx * dx) / 0.08 + (dy * dy) / 0.12))
-                    val rgb = pixels[y * w + x] and 0xFFFFFF
-                    android.graphics.Color.RGBToHSV((rgb shr 16) and 255, (rgb shr 8) and 255, rgb and 255, hsv)
-                    val colourful = 0.35 + 0.65 * hsv[1]
-                    val weight = centre * colourful
-                    val color = cache.getOrPut(rgb shr 3) { SareeColors.nearest(rgb) }
-                    weights[color.name] = (weights[color.name] ?: 0.0) + weight
-                    named[color.name] = color
-                    total += weight
-                }
-            }
-            if (total <= 0.0) return@withContext emptyList()
-            weights.entries.sortedByDescending { it.value }
-                .map { ColorShare(named.getValue(it.key), (it.value / total).toFloat()) }
-                .filter { it.share >= 0.06f }
-                .take(max)
+            val pixels = IntArray(bmp.width * bmp.height)
+            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            listOf(ColorShare(SareeColors.bodyColor(pixels, bmp.width, bmp.height), 1f))
         } finally {
             bmp.recycle()
         }
