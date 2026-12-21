@@ -90,6 +90,7 @@ object Routes {
     const val WHOLESALER_EDIT = "wholesalerEdit/{id}/{onboarding}"
     const val TERMS = "terms/{id}/{onboarding}"
     const val SAREE_EDIT = "sareeEdit/{id}"
+    const val SAREE_COPY = "sareeCopy/{id}"
     const val SAREE_DETAIL = "sareeDetail/{id}"
     const val TEMPLATE = "template/{id}"
     const val CART = "cart"
@@ -112,6 +113,7 @@ object Routes {
     fun wholesalerEdit(id: Long, onboarding: Boolean = false) = "wholesalerEdit/$id/$onboarding"
     fun terms(id: Long, onboarding: Boolean = false) = "terms/$id/$onboarding"
     fun sareeEdit(id: Long) = "sareeEdit/$id"
+    fun sareeCopy(id: Long) = "sareeCopy/$id"
     fun sareeDetail(id: Long) = "sareeDetail/$id"
     fun template(sareeId: Long) = "template/$sareeId"
     fun addToCart(sareeId: Long) = "addToCart/$sareeId"
@@ -275,9 +277,14 @@ fun AppNav(
                 sareeId = id,
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.sareeEdit(it)) },
+                onCopy = { nav.navigate(Routes.sareeCopy(it)) },
                 onEditTemplate = { nav.navigate(Routes.template(it)) },
                 onNewOrder = { nav.navigate(Routes.addToCart(it)) },
             )
+        }
+        composable(Routes.SAREE_COPY, arguments = listOf(idArg)) { entry ->
+            com.saayu.collection.ui.sarees.CopySareeScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() },
+                onCopied = { newId -> nav.navigate(Routes.sareeDetail(newId)) { popUpTo(Routes.SAREE_COPY) { inclusive = true } } })
         }
         composable(Routes.CART) {
             CartScreen(

@@ -660,7 +660,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
 }
 
 @Composable
-fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onEditTemplate: (Long) -> Unit, onNewOrder: (Long) -> Unit) {
+fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onCopy: (Long) -> Unit = {}, onEditTemplate: (Long) -> Unit, onNewOrder: (Long) -> Unit) {
     val vm = appViewModel(key = "saree-detail-$sareeId") { SareeDetailViewModel(it, sareeId) }
     val saree by vm.saree.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
@@ -836,6 +836,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 MarkupText(s.notes)
             }
             OutlinedButton(onClick = { onEdit(s.id) }, modifier = Modifier.fillMaxWidth()) { Text("Edit saree") }
+            OutlinedButton(onClick = { onCopy(s.id) }, modifier = Modifier.fillMaxWidth()) { Text("Copy to another wholesaler") }
             TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Delete saree", color = MaterialTheme.colorScheme.error)
             }

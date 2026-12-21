@@ -62,6 +62,17 @@ class PhotoStore(context: Context) {
         }
     }
 
+    /** Makes a separate copy of a stored photo, so deleting one saree's photo never removes the other's. Returns the new relative path. */
+    suspend fun duplicate(relativePath: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val name = "$DIR/${UUID.randomUUID()}.jpg"
+            file(relativePath).copyTo(file(name))
+            name
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun delete(relativePath: String) {
         file(relativePath).delete()
         // Drop cached copies of every size for this file.
