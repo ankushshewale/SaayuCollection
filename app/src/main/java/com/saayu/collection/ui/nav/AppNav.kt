@@ -51,7 +51,6 @@ import com.saayu.collection.ui.customers.CustomerEditScreen
 import com.saayu.collection.ui.customers.CustomersScreen
 import com.saayu.collection.ui.orders.InvoiceScreen
 import com.saayu.collection.ui.cart.AddToCartDialogContent
-import com.saayu.collection.ui.cart.CartBar
 import com.saayu.collection.ui.cart.CartScreen
 import com.saayu.collection.ui.cart.CheckoutScreen
 import androidx.compose.ui.window.DialogProperties
@@ -233,17 +232,18 @@ fun AppNav(
                     onSwitchWholesaler = switcher,
                     onAddSaree = { nav.navigate(Routes.PASTE) },
                     onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
+                    onOpenCart = { nav.navigate(Routes.CART) },
                 )
             }
         }
         composable(Routes.ORDERS) {
             TabScaffold(nav, Routes.ORDERS) { _ ->
-                OrdersScreen(onNewOrder = { nav.navigate(Routes.CART) }, onOpen = { nav.navigate(Routes.order(it)) })
+                OrdersScreen(onNewOrder = { nav.navigate(Routes.CART) }, onOpen = { nav.navigate(Routes.order(it)) }, onOpenCart = { nav.navigate(Routes.CART) })
             }
         }
         composable(Routes.CUSTOMERS) {
             TabScaffold(nav, Routes.CUSTOMERS) { _ ->
-                CustomersScreen(onAdd = { nav.navigate(Routes.customerEdit(0)) }, onOpen = { nav.navigate(Routes.customer(it)) })
+                CustomersScreen(onAdd = { nav.navigate(Routes.customerEdit(0)) }, onOpen = { nav.navigate(Routes.customer(it)) }, onOpenCart = { nav.navigate(Routes.CART) })
             }
         }
         composable(Routes.WHOLESALERS) {
@@ -448,7 +448,6 @@ private fun TabScaffold(
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             content { showSwitcher = true }
-            CartBar(onClick = { nav.navigate(Routes.CART) }, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 

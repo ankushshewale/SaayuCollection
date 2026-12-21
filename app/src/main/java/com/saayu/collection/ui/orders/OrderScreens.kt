@@ -151,7 +151,7 @@ fun formatDayTime(millis: Long): String = "${formatDay(millis)} \u00B7 ${formatT
 /** The Orders tab: filters and the orders, grouped by the day they were placed, with profit. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit) {
+fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () -> Unit = {}) {
     val vm = appViewModel { OrdersViewModel(it) }
     val orders by vm.orders.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
@@ -168,19 +168,19 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit) {
     // The tab bar scaffold already pads for the system bars.
     androidx.compose.material3.ProvideTextStyle(TightText) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { padding ->
-        LazyColumn(
-            Modifier.padding(padding),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
-        ) {
-            item {
+        Column(Modifier.padding(padding)) {
+        // Title and filters stay put while the orders scroll under them.
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
+            run {
                 Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Orders", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
                     FilledIconButton(onClick = onNewOrder, modifier = Modifier.size(48.dp), shape = RoundedCornerShape(16.dp)) {
                         Icon(Icons.Filled.Add, contentDescription = "New order")
                     }
                 }
             }
-            item {
+            run {
                 Column {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         items(OrderFilter.entries.toList()) { f ->
@@ -190,6 +190,11 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
+        }
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 24.dp),
+        ) {
             if (orders.isEmpty()) {
                 item {
                     Text(
@@ -211,6 +216,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit) {
                     OrderRowItem(row, shape, showDivider = i < rows.lastIndex) { onOpen(row.order.id) }
                 }
             }
+        }
         }
     }
     }

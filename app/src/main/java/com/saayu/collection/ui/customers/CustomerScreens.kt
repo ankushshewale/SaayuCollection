@@ -79,7 +79,7 @@ private fun Avatar(name: String, size: Int) {
 
 /** The Customers tab. */
 @Composable
-fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit) {
+fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () -> Unit = {}) {
     val vm = appViewModel { CustomersViewModel(it) }
     val customers by vm.customers.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
@@ -88,25 +88,30 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit) {
 
     // The tab bar scaffold already pads for the system bars.
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { padding ->
-        LazyColumn(
-            Modifier.padding(padding),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
+        Column(Modifier.padding(padding)) {
+        // Title, search and filters stay put while the customers scroll under them.
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            run {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Customers", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
                     FilledIconButton(onClick = onAdd) { Icon(Icons.Filled.Add, contentDescription = "Add customer") }
                 }
             }
-            item { Field("Search name or phone", query, vm::setQuery) }
-            item {
+            run { Field("Search name or phone", query, vm::setQuery) }
+            run {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(CustomerFilter.entries.toList()) { f ->
                         FilterChip(selected = filter == f, onClick = { vm.setFilter(f) }, label = { Text("${f.label} ${counts[f] ?: 0}") })
                     }
                 }
             }
+        }
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             if (customers.isEmpty()) {
                 item {
                     Text(
@@ -143,6 +148,7 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit) {
                     }
                 }
             }
+        }
         }
     }
 }

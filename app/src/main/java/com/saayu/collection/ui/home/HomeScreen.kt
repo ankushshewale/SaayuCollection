@@ -40,6 +40,7 @@ import com.saayu.collection.domain.HomeStats
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.orders.OrderFilter
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
@@ -237,19 +238,19 @@ private fun QuickAction(label: String, icon: ImageVector, modifier: Modifier, pr
 
 @Composable
 private fun PeriodSelector(selected: HomePeriod, onSelect: (HomePeriod) -> Unit) {
-    Row(Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(999.dp)).padding(2.dp)) {
+    val shape = RoundedCornerShape(999.dp)
+    Row(Modifier.background(MaterialTheme.colorScheme.primaryContainer, shape).padding(3.dp)) {
         HomePeriod.entries.forEach { p ->
             val on = p == selected
-            Surface(
-                onClick = { onSelect(p) },
-                shape = RoundedCornerShape(999.dp),
-                color = if (on) MaterialTheme.colorScheme.surface else Color.Transparent,
-            ) {
-                Text(
-                    p.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (on) Plum else Muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
+            Text(
+                p.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                color = if (on) Color.White else Plum,
+                modifier = Modifier
+                    .clip(shape)
+                    .background(if (on) Plum else Color.Transparent)
+                    .clickable { onSelect(p) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
         }
     }
 }

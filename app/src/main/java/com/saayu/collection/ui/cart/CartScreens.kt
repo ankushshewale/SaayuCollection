@@ -66,6 +66,20 @@ import com.saayu.collection.ui.orders.methodLabel
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
 
+/** Cart icon with an item-count badge, for the top right of a screen header. */
+@Composable
+fun CartIconButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val vm = appViewModel(key = "cart-bar") { CartBarViewModel(it) }
+    val count = vm.summary.collectAsStateWithLifecycle().value.first
+    androidx.compose.material3.IconButton(onClick = onClick, modifier = modifier) {
+        androidx.compose.material3.BadgedBox(badge = {
+            if (count > 0) androidx.compose.material3.Badge { Text("$count") }
+        }) {
+            Icon(Icons.Filled.ShoppingCart, contentDescription = "Open cart")
+        }
+    }
+}
+
 /** Shown above the tabs while the cart holds something, like a shopping app. */
 @Composable
 fun CartBar(onClick: () -> Unit, modifier: Modifier = Modifier) {

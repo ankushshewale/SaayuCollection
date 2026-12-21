@@ -149,6 +149,7 @@ fun SareesScreen(
     onSwitchWholesaler: () -> Unit,
     onAddSaree: () -> Unit,
     onOpenSaree: (Long) -> Unit,
+    onOpenCart: () -> Unit = {},
 ) {
     val vm = appViewModel { SareesViewModel(it) }
     val sarees by vm.sarees.collectAsStateWithLifecycle()
@@ -217,15 +218,11 @@ fun SareesScreen(
         },
     ) { padding ->
         val columns = if (gridView) 2 else 1
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            modifier = Modifier.padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 96.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        Column(Modifier.padding(padding)) {
+        // The header stays put while the sarees scroll under it.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             if (selecting) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                run {
                     Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Blush),
                         verticalAlignment = Alignment.CenterVertically,
@@ -238,13 +235,14 @@ fun SareesScreen(
                     }
                 }
             } else {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                run {
                     Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Sarees", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         WholesalerChip(name, onSwitchWholesaler)
+                        com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
                     }
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                run {
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = query,
@@ -286,7 +284,7 @@ fun SareesScreen(
                         }
                     }
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                run {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "$total ${if (total == 1) "saree" else "sarees"} \u00B7 ${sort.label.lowercase()}",
@@ -299,6 +297,14 @@ fun SareesScreen(
                     }
                 }
             }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 96.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             if (sarees.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
@@ -320,6 +326,7 @@ fun SareesScreen(
                 if (gridView) SareeGridCard(saree, covers[saree.id], selecting, isSelected, onTap, onHold, onShare)
                 else SareeRow(saree, covers[saree.id], selecting, isSelected, onTap, onHold, onShare)
             }
+        }
         }
     }
 }
