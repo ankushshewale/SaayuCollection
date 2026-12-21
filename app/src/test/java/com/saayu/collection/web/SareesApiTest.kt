@@ -141,6 +141,20 @@ class SareesApiTest {
         assertTrue(r.getBoolean("inStock"))
     }
 
+    @Test fun markupToolbarUsesThePhonesRules() {
+        val r = obj(call("POST", "/api/markup", """{"text":"Soft silk","start":0,"end":4,"action":"bold"}"""))
+        assertEquals("*Soft* silk", r.getString("text"))
+        val back = obj(call("POST", "/api/markup", """{"text":"*Soft* silk","start":1,"end":5,"action":"bold"}"""))
+        assertEquals("Soft silk", back.getString("text"))
+        assertEquals("- a\n- b", obj(call("POST", "/api/markup", """{"text":"a\nb","start":0,"end":3,"action":"bullet"}""")).getString("text"))
+        val parsed = obj(call("POST", "/api/markup", """{"text":"*Soft* silk","action":"parse"}"""))
+        assertEquals("Soft silk", parsed.getString("text"))
+        assertEquals("BOLD", parsed.getJSONArray("spans").getJSONObject(0).getString("kind"))
+        assertEquals(400, call("POST", "/api/markup", """{"text":"x","action":"zzz"}""").status)
+        // a selection outside the text does not crash
+        assertEquals(200, call("POST", "/api/markup", """{"text":"x","start":50,"end":90,"action":"italic"}""").status)
+    }
+
     @Test fun photoEndpointOnlyServesStoredPhotos() {
         val p = photoFile()
         assertEquals(200, call("GET", "/photo", query = mapOf("p" to p)).status)

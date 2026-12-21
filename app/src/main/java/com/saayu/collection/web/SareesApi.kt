@@ -34,10 +34,12 @@ class SareesApi(
         return when {
             m == "GET" && path == "/photo" -> photo(request)
             m == "GET" && path == "/api/wholesalers" -> wholesalerList()
+            m == "GET" && path == "/api/colors" -> colorNames()
             m == "GET" && path == "/api/sarees" -> list(request)
             m == "POST" && path == "/api/sarees" -> save(0, request)
             m == "POST" && path == "/api/sarees/mark-sold" -> markSold(request)
             m == "POST" && path == "/api/parse" -> parse(request)
+            m == "POST" && path == "/api/markup" -> markup(request)
             m == "POST" && path == "/api/upload/photo" -> upload(request)
             m == "POST" && path == "/api/upload/discard" -> discard(request)
             m == "GET" && path == "/api/photo-colors" -> photoColors(request)
@@ -68,6 +70,12 @@ class SareesApi(
         val arr = JSONArray()
         wholesalers.getActive().forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("defaultMargin", it.defaultMargin)) }
         return json(JSONObject().put("wholesalers", arr))
+    }
+
+    private fun colorNames(): HttpResponse {
+        val arr = JSONArray()
+        SareeColors.all.forEach { arr.put(JSONObject().put("name", it.name).put("hex", SareeColors.hexString(it.hex))) }
+        return json(JSONObject().put("colors", arr))
     }
 
     private suspend fun list(request: HttpRequest): HttpResponse {
@@ -125,7 +133,9 @@ class SareesApi(
             photoPaths = (0 until paths.length()).map { paths.getString(it) },
             colors = (0 until colors.length()).map {
                 val c = colors.getJSONObject(it)
-                ColorDraft(c.getString("name").trim(), c.optString("hex", ""), runCatching { ColorSource.valueOf(c.optString("source", "TYPED")) }.getOrDefault(ColorSource.TYPED), c.optString("photoPath", ""))
+                val typed = c.getString("name").trim()
+                val known = SareeColors.byName(typed)
+                ColorDraft(known?.name ?: typed, c.optString("hex", "").ifEmpty { known?.let { k -> SareeColors.hexString(k.hex) }.orEmpty() }, runCatching { ColorSource.valueOf(c.optString("source", "TYPED")) }.getOrDefault(ColorSource.TYPED), c.optString("photoPath", ""))
             }.filter { it.name.isNotEmpty() },
             videos = null,
         )
@@ -155,6 +165,33 @@ class SareesApi(
             JSONObject().put("code", p.code ?: JSONObject.NULL).put("name", p.name ?: JSONObject.NULL).put("price", p.price ?: JSONObject.NULL)
                 .put("freeShipping", p.freeShipping ?: JSONObject.NULL).put("inStock", p.inStock ?: JSONObject.NULL).put("notes", p.notes),
         )
+    }
+
+    /** The WhatsApp style toolbar. The editing rules are the phone's (WhatsAppMarkup), so both behave the same. */
+    private fun markup(request: HttpRequest): HttpResponse {
+        val b = body(request)
+        val text = b.optString("text", "")
+        val action = b.optString("action", "")
+        if (action == "parse") {
+            val parsed = com.saayu.collection.domain.WhatsAppMarkup.parse(text)
+            val spans = JSONArray()
+            parsed.spans.forEach { spans.put(JSONObject().put("start", it.start).put("end", it.end).put("kind", it.kind.name)) }
+            return json(JSONObject().put("text", parsed.text).put("spans", spans))
+        }
+        val start = b.optInt("start", 0)
+        val end = b.optInt("end", start)
+        val wm = com.saayu.collection.domain.WhatsAppMarkup
+        val edit = when (action) {
+            "bold" -> wm.toggleInline(text, start, end, wm.BOLD)
+            "italic" -> wm.toggleInline(text, start, end, wm.ITALIC)
+            "strike" -> wm.toggleInline(text, start, end, wm.STRIKE)
+            "mono" -> wm.toggleInline(text, start, end, wm.MONO)
+            "bullet" -> wm.toggleLinePrefix(text, start, end, com.saayu.collection.domain.WhatsAppMarkup.LinePrefix.BULLET)
+            "number" -> wm.toggleLinePrefix(text, start, end, com.saayu.collection.domain.WhatsAppMarkup.LinePrefix.NUMBER)
+            "quote" -> wm.toggleLinePrefix(text, start, end, com.saayu.collection.domain.WhatsAppMarkup.LinePrefix.QUOTE)
+            else -> return err(400, "Unknown action")
+        }
+        return json(JSONObject().put("text", edit.text).put("selStart", edit.selStart).put("selEnd", edit.selEnd))
     }
 
     // ----- photos -----

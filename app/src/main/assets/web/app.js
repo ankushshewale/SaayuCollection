@@ -47,18 +47,85 @@ function drawNav(active) {
     `<a class="si${k === active ? ' on' : ''}" href="#/${k}">${icon(k)}${label}</a>`).join('');
 }
 
+/** Sets the sticky top bar: a small breadcrumb, the title and any buttons (html). */
+function setTop({ crumb = '', title = '', actions = '' }) {
+  document.getElementById('top').innerHTML = `<div class="titles"><div class="crumb">${crumb}</div><h1>${esc(title)}</h1></div>${actions}`;
+}
+
+let leaveGuard = null; // a page sets this to a function that returns true when it is fine to leave
 async function route() {
-  const name = (location.hash.replace(/^#\//, '').split('/')[0]) || 'home';
+  const parts = location.hash.replace(/^#\//, '').split('/').filter(Boolean);
+  const name = parts[0] || 'home';
   const def = pages[name] || pages.home;
   const key = pages[name] ? name : 'home';
+  if (leaveGuard && !leaveGuard()) { return; }
+  leaveGuard = null;
   drawNav(key);
   current = def;
-  const top = document.getElementById('top');
   const content = document.getElementById('content');
-  top.innerHTML = `<div class="titles"><div class="crumb">${esc(def.crumb || '')}</div><h1>${esc(def.title)}</h1></div>${def.actions ? def.actions() : ''}`;
+  setTop({ crumb: esc(def.crumb || ''), title: def.title });
   content.scrollTop = 0;
-  await def.render(content);
+  content.innerHTML = '';
+  try { await def.render(content, parts.slice(1)); }
+  catch (e) { content.innerHTML = `<div class="card"><h2 class="h3">Something went wrong</h2><p class="mut" style="margin:0">${esc(e.message)}</p></div>`; }
 }
+
+/* ---- small helpers the pages share ---- */
+const store = {
+  get wholesaler() { return Number(localStorage.getItem('saayu.wholesaler') || 0); },
+  set wholesaler(v) { localStorage.setItem('saayu.wholesaler', String(v)); },
+};
+let wholesalerCache = null;
+async function wholesalers(force = false) {
+  if (!wholesalerCache || force) wholesalerCache = (await api('/api/wholesalers')).wholesalers;
+  return wholesalerCache;
+}
+
+/** Copies text. Browsers only allow the modern way on https or localhost, so fall back to the old way on the home network. */
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch (e) { /* use the fallback */ }
+  const t = document.createElement('textarea');
+  t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+  document.body.appendChild(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  t.remove();
+  return ok;
+}
+
+/** A dialog. Returns { el, close }. Esc and a click outside close it. */
+function modal(html, { width = 460, onClose } = {}) {
+  const back = document.createElement('div');
+  back.className = 'back';
+  back.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" style="width:${width}px">${html}</div>`;
+  const close = () => { back.remove(); document.removeEventListener('keydown', key); if (onClose) onClose(); };
+  const key = e => { if (e.key === 'Escape') close(); };
+  back.addEventListener('mousedown', e => { if (e.target === back) close(); });
+  document.addEventListener('keydown', key);
+  document.body.appendChild(back);
+  return { el: back.firstElementChild, close };
+}
+
+/** Asks a yes/no question. Resolves true on the confirm button. */
+function confirmBox(title, message, okLabel = 'OK', danger = false) {
+  return new Promise(resolve => {
+    let done = false;
+    const m = modal(`<h2 class="h3" style="margin-bottom:8px">${esc(title)}</h2><p class="mut" style="margin:0 0 20px;line-height:1.5">${esc(message)}</p>
+      <div class="row-end"><button class="btnq" data-no>Cancel</button><button class="btn" data-yes style="${danger ? 'background:#B3261E' : ''}">${esc(okLabel)}</button></div>`, { onClose: () => { if (!done) resolve(false); } });
+    m.el.querySelector('[data-no]').onclick = () => m.close();
+    m.el.querySelector('[data-yes]').onclick = () => { done = true; m.close(); resolve(true); };
+    m.el.querySelector('[data-yes]').focus();
+  });
+}
+
+const STATUS = { AVAILABLE: ['Available', '#E4F2EA', '#1E6B45'], SOLD_OUT: ['Sold out', '#EFE9EC', '#6F5F67'], NOT_POSTED: ['Not posted yet', '#FDF0D2', '#6B4A00'] };
+const statusPill = s => { const [l, bg, fg] = STATUS[s] || STATUS.NOT_POSTED; return `<span class="pill-s" style="background:${bg};color:${fg}">${l}</span>`; };
+const photoUrl = (p, w) => `/photo?p=${encodeURIComponent(p)}${w ? '&w=' + w : ''}`;
+/** Placeholder block for a saree without a photo. */
+const noPhoto = (cls = '') => `<div class="nophoto ${cls}">No photo</div>`;
+
 
 /** Checks the phone every 2 seconds: shows if it is reachable, and tells the open page when data changed. */
 let lastRev = null, failures = 0;
@@ -96,5 +163,4 @@ for (const [k, label] of NAV.slice(1)) {
 }
 
 window.addEventListener('hashchange', route);
-route();
-watch();
+document.addEventListener('DOMContentLoaded', () => { route(); watch(); });
