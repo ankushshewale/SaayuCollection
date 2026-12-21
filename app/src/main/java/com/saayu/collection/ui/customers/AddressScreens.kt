@@ -50,7 +50,7 @@ class AddressEditViewModel(private val c: AppContainer, private val customerId: 
             else c.customers.get(customerId)?.let { cu ->
                 // A new address starts with the customer as receiver, and is the default if it is the first.
                 val first = c.addresses.listFor(customerId).isEmpty()
-                _form.value = _form.value.copy(receiverName = cu.name, receiverMobile = cu.mobile, isDefault = first, label = if (first) "Home" else "")
+                _form.value = _form.value.copy(receiverName = cu.name, receiverMobile = cu.mobile, isDefault = first, label = "")
             }
         }
     }
@@ -68,7 +68,7 @@ class AddressEditViewModel(private val c: AppContainer, private val customerId: 
             )
         }
         when {
-            a.label.isBlank() -> _error.value = "Give the address a name, like Home or Office"
+            a.label.isBlank() -> _error.value = "Type a name for this address, like Home or Office"
             a.text.isBlank() -> _error.value = "Enter the address"
             else -> viewModelScope.launch {
                 if (a.isDefault) c.addresses.clearDefault(customerId)
@@ -95,9 +95,6 @@ fun AddressEditScreen(customerId: Long, addressId: Long, onBack: () -> Unit) {
     ) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Field("Name of this address", form.label, { v -> vm.change { it.copy(label = v) } }, supportingText = "For example Home, Office, Mother's house")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Home", "Office", "Parents").forEach { l -> FilterChip(form.label == l, { vm.change { it.copy(label = l) } }, { Text(l) }) }
-            }
             Field("Receiver name", form.receiverName, { v -> vm.change { it.copy(receiverName = v) } }, supportingText = "Who receives the parcel. The courier and wholesaler see this.")
             Field("Receiver mobile", form.receiverMobile, { v -> vm.change { it.copy(receiverMobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
             Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 3)
