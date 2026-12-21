@@ -211,7 +211,7 @@ fun RecordPaymentScreen(orderId: Long, onBack: () -> Unit) {
 }
 
 @Composable
-fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Unit) {
+fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Unit, onEditPrices: () -> Unit = {}) {
     val vm = appViewModel(key = "send-$orderId") { SendWholesalerViewModel(it, orderId) }
     val d by vm.detail.collectAsStateWithLifecycle()
     val attach by vm.attach.collectAsStateWithLifecycle()
@@ -272,6 +272,11 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                     else "This order has already been sent.",
                     color = MaterialTheme.colorScheme.error,
                 )
+            }
+            if (OrderRules.canEditPrices(detail.order)) {
+                OutlinedButton(onClick = onEditPrices, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text("Edit prices (after your talk with the wholesaler)", fontWeight = FontWeight.SemiBold)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Message (you can edit it)", color = Muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

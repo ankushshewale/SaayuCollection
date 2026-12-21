@@ -19,6 +19,8 @@ data class CardSpec(
     val color: String,
     val colorHex: String,
     val quantity: Int = 1,
+    /** Price shown under the photo; 0 for none. */
+    val price: Int = 0,
     val customerName: String = "",
     val contact: String = "",
     val address: String = "",
@@ -163,9 +165,11 @@ private fun labelLines(spec: CardSpec, style: CardStyle, f: CardFields): List<Li
     val phone = spec.contact.takeIf { f.contact && it.isNotBlank() }?.let { "Phone: $it" }
     val address = spec.address.takeIf { f.address && it.isNotBlank() }
     val deliver = listOfNotNull(who, phone, address)
+    val priceLine = if (f.price && spec.price > 0) Line("Price: ₹${java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(spec.price)}", 40f, GRAY) else null
     val qty = if (f.quantity) Line("Quantity: ${spec.quantity}", 40f, GRAY) else null
     val tail = buildList {
         qty?.let { add(it) }
+        priceLine?.let { add(it) }
         if (deliver.isNotEmpty()) {
             add(Line("Deliver to", 38f, PLUM, bold = true, gapBefore = if (base.isEmpty()) 0f else 22f))
             who?.let { add(Line(it, 38f, INK, wrap = true)) }

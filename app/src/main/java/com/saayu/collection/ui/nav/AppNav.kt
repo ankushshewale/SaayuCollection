@@ -322,7 +322,7 @@ fun AppNav(
         }
         composable(Routes.ORDER_SEND, arguments = listOf(idArg)) { entry ->
             val id = entry.arguments?.getLong("id") ?: 0L
-            SendWholesalerScreen(id, onBack = { nav.popBackStack() }, onTracking = { nav.popBackStack() })
+            SendWholesalerScreen(id, onBack = { nav.popBackStack() }, onTracking = { nav.popBackStack() }, onEditPrices = { nav.navigate(Routes.orderPrices(id, false)) })
         }
         composable(Routes.ORDER_PRICES, arguments = listOf(idArg, navArgument("confirm") { type = NavType.BoolType })) { entry ->
             EditPricesScreen(entry.arguments?.getLong("id") ?: 0L, entry.arguments?.getBoolean("confirm") ?: false, onBack = { nav.popBackStack() })

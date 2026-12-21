@@ -29,6 +29,7 @@ fun CardFieldsPicker(fields: CardFields, showCustomer: Boolean, onChange: (CardF
             FieldBox("Code", fields.code) { onChange(fields.copy(code = it)) }
             FieldBox("Color", fields.color) { onChange(fields.copy(color = it)) }
             if (showCustomer) {
+                FieldBox("Price", fields.price) { onChange(fields.copy(price = it)) }
                 FieldBox("Quantity", fields.quantity) { onChange(fields.copy(quantity = it)) }
                 FieldBox("Customer name", fields.customerName) { onChange(fields.copy(customerName = it)) }
                 FieldBox("Contact", fields.contact) { onChange(fields.copy(contact = it)) }

@@ -112,7 +112,7 @@ suspend fun buildOrderCards(c: AppContainer, context: android.content.Context, d
         val color = colors.firstOrNull { it.colorName == r.item.colorName }
         val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover ?: return@mapNotNull null
         val file = c.photos.file(path).takeIf { it.exists() } ?: return@mapNotNull null
-        CardSpec(file, saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, customer?.name.orEmpty(), customer?.mobile.orEmpty(), address)
+        CardSpec(file, saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, if (style == CardStyle.WHOLESALER) r.item.unitWholesalePrice else r.item.unitPrice, customer?.name.orEmpty(), customer?.mobile.orEmpty(), address)
     }
     return withContext(Dispatchers.IO) { buildLabelCards(context, specs, style, fields) }
 }
