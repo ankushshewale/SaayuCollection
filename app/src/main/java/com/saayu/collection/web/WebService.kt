@@ -69,7 +69,10 @@ class WebService : Service() {
         val app = WebApp(
             assets = { name -> runCatching { assets.open("web/$name").use { it.readBytes() } }.getOrNull() },
             onActivity = { lastActivity.set(System.currentTimeMillis()) },
-            handlers = listOf(SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext))),
+            handlers = listOf(
+                SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext)),
+                CustomersApi(container.customerService),
+            ),
         )
         val http = LocalHttpServer({ WebGuard.isHomeAddress(it) }, app::maxBody) { app.handle(it) }
         val port = PORTS.firstNotNullOfOrNull { p -> runCatching { http.start(p) }.getOrNull() }

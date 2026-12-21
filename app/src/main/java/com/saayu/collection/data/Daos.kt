@@ -168,6 +168,9 @@ interface CustomerDao {
     @Query("SELECT * FROM customer ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<Customer>>
 
+    @Query("SELECT * FROM customer ORDER BY name COLLATE NOCASE")
+    suspend fun getAll(): List<Customer>
+
     @Query("SELECT * FROM customer WHERE id = :id")
     suspend fun get(id: Long): Customer?
 
@@ -197,6 +200,9 @@ interface AddressDao {
 
     @Query("SELECT * FROM customer_address WHERE customerId = :customerId AND hidden = 0 ORDER BY isDefault DESC, id")
     suspend fun listFor(customerId: Long): List<CustomerAddress>
+
+    @Query("SELECT * FROM customer_address")
+    suspend fun getAll(): List<CustomerAddress>
 
     @Query("SELECT * FROM customer_address WHERE id = :id")
     suspend fun get(id: Long): CustomerAddress?

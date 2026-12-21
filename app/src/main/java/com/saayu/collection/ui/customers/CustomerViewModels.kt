@@ -85,38 +85,21 @@ class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
 
     val detail: StateFlow<CustomerDetail?> = combine(base, c.addresses.observeFor(id)) { d, addresses -> d?.copy(addresses = addresses) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private val addressDao = c.addresses
+    private val service = c.customerService
+    private val customerId = id
 
     /** Hides the address from the lists. Old orders keep their own copy. If it was the default, another one becomes the default. */
     fun deleteAddress(a: com.saayu.collection.data.CustomerAddress) {
-        viewModelScope.launch {
-            addressDao.update(a.copy(hidden = true, isDefault = false))
-            if (a.isDefault) addressDao.listFor(a.customerId).firstOrNull()?.let { addressDao.update(it.copy(isDefault = true)) }
-        }
+        viewModelScope.launch { service.hideAddress(a.id) }
     }
 
     fun makeDefault(a: com.saayu.collection.data.CustomerAddress) {
-        viewModelScope.launch {
-            addressDao.clearDefault(a.customerId)
-            addressDao.update(a.copy(isDefault = true))
-        }
+        viewModelScope.launch { service.makeDefault(a.id) }
     }
-
-    private val customers = c.customers
-    private val orderDao = c.orders
-    private val customerId = id
 
     /** Deletes the customer and their cancelled orders. Customers with any other order are kept. */
     fun delete(onDone: () -> Unit, onRefused: () -> Unit) {
-        viewModelScope.launch {
-            if (detail.value?.orders?.any { it.order.status != OrderStatus.CANCELLED } == true) onRefused()
-            else {
-                // Cancelled orders (and their payment records) go with the customer.
-                orderDao.deleteCancelledFor(customerId)
-                customers.delete(customerId)
-                onDone()
-            }
-        }
+        viewModelScope.launch { if (service.delete(customerId)) onDone() else onRefused() }
     }
 }
 
@@ -171,23 +154,13 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
 
     fun save(onDone: (Long) -> Unit) {
         val f = _form.value
-        if (f.name.isBlank()) {
-            _error.value = "Enter the customer's name"
-            return
-        }
         viewModelScope.launch {
-            if (id == 0L) {
-                val customer = Customer(name = f.name.trim(), mobile = f.mobile.trim(), notes = f.notes.trim())
-                val newId = c.customers.insert(customer)
-                val address = CustomerAddress(
-                    customerId = newId, label = f.label.trim().ifBlank { "Home" }, receiverName = f.name.trim(), receiverMobile = f.mobile.trim(), address = f.address.trim(), city = f.city.trim(),
-                    pincode = f.pincode.trim(), taluka = f.taluka.trim(), district = f.district.trim(), state = f.state.trim(), isDefault = true,
-                )
-                if (address.text.isNotBlank()) c.addresses.insert(address)
-                onDone(newId)
-            } else {
-                c.customers.get(id)?.let { c.customers.update(it.copy(name = f.name.trim(), mobile = f.mobile.trim(), notes = f.notes.trim())) }
-                onDone(id)
+            val first = if (id == 0L) com.saayu.collection.data.AddressDraft(
+                label = f.label, address = f.address, city = f.city, pincode = f.pincode, taluka = f.taluka, district = f.district, state = f.state,
+            ) else null
+            when (val r = c.customerService.save(com.saayu.collection.data.CustomerDraft(id, f.name, f.mobile, f.notes, first))) {
+                is com.saayu.collection.data.CustomerResult.Saved -> onDone(r.id)
+                is com.saayu.collection.data.CustomerResult.Invalid -> _error.value = r.message
             }
         }
     }

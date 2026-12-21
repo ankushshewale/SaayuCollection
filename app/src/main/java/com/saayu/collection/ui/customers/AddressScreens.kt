@@ -71,19 +71,12 @@ class AddressEditViewModel(private val c: AppContainer, private val customerId: 
     }
 
     fun save(onDone: () -> Unit) {
-        val a = _form.value.let {
-            it.copy(
-                label = it.label.trim(), receiverName = it.receiverName.trim(), receiverMobile = it.receiverMobile.trim(), address = it.address.trim(),
-                city = it.city.trim(), pincode = it.pincode.trim(), taluka = it.taluka.trim(), district = it.district.trim(), state = it.state.trim(),
-            )
-        }
-        when {
-            a.label.isBlank() -> _error.value = "Type a name for this address, like Home or Office"
-            a.text.isBlank() -> _error.value = "Enter the address"
-            else -> viewModelScope.launch {
-                if (a.isDefault) c.addresses.clearDefault(customerId)
-                if (addressId == 0L) c.addresses.insert(a) else c.addresses.update(a)
-                onDone()
+        val f = _form.value
+        val draft = com.saayu.collection.data.AddressDraft(f.label, f.receiverName, f.receiverMobile, f.address, f.city, f.pincode, f.taluka, f.district, f.state, f.isDefault)
+        viewModelScope.launch {
+            when (val r = c.customerService.saveAddress(customerId, addressId, draft)) {
+                is com.saayu.collection.data.CustomerResult.Saved -> onDone()
+                is com.saayu.collection.data.CustomerResult.Invalid -> _error.value = r.message
             }
         }
     }

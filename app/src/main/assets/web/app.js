@@ -52,14 +52,16 @@ function setTop({ crumb = '', title = '', actions = '' }) {
   document.getElementById('top').innerHTML = `<div class="titles"><div class="crumb">${crumb}</div><h1>${esc(title)}</h1></div>${actions}`;
 }
 
+let lastHash = location.hash;
 let leaveGuard = null; // a page sets this to a function that returns true when it is fine to leave
 async function route() {
   const parts = location.hash.replace(/^#\//, '').split('/').filter(Boolean);
   const name = parts[0] || 'home';
   const def = pages[name] || pages.home;
   const key = pages[name] ? name : 'home';
-  if (leaveGuard && !leaveGuard()) { return; }
-  leaveGuard = null;
+  if (leaveGuard && !leaveGuard()) { history.replaceState(null, '', lastHash); return; }
+  lastHash = location.hash;
+  leaveGuard = null; window.onbeforeunload = null;
   drawNav(key);
   current = def;
   const content = document.getElementById('content');
