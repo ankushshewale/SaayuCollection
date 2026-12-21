@@ -137,6 +137,37 @@ async function detailPage(el, id) {
       <section class="card"><h2 class="h3">Message for customer</h2><div class="mk" style="background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px;line-height:1.55">${msgHtml}</div>
         <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn2" id="cMsg">Copy message</button><button class="btn2" id="cTerms"${s.terms ? '' : ' disabled'}>Copy terms</button><button class="btn" id="cBoth">Copy message + terms</button></div>
         ${s.terms ? '' : '<div class="mut" style="font-size:12px;margin-top:8px">No terms saved yet. Add them in Settings.</div>'}</section></div></div>`;
+    const openZoom = () => {
+      if (!s.photos.length) return;
+      let i = shot, scale = 1, tx = 0, ty = 0, drag = null;
+      const ov = document.createElement('div'); ov.className = 'zoomov';
+      ov.innerHTML = `<div class="zoomtop"><span id="zName"></span><span style="flex:1"></span><button class="zbtn" id="zOut" title="Zoom out">&minus;</button><span id="zPct" style="min-width:48px;text-align:center"></span><button class="zbtn" id="zIn" title="Zoom in">+</button><button class="zbtn" id="zFit" style="width:auto;padding:0 12px">Fit</button><button class="zbtn" id="zX" title="Close (Esc)">&times;</button></div>
+        <div class="zoomstage" id="zStage"><img id="zImg" alt="" draggable="false"></div>
+        <button class="znav" id="zPrev" style="left:18px" title="Previous photo">&#8249;</button><button class="znav" id="zNext" style="right:18px" title="Next photo">&#8250;</button>
+        <div class="zoombar" id="zBar"></div>`;
+      document.body.appendChild(ov);
+      const img = ov.querySelector('#zImg'), stage = ov.querySelector('#zStage');
+      const apply = () => { img.style.transform = `translate(${tx}px,${ty}px) scale(${scale})`; ov.querySelector('#zPct').textContent = Math.round(scale * 100) + '%'; stage.style.cursor = scale > 1 ? 'grab' : 'zoom-in'; };
+      const setScale = (v, cx, cy) => { v = Math.min(6, Math.max(1, v)); const r = stage.getBoundingClientRect(); const px = (cx ?? r.left + r.width / 2) - r.left - r.width / 2, py = (cy ?? r.top + r.height / 2) - r.top - r.height / 2; tx = px - (px - tx) * v / scale; ty = py - (py - ty) * v / scale; scale = v; if (scale === 1) { tx = 0; ty = 0; } apply(); };
+      const show = n => {
+        i = (n + s.photos.length) % s.photos.length; scale = 1; tx = 0; ty = 0; img.src = photoUrl(s.photos[i]); apply();
+        ov.querySelector('#zName').textContent = `Photo ${i + 1} of ${s.photos.length}` + (names(i) ? ' \u00B7 ' + names(i) : '');
+        ov.querySelector('#zBar').innerHTML = uniqueColors.map(c => `<button class="chip${c.photoPath === s.photos[i] ? '' : ' off'}" data-zc="${esc(c.photoPath)}">${swatch(c.hex)}${esc(c.name)}</button>`).join('') || '<span style="color:#cbb">No colors yet</span>';
+        ov.querySelectorAll('[data-zc]').forEach(b => b.onclick = () => { const k = s.photos.indexOf(b.dataset.zc); if (k >= 0) show(k); });
+      };
+      const close = () => { document.removeEventListener('keydown', key); ov.remove(); shot = i; draw(); };
+      const key = e => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') show(i - 1); else if (e.key === 'ArrowRight') show(i + 1); else if (e.key === '+' || e.key === '=') setScale(scale * 1.4); else if (e.key === '-') setScale(scale / 1.4); };
+      document.addEventListener('keydown', key);
+      ov.querySelector('#zX').onclick = close; ov.querySelector('#zPrev').onclick = () => show(i - 1); ov.querySelector('#zNext').onclick = () => show(i + 1);
+      ov.querySelector('#zIn').onclick = () => setScale(scale * 1.4); ov.querySelector('#zOut').onclick = () => setScale(scale / 1.4); ov.querySelector('#zFit').onclick = () => setScale(1);
+      stage.addEventListener('wheel', e => { e.preventDefault(); setScale(scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
+      stage.ondblclick = e => setScale(scale > 1 ? 1 : 2.5, e.clientX, e.clientY);
+      stage.onmousedown = e => { if (scale > 1) { drag = { x: e.clientX - tx, y: e.clientY - ty }; stage.style.cursor = 'grabbing'; e.preventDefault(); } };
+      window.addEventListener('mousemove', e => { if (drag) { tx = e.clientX - drag.x; ty = e.clientY - drag.y; apply(); } });
+      window.addEventListener('mouseup', () => { drag = null; if (ov.isConnected) apply(); });
+      show(i);
+    };
+    const big = el.querySelector('.gal-big'); if (big && s.photos.length) { big.style.cursor = 'zoom-in'; big.title = 'Click to open full screen'; big.onclick = openZoom; }
     el.querySelectorAll('[data-shot]').forEach(t => t.onclick = () => { shot = Number(t.dataset.shot); draw(); });
     el.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { const i = s.photos.indexOf(b.dataset.color); if (i >= 0) { shot = i; draw(); } });
     el.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => { try { await api(`/api/sarees/${id}/status`, { method: 'POST', json: { status: b.dataset.status } }); await load(); await draw(); } catch (e) { toast(e.message, true); } });
@@ -287,7 +318,7 @@ async function formPage(el, id) {
       return colorRow(`<img src="${photoUrl(p, 160)}" alt="">`, p, chosen, sug);
     }).join('');
     $('#cColors').innerHTML = `<div style="display:flex;align-items:center;margin-bottom:14px"><h2 class="h3" style="margin:0;flex:1">Colors</h2><span style="font-size:13px;font-weight:600;color:var(--plum)">&#10022; Detected from photos</span></div>
-      <div class="crow">${rows || ''}${colorRow('<div style="width:56px;font-size:12px;font-weight:700;color:var(--mut);line-height:1.2">Whole saree</div>', '', chosenFor(''), [])}</div>
+      <div class="crow">${rows || ''}${colorRow('<div style="width:67px;font-size:12px;font-weight:700;color:var(--mut);line-height:1.2">Whole saree</div>', '', chosenFor(''), [])}</div>
       <datalist id="colorNames">${colorList.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`;
     $('#cColors').querySelectorAll('[data-rmc]').forEach(b => b.onclick = () => { const [p, n] = JSON.parse(b.dataset.rmc); f.colors = f.colors.filter(c => !(c.photoPath === p && c.name === n)); markDirty(); drawColors(); drawReady(); });
     $('#cColors').querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const [p, n] = JSON.parse(b.dataset.add); const s = (f.sugg[p] || []).find(x => x.name === n); if (s) addColor({ name: s.name, hex: s.hex, source: 'SUGGESTED', photoPath: p }); markDirty(); drawColors(); drawReady(); });

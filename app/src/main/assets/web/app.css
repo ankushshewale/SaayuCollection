@@ -79,8 +79,8 @@ select.pill{padding-right:10px;cursor:pointer}
 .drop{border:2px dashed #C9A9B9;border-radius:12px;background:var(--blush);padding:16px;text-align:center;font-size:13px;color:var(--mut);line-height:1.5;cursor:pointer}
 .drop.over{background:#EBC9DA}
 .xbtn{position:absolute;right:6px;top:6px;width:26px;height:26px;border-radius:13px;border:0;background:rgba(255,255,255,.92);font-size:16px;color:var(--ink);cursor:pointer;line-height:1}
-.crow{display:grid;grid-template-columns:70px minmax(0,1fr);gap:12px 16px;align-items:center}
-.crow img,.crow .nophoto{width:56px;height:70px;border-radius:8px;object-fit:cover}
+.crow{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px 16px;align-items:center}
+.crow img,.crow .nophoto{width:67px;height:84px;border-radius:8px;object-fit:cover}
 .check{display:flex;gap:10px;align-items:center;font-size:14px}
 .check .o{width:22px;height:22px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;flex:none;background:#E4F2EA;color:var(--ok)}
 .check.todo .o{background:#EFE9EC;color:var(--mut)}
@@ -128,3 +128,13 @@ select.pill{padding-right:10px;cursor:pointer}
 .acts .btn,.acts .btn2{justify-content:center;width:100%}
 .mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 #content>*{flex-shrink:0}
+
+.zoomov{position:fixed;inset:0;z-index:1000;background:rgba(24,12,19,.95);display:flex;flex-direction:column;color:#fff}
+.zoomtop{display:flex;align-items:center;gap:8px;padding:12px 18px;font-size:14px;font-weight:600}
+.zbtn{height:36px;min-width:36px;border-radius:18px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff;font-size:20px;line-height:1;cursor:pointer;font-family:inherit}
+.zbtn:hover{background:rgba(255,255,255,.22)}
+.zoomstage{flex:1;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;user-select:none}
+.zoomstage img{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center;will-change:transform}
+.znav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:24px;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:32px;cursor:pointer}
+.znav:hover{background:rgba(255,255,255,.35)}
+.zoombar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:12px 18px 16px}
