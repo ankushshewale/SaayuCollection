@@ -422,6 +422,18 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
         }
     }
 
+    /** When this saree was posted to Status, newest first. */
+    val posts: StateFlow<List<com.saayu.collection.data.StatusPost>> = c.database.statusPostDao().observe(sareeId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun markPosted() {
+        viewModelScope.launch { c.sareeService.logPosted(setOf(sareeId)) }
+    }
+
+    fun removePost(postId: Long) {
+        viewModelScope.launch { c.sareeService.removePost(sareeId, postId) }
+    }
+
     fun setStatus(status: SareeStatus) {
         val s = saree.value ?: return
         viewModelScope.launch { c.sareeService.setStatus(s.id, status) }

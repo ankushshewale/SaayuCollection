@@ -71,6 +71,13 @@ class SareesApi(
                 if (service.full(id) == null) err(404, "Saree not found") else { service.setStatus(id, status); ok() }
             }
             parts.size == 2 && parts[1] == "copy" && request.method == "POST" -> copy(id, request)
+            parts.size == 2 && parts[1] == "posted" && request.method == "POST" -> {
+                if (service.full(id) == null) err(404, "Saree not found") else { service.logPosted(setOf(id)); json(JSONObject().put("ok", true).put("posts", postsJson(id))) }
+            }
+            parts.size == 3 && parts[1] == "posts" && request.method == "DELETE" -> {
+                val pid = parts[2].toLongOrNull() ?: return err(400, "Bad entry")
+                if (service.removePost(id, pid)) json(JSONObject().put("ok", true).put("posts", postsJson(id))) else err(404, "Entry not found")
+            }
             else -> null
         }
     }
@@ -99,6 +106,8 @@ class SareesApi(
         .put("photoCount", c.photoCount)
         .put("colors", JSONArray(c.colorNames))
 
+    private suspend fun postsJson(id: Long): JSONArray = JSONArray().also { arr -> service.posts(id).forEach { arr.put(JSONObject().put("id", it.id).put("at", it.postedAt)) } }
+
     private fun sareeJson(s: com.saayu.collection.data.Saree) = JSONObject()
         .put("id", s.id).put("wholesalerId", s.wholesalerId).put("name", s.name).put("code", s.code)
         .put("wholesalePrice", s.wholesalePrice).put("margin", s.margin).put("price", s.sellingPrice)
@@ -117,6 +126,7 @@ class SareesApi(
         return sareeJson(f.saree)
             .put("wholesalerName", f.wholesalerName)
             .put("photos", ph)
+            .put("posts", postsJson(f.saree.id))
             .put("videoCount", f.videos.size)
             .put("videos", JSONArray().also { arr -> f.videos.forEach { arr.put(videoJson(it.filePath, it.thumbPath, it.durationMs, it.sizeBytes)) } })
             .put("colors", colors)

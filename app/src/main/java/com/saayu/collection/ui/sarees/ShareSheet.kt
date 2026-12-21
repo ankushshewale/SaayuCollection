@@ -147,6 +147,7 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
                         val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, CardStyle.CUSTOMER, fields) }
                         busy = false
                         val files = cards + if (includeVideos) vm.videoFiles() else emptyList()
+                        PostedPrompt.expect(setOf(saree.id))
                         shareToWhatsAppStatus(context, files.map { it to caption })
                         onDismiss()
                     }

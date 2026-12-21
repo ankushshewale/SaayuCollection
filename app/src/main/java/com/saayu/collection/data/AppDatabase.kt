@@ -12,6 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SareePhoto::class,
         SareeColor::class,
         SareeVideo::class,
+        StatusPost::class,
         Customer::class,
         SareeOrder::class,
         CartItem::class,
@@ -21,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessageTemplate::class,
         AppText::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun sareeDao(): SareeDao
     abstract fun sareePhotoDao(): SareePhotoDao
     abstract fun sareeVideoDao(): SareeVideoDao
+    abstract fun statusPostDao(): StatusPostDao
     abstract fun sareeColorDao(): SareeColorDao
     abstract fun messageTemplateDao(): MessageTemplateDao
     abstract fun customerDao(): CustomerDao
@@ -41,6 +43,17 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Orders keep the delivery address in parts too, so cards can label each part. */
+        /** A log of when each saree was posted to WhatsApp Status. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `status_post` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sareeId` INTEGER NOT NULL, " +
+                        "`postedAt` INTEGER NOT NULL, FOREIGN KEY(`sareeId`) REFERENCES `saree`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_status_post_sareeId` ON `status_post` (`sareeId`)")
+            }
+        }
+
         val MIGRATION_9_10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 for (col in listOf("shipStreet", "shipTaluka", "shipDistrict", "shipState", "shipPincode")) {

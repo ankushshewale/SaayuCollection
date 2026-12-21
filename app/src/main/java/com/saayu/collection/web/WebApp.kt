@@ -20,7 +20,7 @@ object WebRev {
     val boot: Long = System.currentTimeMillis()
 
     /** Every table the pages show; a change to any of them bumps the counter. */
-    val TABLES = arrayOf("wholesaler", "saree", "saree_photo", "saree_video", "saree_color", "app_text", "customer", "customer_address", "orders", "cart_item", "order_item", "payment", "message_template")
+    val TABLES = arrayOf("wholesaler", "saree", "saree_photo", "saree_video", "status_post", "saree_color", "app_text", "customer", "customer_address", "orders", "cart_item", "order_item", "payment", "message_template")
 }
 
 /** One group of API routes. Returns null for a request that is not its own. */

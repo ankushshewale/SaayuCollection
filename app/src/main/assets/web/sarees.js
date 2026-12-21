@@ -106,8 +106,20 @@ page('sarees', {
 });
 
 /* =========================== DETAIL =========================== */
+const fmtAt = ms => new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+/** The posted log under Share to Status: when it was posted, the "did you post it?" question, and the history. */
+function postBoxHtml(posts, ask, hist) {
+  posts = posts || [];
+  const head = `<div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><div style="font-weight:700;font-size:14px">Posted to Status</div><div class="mut" style="font-size:13px">${posts.length ? `${posts.length} time${posts.length > 1 ? 's' : ''} &middot; last ${esc(fmtAt(posts[0].at))}` : 'Not posted yet'}</div></div>
+    <button class="btn2" data-pyes style="height:34px;font-size:13px;padding:0 14px">Mark as posted now</button></div>`;
+  const q = ask ? `<div style="margin-top:12px;background:var(--blush);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1;color:var(--plumd);font-size:14px">Did you post it to Status?</b><button class="btn" data-pyes style="height:34px;font-size:13px;padding:0 16px">Yes, posted</button><button class="btn2" data-pno style="height:34px;font-size:13px;padding:0 16px">Not yet</button></div>` : '';
+  const hs = posts.length ? `<button data-phist style="background:none;border:0;color:var(--plum);font-weight:600;font-size:13px;cursor:pointer;padding:8px 0 0;font-family:inherit">${hist ? 'Hide history' : 'Show history'}</button>` : '';
+  const list = hist ? `<div style="margin-top:6px">${posts.map(p => `<div style="display:flex;align-items:center;font-size:13px;padding:4px 0"><span style="flex:1">${esc(fmtAt(p.at))}</span><button data-prm="${p.id}" style="background:none;border:0;color:var(--err,#B3261E);cursor:pointer;font-size:12px;font-family:inherit">Remove</button></div>`).join('')}</div>` : '';
+  return head + q + hs + list;
+}
+
 async function detailPage(el, id) {
-  let s, shot = 0;
+  let s, shot = 0, askPosted = false, showHist = false;
   const load = async () => { s = await api('/api/sarees/' + id); };
   try { await load(); } catch (e) { el.innerHTML = `<div class="card"><h2 class="h3">Saree not found</h2><p class="mut" style="margin:0 0 14px">It may have been deleted on the phone.</p><a class="btn2" href="#/sarees">Back to sarees</a></div>`; setTop({ crumb: '<a href="#/sarees" style="text-decoration:none">Sarees</a>', title: 'Saree' }); return; }
 
@@ -133,7 +145,8 @@ async function detailPage(el, id) {
         <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:6px"><div class="kv"><span>Wholesale price</span><span>${rupees(s.wholesalePrice)}</span></div><div class="kv"><span>Your margin</span><span>${rupees(s.margin)}</span></div><div class="kv"><span>Product code</span><span>${esc(s.code || '-')}</span></div><div class="kv"><span>Wholesaler</span><span>${esc(s.wholesalerName)}</span></div></div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${['AVAILABLE', 'SOLD_OUT', 'NOT_POSTED'].map(k => `<button class="chip${s.status === k ? '' : ' off'}" data-status="${k}" style="height:34px;font-size:13px">${STATUS[k][0]}</button>`).join('')}</div></section>
       <section class="card"><h2 class="h3">Share to Status</h2><div class="mut" style="font-size:13px;line-height:1.5;margin-bottom:12px">Photos plus a caption with the name, code and details. Never the price. Download the photos and copy the caption, then post them in WhatsApp.</div>
-        <div style="display:flex;gap:10px"><a class="btn" href="/api/status-zip?ids=${id}" download style="flex:1;justify-content:center">Download photos</a><button class="btn2" id="capCopy" style="flex:1;justify-content:center">Copy caption</button></div></section>
+        <div style="display:flex;gap:10px"><a class="btn" id="dlPhotos" href="/api/status-zip?ids=${id}" download style="flex:1;justify-content:center">Download photos</a><button class="btn2" id="capCopy" style="flex:1;justify-content:center">Copy caption</button></div>
+        <div id="postBox" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">${postBoxHtml(s.posts, askPosted, showHist)}</div></section>
       <section class="card"><h2 class="h3">Message for customer</h2><div class="mk" style="background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px;line-height:1.55">${msgHtml}</div>
         <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn2" id="cMsg">Copy message</button><button class="btn2" id="cTerms"${s.terms ? '' : ' disabled'}>Copy terms</button><button class="btn" id="cBoth">Copy message + terms</button></div>
         ${s.terms ? '' : '<div class="mut" style="font-size:12px;margin-top:8px">No terms saved yet. Add them in Settings.</div>'}</section></div></div>`;
@@ -168,11 +181,24 @@ async function detailPage(el, id) {
       show(i);
     };
     const big = el.querySelector('.gal-big'); if (big && s.photos.length) { big.style.cursor = 'zoom-in'; big.title = 'Click to open full screen'; big.onclick = openZoom; }
+    const redrawPost = () => { el.querySelector('#postBox').innerHTML = postBoxHtml(s.posts, askPosted, showHist); bindPost(); };
+    const bindPost = () => {
+      const pb = el.querySelector('#postBox');
+      const logIt = async () => { try { const r = await api(`/api/sarees/${id}/posted`, { method: 'POST' }); askPosted = false; await load(); toast('Saved in the posted log'); await draw(); } catch (e) { toast(e.message, true); } };
+      pb.querySelectorAll('[data-pyes]').forEach(b => b.onclick = logIt);
+      pb.querySelectorAll('[data-pno]').forEach(b => b.onclick = () => { askPosted = false; redrawPost(); });
+      pb.querySelectorAll('[data-phist]').forEach(b => b.onclick = () => { showHist = !showHist; redrawPost(); });
+      pb.querySelectorAll('[data-prm]').forEach(b => b.onclick = async () => { try { await api(`/api/sarees/${id}/posts/${b.dataset.prm}`, { method: 'DELETE' }); await load(); await draw(); } catch (e) { toast(e.message, true); } });
+    };
+    bindPost();
+    // WhatsApp cannot tell us whether it was posted, so ask after the photos or caption were taken.
+    const askNow = () => { if (!askPosted) { askPosted = true; redrawPost(); } };
+    el.querySelector('#dlPhotos').addEventListener('click', () => setTimeout(askNow, 600));
     el.querySelectorAll('[data-shot]').forEach(t => t.onclick = () => { shot = Number(t.dataset.shot); draw(); });
     el.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { const i = s.photos.indexOf(b.dataset.color); if (i >= 0) { shot = i; draw(); } });
     el.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => { try { await api(`/api/sarees/${id}/status`, { method: 'POST', json: { status: b.dataset.status } }); await load(); await draw(); } catch (e) { toast(e.message, true); } });
     const cp = async (t, msg) => toast(await copyText(t) ? msg : 'Could not copy. Select the text and copy it by hand.', false);
-    el.querySelector('#capCopy').onclick = () => cp(s.caption, 'Caption copied');
+    el.querySelector('#capCopy').onclick = () => { cp(s.caption, 'Caption copied'); askNow(); };
     el.querySelector('#cMsg').onclick = () => cp(s.message, 'Message copied');
     el.querySelector('#cTerms').onclick = () => cp(s.terms, 'Terms copied');
     el.querySelector('#cBoth').onclick = () => cp(s.terms ? s.message.trimEnd() + '\n\n' + s.terms.trim() : s.message, s.terms ? 'Message and terms copied' : 'Message copied');

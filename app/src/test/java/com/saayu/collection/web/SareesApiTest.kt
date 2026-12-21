@@ -260,4 +260,31 @@ class SareesApiTest {
         assertEquals(200, call("PUT", "/api/sarees/$id", none.toString()).status)
         assertFalse(videoStore.file(path).exists())
     }
+
+    @Test fun postedLogKeepsDatesAndMovesNotPostedToAvailable() = runBlocking {
+        val photo = photoFile()
+        val body = JSONObject().put("wholesalerId", w1).put("name", "Silk").put("code", "P1").put("price", 500).put("margin", 100)
+            .put("photos", JSONArray().put(photo)).toString()
+        val id = obj(call("POST", "/api/sarees", body)).getLong("id")
+        val before = obj(call("GET", "/api/sarees/$id"))
+        assertEquals("NOT_POSTED", before.getString("status"))
+        assertEquals(0, before.getJSONArray("posts").length())
+        val first = call("POST", "/api/sarees/$id/posted")
+        assertEquals(200, first.status)
+        assertEquals(1, obj(first).getJSONArray("posts").length())
+        assertEquals("AVAILABLE", obj(call("GET", "/api/sarees/$id")).getString("status"))
+        // A sold out saree stays sold out when posted again.
+        call("POST", "/api/sarees/$id/status", JSONObject().put("status", "SOLD_OUT").toString())
+        val second = obj(call("POST", "/api/sarees/$id/posted"))
+        assertEquals(2, second.getJSONArray("posts").length())
+        assertEquals("SOLD_OUT", obj(call("GET", "/api/sarees/$id")).getString("status"))
+        // A wrong entry can be removed, and only on its own saree.
+        val entry = second.getJSONArray("posts").getJSONObject(0).getLong("id")
+        assertEquals(404, call("DELETE", "/api/sarees/${id + 99}/posts/$entry").status)
+        assertEquals(1, obj(call("DELETE", "/api/sarees/$id/posts/$entry")).getJSONArray("posts").length())
+        assertEquals(404, call("POST", "/api/sarees/${id + 99}/posted").status)
+        // Deleting the saree takes its log with it.
+        assertEquals(200, call("DELETE", "/api/sarees/$id").status)
+        assertEquals(0, db.statusPostDao().get(id).size)
+    }
 }

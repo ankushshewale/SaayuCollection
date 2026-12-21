@@ -70,6 +70,21 @@ interface SareeDao {
 }
 
 @Dao
+interface StatusPostDao {
+    @Query("SELECT * FROM status_post WHERE sareeId = :sareeId ORDER BY postedAt DESC, id DESC")
+    fun observe(sareeId: Long): Flow<List<StatusPost>>
+
+    @Query("SELECT * FROM status_post WHERE sareeId = :sareeId ORDER BY postedAt DESC, id DESC")
+    suspend fun get(sareeId: Long): List<StatusPost>
+
+    @Insert
+    suspend fun insert(post: StatusPost): Long
+
+    @Query("DELETE FROM status_post WHERE id = :id AND sareeId = :sareeId")
+    suspend fun delete(id: Long, sareeId: Long): Int
+}
+
+@Dao
 interface SareeVideoDao {
     @Query("SELECT * FROM saree_video WHERE sareeId = :sareeId ORDER BY sortOrder, id")
     fun observe(sareeId: Long): Flow<List<SareeVideo>>

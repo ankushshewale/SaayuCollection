@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
                         shared = shared,
                         onSharedHandled = { shared = null },
                     )
+                    com.saayu.collection.ui.sarees.PostedPromptHost()
                 }
             }
         }

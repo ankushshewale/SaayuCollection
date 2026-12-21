@@ -60,6 +60,7 @@ class SareeService(
     private val sareePhotos = db.sareePhotoDao()
     private val sareeVideos = db.sareeVideoDao()
     private val sareeColors = db.sareeColorDao()
+    private val statusPosts = db.statusPostDao()
 
     /** A short fingerprint of a saree and what hangs on it. It changes whenever any of it changes. */
     fun revOf(s: Saree, photoRows: List<SareePhoto>, colorRows: List<SareeColor>): String {
@@ -167,6 +168,29 @@ class SareeService(
         d.videos?.forEach { uploads?.remove(it.path) }
         return SaveResult.Saved(id)
     }
+
+    /** When the saree was posted to Status, newest first. */
+    suspend fun posts(sareeId: Long): List<StatusPost> = statusPosts.get(sareeId)
+
+    /**
+     * Notes that these sarees were posted to WhatsApp Status now. A saree still marked "Not posted yet" becomes
+     * Available, since posting is what that status waits for. Returns how many sarees were logged.
+     */
+    suspend fun logPosted(ids: Set<Long>, now: Long = System.currentTimeMillis()): Int {
+        var n = 0
+        db.withTransaction {
+            ids.forEach { id ->
+                val s = sarees.get(id) ?: return@forEach
+                statusPosts.insert(StatusPost(sareeId = id, postedAt = now))
+                if (s.status == SareeStatus.NOT_POSTED) sarees.update(s.copy(status = SareeStatus.AVAILABLE))
+                n++
+            }
+        }
+        return n
+    }
+
+    /** Removes one wrongly logged entry. */
+    suspend fun removePost(sareeId: Long, postId: Long): Boolean = statusPosts.delete(postId, sareeId) > 0
 
     /** Removes a photo that was uploaded but never saved onto a saree. Does nothing for a photo a saree uses. */
     suspend fun discardUpload(path: String) {

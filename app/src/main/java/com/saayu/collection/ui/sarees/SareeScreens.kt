@@ -175,7 +175,7 @@ fun SareesScreen(
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
 
     fun shareToStatus(ids: Set<Long>) {
-        vm.statusShare(ids) { items -> shareToWhatsAppStatus(context, items) }
+        vm.statusShare(ids) { items -> PostedPrompt.expect(ids); shareToWhatsAppStatus(context, items) }
     }
 
     // The tab bar scaffold already pads for the system bars.
@@ -681,6 +681,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
     val photos by vm.photos.collectAsStateWithLifecycle()
     val videos by vm.videos.collectAsStateWithLifecycle()
     val sareeColors by vm.colors.collectAsStateWithLifecycle()
+    val posts by vm.posts.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val terms by vm.terms.collectAsStateWithLifecycle()
     val cartCount = appViewModel(key = "cart-bar") { com.saayu.collection.ui.cart.CartBarViewModel(it) }
@@ -838,6 +839,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
             OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
                 Text("Add to cart", fontWeight = FontWeight.SemiBold)
             }
+            PostedLog(posts, onMarkPosted = { vm.markPosted() }, onRemove = { vm.removePost(it) })
             Text("Change status", fontWeight = FontWeight.SemiBold)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 lazyItems(SareeStatus.entries.toList()) { status ->
@@ -1484,6 +1486,36 @@ private fun ColorSwatches(
                     c.colorName, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     color = if (shown) Plum else Muted, fontWeight = if (shown) FontWeight.Bold else FontWeight.Normal,
                 )
+            }
+        }
+    }
+}
+
+/** "Posted to Status": how often and when, with a way to add one by hand and to remove a wrong entry. */
+@Composable
+private fun PostedLog(posts: List<com.saayu.collection.data.StatusPost>, onMarkPosted: () -> Unit, onRemove: (Long) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val fmt = remember { java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Posted to Status", fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (posts.isEmpty()) "Not posted yet" else "${posts.size} time${if (posts.size > 1) "s" else ""} \u00B7 last ${fmt.format(java.util.Date(posts.first().postedAt))}",
+                    color = Muted, fontSize = 13.sp,
+                )
+            }
+            TextButton(onClick = onMarkPosted) { Text("Mark as posted now", fontSize = 13.sp, color = Plum) }
+        }
+        if (posts.size > 1 || (posts.size == 1 && open)) {
+            TextButton(onClick = { open = !open }, contentPadding = PaddingValues(0.dp)) { Text(if (open) "Hide history" else "Show history", fontSize = 13.sp, color = Plum) }
+        } else if (posts.size == 1) {
+            TextButton(onClick = { open = true }, contentPadding = PaddingValues(0.dp)) { Text("Show history", fontSize = 13.sp, color = Plum) }
+        }
+        if (open) posts.forEach { p ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(fmt.format(java.util.Date(p.postedAt)), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onRemove(p.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Remove", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
             }
         }
     }

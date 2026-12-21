@@ -56,6 +56,18 @@ data class SareePhoto(
     val sortOrder: Int = 0,
 )
 
+/** One time a saree was posted to WhatsApp Status (the person said so; WhatsApp cannot tell us). */
+@Entity(
+    tableName = "status_post",
+    foreignKeys = [ForeignKey(Saree::class, ["id"], ["sareeId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("sareeId")],
+)
+data class StatusPost(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sareeId: Long,
+    val postedAt: Long,
+)
+
 /** A video of a saree. The original file is kept as it is; [thumbPath] is a small JPEG of its first frame. */
 @Entity(
     tableName = "saree_video",
