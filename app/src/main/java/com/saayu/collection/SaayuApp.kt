@@ -70,6 +70,7 @@ class SaayuApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        if (BuildConfig.DEMO) kotlinx.coroutines.runBlocking(Dispatchers.IO) { DemoData.seedIfNeeded(this@SaayuApp, container) }
         DelayedOrderWorker.schedule(this)
         CoroutineScope(Dispatchers.IO).launch {
             if (container.settings.autoCleanSoldOut.value) container.cleanOldPhotos()
