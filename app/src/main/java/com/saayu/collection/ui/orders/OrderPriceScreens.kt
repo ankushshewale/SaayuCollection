@@ -73,7 +73,7 @@ fun EditPricesScreen(orderId: Long, confirm: Boolean, onBack: () -> Unit) {
             Text("Order #$orderId \u00B7 ${detail.customer?.name.orEmpty()}", color = Muted)
             if (!editWholesale) {
                 Text(
-                    if (detail.paidToWholesaler > 0) "The wholesaler has been paid, so its prices are fixed." else "You can enter the wholesaler's prices once the order is sent to it.",
+                    "The wholesaler has been paid, so its prices are fixed.",
                     color = Muted, fontSize = 13.sp,
                 )
             }

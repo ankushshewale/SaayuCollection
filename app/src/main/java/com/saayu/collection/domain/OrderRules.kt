@@ -59,7 +59,7 @@ object OrderRules {
 
     /** The wholesaler's price is fixed once it has been paid. */
     fun canEditWholesalerPrice(order: SareeOrder, paidOut: Int) =
-        canEditPrices(order) && paidOut == 0 && order.status != OrderStatus.PLACED
+        canEditPrices(order) && paidOut == 0
 
     fun state(order: SareeOrder, received: Int, now: Long, paidOut: Int = 0): OrderState = when {
         order.status == OrderStatus.CANCELLED -> OrderState.CANCELLED

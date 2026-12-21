@@ -275,7 +275,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
             }
             if (OrderRules.canEditPrices(detail.order)) {
                 OutlinedButton(onClick = onEditPrices, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text("Edit prices (after your talk with the wholesaler)", fontWeight = FontWeight.SemiBold)
+                    Text("Edit prices", fontWeight = FontWeight.SemiBold)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

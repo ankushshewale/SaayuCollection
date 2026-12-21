@@ -77,7 +77,7 @@ class OrderRulesTest {
     }
 
     @Test fun wholesalerPriceIsFixedOnceItIsPaid() {
-        assertFalse(OrderRules.canEditWholesalerPrice(order(OrderStatus.PLACED), 0))
+        assertTrue(OrderRules.canEditWholesalerPrice(order(OrderStatus.PLACED), 0))
         assertTrue(OrderRules.canEditWholesalerPrice(order(OrderStatus.SENT_TO_WHOLESALER), 0))
         assertTrue(OrderRules.canEditWholesalerPrice(order(OrderStatus.CONFIRMED), 0))
         assertFalse(OrderRules.canEditWholesalerPrice(order(OrderStatus.CONFIRMED), 100))
