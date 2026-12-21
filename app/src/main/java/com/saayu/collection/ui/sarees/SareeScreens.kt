@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingCart
 import com.saayu.collection.ui.PhotoImage
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -666,7 +667,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
 }
 
 @Composable
-fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onCopy: (Long) -> Unit = {}, onEditTemplate: (Long) -> Unit, onNewOrder: (Long) -> Unit) {
+fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onCopy: (Long) -> Unit = {}, onEditTemplate: (Long) -> Unit, onNewOrder: (Long) -> Unit, onOpenCart: () -> Unit = {}) {
     val vm = appViewModel(key = "saree-detail-$sareeId") { SareeDetailViewModel(it, sareeId) }
     val saree by vm.saree.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
@@ -675,6 +676,8 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
     val sareeColors by vm.colors.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val terms by vm.terms.collectAsStateWithLifecycle()
+    val cartCount = appViewModel(key = "cart-bar") { com.saayu.collection.ui.cart.CartBarViewModel(it) }
+        .summary.collectAsStateWithLifecycle().value.first
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
@@ -706,6 +709,15 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenCart) {
+                        androidx.compose.material3.BadgedBox(badge = {
+                            if (cartCount > 0) androidx.compose.material3.Badge { Text("$cartCount") }
+                        }) {
+                            Icon(Icons.Filled.ShoppingCart, contentDescription = "Open cart")
+                        }
                     }
                 },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),

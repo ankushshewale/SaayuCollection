@@ -34,7 +34,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.saayu.collection.data.SareeStatus
+import com.saayu.collection.domain.HomeNumbers
+import com.saayu.collection.domain.HomePeriod
+import com.saayu.collection.domain.HomeStats
+import com.saayu.collection.domain.Pricing
+import com.saayu.collection.ui.orders.OrderFilter
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Checkroom
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import com.saayu.collection.ui.theme.Green
+import com.saayu.collection.data.Saree
 import com.saayu.collection.ui.sarees.WholesalerChip
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
@@ -51,33 +73,58 @@ import java.util.Locale
 
 data class HomeState(
     val wholesalerName: String = "All wholesalers",
-    val totalSarees: Int = 0,
-    val available: Int = 0,
-    val notPosted: Int = 0,
+    val period: HomePeriod = HomePeriod.MONTH,
+    val numbers: HomeNumbers = HomeNumbers(),
+    val cartCount: Int = 0,
+    val loaded: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(c: AppContainer) : ViewModel() {
-    private val sarees = c.settings.currentWholesalerId.flatMapLatest { c.sarees.observe(it) }
+    private val _period = MutableStateFlow(HomePeriod.MONTH)
+    fun setPeriod(p: HomePeriod) { _period.value = p }
+
+    /** Ticks every minute so "Today" and Delayed stay right while the app stays open. */
+    private val clock = flow { while (true) { emit(System.currentTimeMillis()); kotlinx.coroutines.delay(60_000) } }
+
+    private val data = combine(
+        c.orders.observeAll(), c.orderItems.observeAll(), c.payments.observeAll(), c.sarees.observe(0),
+    ) { orders, items, payments, sarees -> Data(orders, items, payments, sarees.associate { it.id to it.wholesalerId }) }
 
     val state: StateFlow<HomeState> = combine(
-        c.settings.currentWholesalerId,
-        c.wholesalers.observeActive(),
-        sarees,
-    ) { id, wholesalers, list ->
+        c.settings.currentWholesalerId, c.wholesalers.observeActive(), _period, data,
+        combine(clock, c.cart.observe()) { now, cart -> now to cart.sumOf { it.quantity } },
+    ) { id, wholesalers, period, d, nowAndCart ->
         HomeState(
             wholesalerName = wholesalers.firstOrNull { it.id == id }?.name ?: "All wholesalers",
-            totalSarees = list.size,
-            available = list.count { it.status == SareeStatus.AVAILABLE },
-            notPosted = list.count { it.status == SareeStatus.NOT_POSTED },
+            period = period,
+            numbers = HomeStats.compute(d.orders, d.items, d.payments, d.wholesalerOfSaree, id, period, nowAndCart.first),
+            cartCount = nowAndCart.second,
+            loaded = true,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeState())
+
+    private class Data(
+        val orders: List<com.saayu.collection.data.SareeOrder>,
+        val items: List<com.saayu.collection.data.OrderItem>,
+        val payments: List<com.saayu.collection.data.Payment>,
+        val wholesalerOfSaree: Map<Long, Long>,
+    )
 }
 
 @Composable
-fun HomeScreen(onSwitchWholesaler: () -> Unit, onAddSaree: () -> Unit, onOpenSarees: () -> Unit, onOpenSettings: () -> Unit) {
+fun HomeScreen(
+    onSwitchWholesaler: () -> Unit,
+    onAddSaree: () -> Unit,
+    onNewOrder: () -> Unit,
+    onOpenCart: () -> Unit,
+    onOpenOrders: (OrderFilter) -> Unit,
+    onOpenDues: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val vm = appViewModel { HomeViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val n = state.numbers
     val today = SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date())
 
     Column(
@@ -87,10 +134,10 @@ fun HomeScreen(onSwitchWholesaler: () -> Unit, onAddSaree: () -> Unit, onOpenSar
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(today, color = Muted, fontSize = 13.sp)
-                Text("Hello", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Hello, Saayu!", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
             WholesalerChip(state.wholesalerName, onSwitchWholesaler)
             androidx.compose.material3.IconButton(onClick = onOpenSettings) {
@@ -98,50 +145,126 @@ fun HomeScreen(onSwitchWholesaler: () -> Unit, onAddSaree: () -> Unit, onOpenSar
             }
         }
 
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(Plum, RoundedCornerShape(20.dp))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text("Saree collection", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
-            Text("${state.totalSarees}", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "sarees saved for ${state.wholesalerName}",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 13.sp,
-            )
+        Section("Needs attention") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                AttentionRow("Delayed orders", n.delayed, urgent = true) { onOpenOrders(OrderFilter.DELAYED) }
+                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                AttentionRow("Orders to send", n.toSend) { onOpenOrders(OrderFilter.TO_SEND) }
+                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                AttentionRow("Awaiting shipment", n.awaitingShipment) { onOpenOrders(OrderFilter.READY_TO_SHIP) }
+            }
+            if (state.loaded && n.allCaughtUp) Text("All caught up!", color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("Available", state.available, Modifier.weight(1f), onOpenSarees)
-            StatCard("Not posted yet", state.notPosted, Modifier.weight(1f), onOpenSarees)
+        Section("Quick actions") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickAction("New order", Icons.Filled.Add, primary = true, modifier = Modifier.weight(1f), onClick = onNewOrder)
+                QuickAction("Add saree", Icons.Filled.Checkroom, modifier = Modifier.weight(1f), onClick = onAddSaree)
+                QuickAction(
+                    if (state.cartCount > 0) "Open cart (${state.cartCount})" else "Open cart",
+                    Icons.Filled.ShoppingCart, modifier = Modifier.weight(1f), onClick = onOpenCart,
+                )
+            }
         }
 
-        Button(
-            onClick = onAddSaree,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) {
-            Icon(Icons.Filled.Add, contentDescription = null)
-            Spacer(Modifier.padding(4.dp))
-            Text("Add saree from WhatsApp message", fontWeight = FontWeight.SemiBold)
+        Section("Business overview", trailing = { PeriodSelector(state.period, vm::setPeriod) }) {
+            Column(
+                Modifier.fillMaxWidth().background(Plum, RoundedCornerShape(20.dp)).padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Delivered gross profit", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+                Text(Pricing.rupees(n.deliveredProfit), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Orders placed", "${n.ordersPlaced}", Modifier.weight(1f))
+                StatCard("Received", Pricing.rupees(n.received), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Paid out", Pricing.rupees(n.paidOut), Modifier.weight(1f))
+                StatCard("Owed to wholesalers", Pricing.rupees(n.owed), Modifier.weight(1f), highlight = true, onClick = onOpenDues)
+            }
+            Text("Total owed counts all dates. Profit counts orders delivered in the period.", color = Muted, fontSize = 11.sp)
         }
     }
 }
 
 @Composable
-private fun StatCard(label: String, value: Int, modifier: Modifier, onClick: () -> Unit) {
-    Card(
+private fun Section(title: String, trailing: @Composable (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title.uppercase(), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            trailing?.invoke()
+        }
+        content()
+    }
+}
+
+@Composable
+private fun AttentionRow(label: String, count: Int, urgent: Boolean = false, onClick: () -> Unit) {
+    val red = MaterialTheme.colorScheme.error
+    val color = if (urgent && count > 0) red else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(if (urgent && count > 0) red else Plum.copy(alpha = if (count > 0) 1f else 0.35f), CircleShape))
+        Text(label, modifier = Modifier.weight(1f).padding(start = 12.dp), fontSize = 15.sp)
+        Text("$count", color = color, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
+    }
+}
+
+@Composable
+private fun QuickAction(label: String, icon: ImageVector, modifier: Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    Surface(
         onClick = onClick,
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = if (primary) Plum else MaterialTheme.colorScheme.surface,
+        contentColor = if (primary) Color.White else MaterialTheme.colorScheme.onSurface,
+        border = if (primary) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text("$value", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text(label, color = Muted, fontSize = 13.sp)
+        Column(Modifier.padding(vertical = 12.dp, horizontal = 4.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = null, tint = if (primary) Color.White else Plum)
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1)
         }
     }
+}
+
+@Composable
+private fun PeriodSelector(selected: HomePeriod, onSelect: (HomePeriod) -> Unit) {
+    Row(Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(999.dp)).padding(2.dp)) {
+        HomePeriod.entries.forEach { p ->
+            val on = p == selected
+            Surface(
+                onClick = { onSelect(p) },
+                shape = RoundedCornerShape(999.dp),
+                color = if (on) MaterialTheme.colorScheme.surface else Color.Transparent,
+            ) {
+                Text(
+                    p.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (on) Plum else Muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, modifier: Modifier, highlight: Boolean = false, onClick: (() -> Unit)? = null) {
+    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    val border = BorderStroke(1.dp, if (highlight) Plum else MaterialTheme.colorScheme.outlineVariant)
+    val shape = RoundedCornerShape(16.dp)
+    val inner: @Composable () -> Unit = {
+        Column(Modifier.padding(16.dp)) {
+            Text(label, color = Muted, fontSize = 13.sp)
+            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+    if (onClick != null) Card(onClick = onClick, modifier = modifier, colors = colors, border = border, shape = shape) { inner() }
+    else Card(modifier = modifier, colors = colors, border = border, shape = shape) { inner() }
 }

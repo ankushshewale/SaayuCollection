@@ -156,6 +156,10 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit) {
     val orders by vm.orders.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
+    val container = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.saayu.collection.SaayuApp).container
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        container.pendingOrderFilter?.let { vm.setFilter(it); container.pendingOrderFilter = null }
+    }
     val now = System.currentTimeMillis()
     val days = remember(orders) {
         orders.sortedByDescending { it.order.orderedAt }.groupBy { OrderDays.startOfDay(it.order.orderedAt) }.toList()

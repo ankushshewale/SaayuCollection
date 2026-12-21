@@ -37,6 +37,7 @@ enum class OrderFilter(val label: String, val states: Set<OrderState>?) {
     ALL("All", null),
     TO_SEND("To send", setOf(OrderState.TO_SEND)),
     WITH_WHOLESALER("With wholesaler", setOf(OrderState.SENT, OrderState.CONFIRMED, OrderState.READY_TO_SHIP)),
+    READY_TO_SHIP("Ready to ship", setOf(OrderState.READY_TO_SHIP)),
     SHIPPED("Shipped", setOf(OrderState.SHIPPED)),
     DELAYED("Delayed", setOf(OrderState.DELAYED)),
     ISSUES("Issues", setOf(OrderState.ISSUE)),

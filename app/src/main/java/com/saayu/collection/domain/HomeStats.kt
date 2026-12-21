@@ -1,0 +1,84 @@
+package com.saayu.collection.domain
+
+import com.saayu.collection.data.OrderItem
+import com.saayu.collection.data.OrderStatus
+import com.saayu.collection.data.Payment
+import com.saayu.collection.data.PaymentDirection
+import com.saayu.collection.data.SareeOrder
+import java.util.Calendar
+import java.util.TimeZone
+
+enum class HomePeriod(val label: String) { MONTH("This month"), TODAY("Today") }
+
+/** Everything the Home dashboard shows. Counts and dues are for all dates; the rest follow the chosen period. */
+data class HomeNumbers(
+    val delayed: Int = 0,
+    val toSend: Int = 0,
+    val awaitingShipment: Int = 0,
+    val deliveredProfit: Int = 0,
+    val ordersPlaced: Int = 0,
+    val received: Int = 0,
+    val paidOut: Int = 0,
+    val owed: Int = 0,
+) {
+    val allCaughtUp: Boolean get() = delayed == 0 && toSend == 0 && awaitingShipment == 0
+}
+
+/**
+ * The Home dashboard figures. An order belongs to the wholesaler of its saree (all lines of an order share one
+ * wholesaler), so filtering orders, and the payments on them, by wholesaler counts nothing twice.
+ */
+object HomeStats {
+    /** [from, to) in milliseconds for the period that contains [now]. */
+    fun range(period: HomePeriod, now: Long, zone: TimeZone = TimeZone.getDefault()): LongRange {
+        val c = Calendar.getInstance(zone).apply { timeInMillis = now }
+        c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
+        if (period == HomePeriod.MONTH) c.set(Calendar.DAY_OF_MONTH, 1)
+        val start = c.timeInMillis
+        if (period == HomePeriod.MONTH) c.add(Calendar.MONTH, 1) else c.add(Calendar.DAY_OF_MONTH, 1)
+        return start until c.timeInMillis
+    }
+
+    /** Gross profit of an order: (selling - wholesale) per unit times quantity. Orders with no stored lines use their totals. */
+    fun profit(order: SareeOrder, items: List<OrderItem>): Int =
+        if (items.isEmpty()) OrderDays.profit(order.sellingPrice, order.wholesalePrice)
+        else items.sumOf { (it.unitPrice - it.unitWholesalePrice) * it.quantity }
+
+    /**
+     * @param wholesalerOfSaree saree id to wholesaler id, used to find each order's wholesaler.
+     * @param wholesalerId 0 means all wholesalers.
+     */
+    fun compute(
+        orders: List<SareeOrder>,
+        items: List<OrderItem>,
+        payments: List<Payment>,
+        wholesalerOfSaree: Map<Long, Long>,
+        wholesalerId: Long,
+        period: HomePeriod,
+        now: Long,
+        zone: TimeZone = TimeZone.getDefault(),
+    ): HomeNumbers {
+        val mine = orders.filter { wholesalerId == 0L || wholesalerOfSaree[it.sareeId] == wholesalerId }
+        val mineIds = mine.map { it.id }.toSet()
+        val inPay = payments.filter { it.orderId in mineIds && it.direction == PaymentDirection.IN }
+        val outPay = payments.filter { it.orderId in mineIds && it.direction == PaymentDirection.OUT }
+        val receivedByOrder = inPay.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
+        val paidByOrder = outPay.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
+        val itemsByOrder = items.groupBy { it.orderId }
+        val r = range(period, now, zone)
+
+        val states = mine.associate { it.id to OrderRules.state(it, receivedByOrder[it.id] ?: 0, now, paidByOrder[it.id] ?: 0) }
+        return HomeNumbers(
+            delayed = states.values.count { it == OrderState.DELAYED },
+            toSend = states.values.count { it == OrderState.TO_SEND },
+            awaitingShipment = states.values.count { it == OrderState.READY_TO_SHIP },
+            deliveredProfit = mine
+                .filter { it.status == OrderStatus.DELIVERED && it.deliveredAt != null && it.deliveredAt in r }
+                .sumOf { profit(it, itemsByOrder[it.id].orEmpty()) },
+            ordersPlaced = mine.count { it.status != OrderStatus.CANCELLED && it.orderedAt in r },
+            received = inPay.filter { it.paidAt in r }.sumOf { it.amount },
+            paidOut = outPay.filter { it.paidAt in r }.sumOf { it.amount },
+            owed = mine.sumOf { Ledger.owed(it, paidByOrder[it.id] ?: 0) },
+        )
+    }
+}

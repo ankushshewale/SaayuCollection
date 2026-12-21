@@ -216,7 +216,13 @@ fun AppNav(
                 HomeScreen(
                     onSwitchWholesaler = switcher,
                     onAddSaree = { nav.navigate(Routes.PASTE) },
-                    onOpenSarees = { navigateTab(nav, Routes.SAREES) },
+                    onNewOrder = { nav.navigate(Routes.CART) },
+                    onOpenCart = { nav.navigate(Routes.CART) },
+                    onOpenOrders = { filter ->
+                        (appContext as SaayuApp).container.pendingOrderFilter = filter
+                        navigateTab(nav, Routes.ORDERS)
+                    },
+                    onOpenDues = { nav.navigate(Routes.STORAGE) },
                     onOpenSettings = { nav.navigate(Routes.STORAGE) },
                 )
             }
@@ -280,6 +286,7 @@ fun AppNav(
                 onCopy = { nav.navigate(Routes.sareeCopy(it)) },
                 onEditTemplate = { nav.navigate(Routes.template(it)) },
                 onNewOrder = { nav.navigate(Routes.addToCart(it)) },
+                onOpenCart = { nav.navigate(Routes.CART) },
             )
         }
         composable(Routes.SAREE_COPY, arguments = listOf(idArg)) { entry ->

@@ -33,6 +33,9 @@ class AppContainer(context: Context) {
     val orderItems = database.orderItemDao()
     val cart = com.saayu.collection.data.CartStore(database.cartDao(), sarees)
 
+    /** The Orders filter Home asks for; the Orders tab applies it once when it opens. */
+    var pendingOrderFilter: com.saayu.collection.ui.orders.OrderFilter? = null
+
     /** A customer chosen before the cart (from the customer screen); checkout starts with them. */
     var cartCustomerId: Long = 0L
     val payments = database.paymentDao()

@@ -2,6 +2,11 @@ package com.saayu.collection.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import com.saayu.collection.R
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -45,7 +50,19 @@ private val colors = lightColorScheme(
 )
 
 /** Material's default text is wide and tall; this keeps the letters tight, with a normal line height. */
-private fun tight(t: TextStyle) = t.copy(letterSpacing = 0.sp, lineHeight = 1.3.em)
+/** Open Sans, bundled as one variable font file so every weight works offline. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+val OpenSans = FontFamily(
+    listOf(400, 500, 600, 700).map { w ->
+        Font(
+            R.font.open_sans,
+            weight = FontWeight(w),
+            variationSettings = FontVariation.Settings(FontVariation.weight(w)),
+        )
+    },
+)
+
+private fun tight(t: TextStyle) = t.copy(fontFamily = OpenSans, letterSpacing = 0.sp, lineHeight = 1.3.em)
 
 private val base = Typography()
 private val typography = Typography(

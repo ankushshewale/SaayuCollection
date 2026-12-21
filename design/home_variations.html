@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Saayu's Collection: Home dashboard, 4 variations</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Poppins:wght@400;600;700&family=DM+Sans:wght@400;600;700&family=Nunito+Sans:wght@400;600;700&family=Roboto:wght@400;500;700&display=swap">
+<style>
+:root{--plum:#7A1F4B;--plumd:#5E1438;--ink:#2A1B24;--muted:#6B5A63;--line:#EADFE4;--blush:#F1E4EA;--cream:#FBF7F4;--red:#8A1C10;--redsoft:#FBE6E3}
+*{box-sizing:border-box;margin:0}
+body{font-family:Roboto,system-ui,sans-serif;background:#e9e2e6;color:var(--ink);padding:24px}
+h1{font-size:20px;margin-bottom:4px}.sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+.row{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.col{width:360px}.cap{font-weight:700;font-size:14px;margin:0 0 2px}.why{font-size:12px;color:var(--muted);margin-bottom:10px;min-height:48px}
+.phone{width:360px;height:740px;background:var(--cream);border-radius:28px;border:8px solid #1d1418;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.scr{flex:1;overflow:hidden;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.status{font-size:11px;font-weight:600;display:flex;justify-content:space-between;padding:6px 18px 0}
+.hdr{display:flex;align-items:center;gap:8px}.hdr .t{flex:1}.date{font-size:11px;color:var(--muted)}.hi{font-size:19px;font-weight:700}
+.chip{border:1px solid var(--line);background:#fff;border-radius:16px;padding:5px 10px;font-size:11px;font-weight:600}
+.gear{width:30px;height:30px;border-radius:15px;display:grid;place-items:center;font-size:15px}
+h3{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:6px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px}
+.li{display:flex;align-items:center;padding:11px 12px;gap:10px;font-size:13px;border-bottom:1px solid var(--line)}.li:last-child{border:0}
+.li b{margin-left:auto;font-size:16px}.li .go{color:var(--muted);font-size:14px}
+.red{color:var(--red)}.dot{width:8px;height:8px;border-radius:4px;background:var(--red)}.dot.n{background:#CDBFC6}.dot.p{background:var(--plum)}
+.acts{display:flex;gap:8px}.act{flex:1;border-radius:12px;padding:10px 4px;text-align:center;font-size:11px;font-weight:600;border:1px solid var(--line);background:#fff}
+.act i{display:block;font-style:normal;font-size:18px;margin-bottom:2px}.act.pri{background:var(--plum);color:#fff;border-color:var(--plum)}
+.seg{display:inline-flex;background:var(--blush);border-radius:16px;padding:2px;font-size:11px;font-weight:600}.seg span{padding:4px 12px;border-radius:14px;color:var(--muted)}.seg .on{background:#fff;color:var(--plum);box-shadow:0 1px 2px #0002}
+.hero{background:var(--plum);color:#fff;border-radius:16px;padding:14px 16px}.hero small{opacity:.85;font-size:11px}.hero .v{font-size:28px;font-weight:700;margin-top:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.st{padding:10px 12px}.st small{color:var(--muted);font-size:11px;display:block}.st .v{font-size:17px;font-weight:700}
+.dues{display:flex;align-items:center;padding:12px 14px;gap:10px}.dues .v{font-size:19px;font-weight:700;margin-left:auto}.dues small{color:var(--muted);font-size:11px;display:block}
+.nav{display:flex;border-top:1px solid var(--line);background:#fff;padding:8px 0 10px}.nav div{flex:1;text-align:center;font-size:10px;color:var(--muted)}.nav .on{color:var(--plum);font-weight:700}.nav i{display:block;font-style:normal;font-size:17px}
+.tile{padding:12px 8px;text-align:center;border-radius:14px;background:#fff;border:1px solid var(--line)}.tile .v{font-size:26px;font-weight:700}.tile small{font-size:10.5px;color:var(--muted)}
+.tile.alert{background:var(--redsoft);border-color:#F0C7C1}.tile.alert .v{color:var(--red)}
+.band{background:var(--plum);color:#fff;margin:-14px -16px 0;padding:14px 16px 16px;border-radius:0 0 22px 22px;display:flex;flex-direction:column;gap:12px}
+.band .date{color:#fff;opacity:.8}.band .chip{background:#ffffff26;border-color:#ffffff40;color:#fff}
+.band .li{background:#ffffff14;border-radius:10px;border:0;margin-bottom:6px;color:#fff;padding:9px 12px}.band .li .go{color:#fff;opacity:.7}.band .li b.r{background:#fff;color:var(--red);border-radius:10px;padding:0 8px}
+.fab{position:absolute;right:14px;bottom:70px;background:var(--plum);color:#fff;border-radius:16px;padding:13px 18px;font-weight:700;font-size:13px;box-shadow:0 4px 12px #0004}
+.one{display:flex;flex-direction:column}.one .sec{padding:12px 14px;border-bottom:1px solid var(--line)}.one .sec:last-child{border:0}
+.note{margin-top:28px;font-size:12px;color:var(--muted);max-width:1500px;line-height:1.6}
+.fonts{margin-top:32px;max-width:1500px}.fonts h2{font-size:16px;margin-bottom:4px}
+.fg{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin-top:12px}
+.fc{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px}.fc .n{font-size:12px;color:var(--muted);margin-bottom:6px}
+.fc .big{font-size:28px;font-weight:700;color:var(--plum)}.fc .mid{font-size:14px;margin-top:4px}.fc .sm{font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.5}
+.fc.cur{border:2px solid var(--plum)}.tag{display:inline-block;background:var(--plum);color:#fff;font-size:10px;border-radius:8px;padding:1px 7px;margin-left:6px}
+</style></head><body>
+<h1>Home dashboard: 4 variations</h1>
+<div class="sub">All four keep the advisor's five sections in the same order (Header, Needs attention, Quick actions, Business overview, Wholesaler dues), no charts, no catalogue stats. Sample data from the advisor's concept. Plum #7A1F4B on cream.</div>
+<div class="row">
+
+<!-- A -->
+<div class="col"><div class="cap">A. Checklist (advisor's concept)</div><div class="why">Needs attention as three tappable rows. Quick actions as a button row. Closest to the advisor's wireframe and the safest to build.</div>
+<div class="phone"><div class="status"><span>9:41</span><span>▮▮▮</span></div><div class="scr">
+<div class="hdr"><div class="t"><div class="date">Monday, 21 December</div><div class="hi">Hello, Saayu!</div></div><span class="chip">All wholesalers ▾</span><span class="gear">⚙</span></div>
+<div><h3>Needs attention</h3><div class="card">
+<div class="li"><span class="dot"></span>Delayed orders<b class="red">2</b><span class="go">›</span></div>
+<div class="li"><span class="dot p"></span>Orders to send<b>4</b><span class="go">›</span></div>
+<div class="li"><span class="dot p"></span>Awaiting shipment<b>3</b><span class="go">›</span></div></div></div>
+<div><h3>Quick actions</h3><div class="acts"><div class="act pri"><i>＋</i>New order</div><div class="act"><i>👗</i>Add saree</div><div class="act"><i>🛒</i>Open cart</div></div></div>
+<div><div style="display:flex;align-items:center;margin-bottom:6px"><h3 style="margin:0;flex:1">Business overview</h3><div class="seg"><span class="on">This month</span><span>Today</span></div></div>
+<div class="hero"><small>Delivered gross profit</small><div class="v">₹12,450</div></div>
+<div class="grid" style="margin-top:8px"><div class="card st"><small>Orders placed</small><div class="v">48</div></div><div class="card st"><small>Received</small><div class="v">₹62,400</div></div><div class="card st"><small>Paid out</small><div class="v">₹46,800</div></div><div class="card st" style="border-color:var(--plum)"><small>Owed to wholesalers</small><div class="v">₹8,750</div></div></div></div>
+</div><div class="nav"><div class="on"><i>⌂</i>Home</div><div><i>▦</i>Sarees</div><div><i>☰</i>Orders</div><div><i>☺</i>Customers</div></div></div></div>
+
+<!-- B -->
+<div class="col"><div class="cap">B. Count tiles</div><div class="why">Three big count tiles side by side: all three numbers are visible in one glance. Delayed turns soft red only when above zero. Dues is its own wide card.</div>
+<div class="phone"><div class="status"><span>9:41</span><span>▮▮▮</span></div><div class="scr">
+<div class="hdr"><div class="t"><div class="date">Monday, 21 December</div><div class="hi">Hello, Saayu!</div></div><span class="chip">All wholesalers ▾</span><span class="gear">⚙</span></div>
+<div><h3>Needs attention</h3><div class="grid3"><div class="tile alert"><div class="v">2</div><small>Delayed</small></div><div class="tile"><div class="v">4</div><small>To send</small></div><div class="tile"><div class="v">3</div><small>Awaiting shipment</small></div></div></div>
+<div><h3>Quick actions</h3><div class="acts"><div class="act pri"><i>＋</i>New order</div><div class="act"><i>👗</i>Add saree</div><div class="act"><i>🛒</i>Open cart</div></div></div>
+<div><div style="display:flex;align-items:center;margin-bottom:6px"><h3 style="margin:0;flex:1">Business overview</h3><div class="seg"><span class="on">This month</span><span>Today</span></div></div>
+<div class="hero"><small>Delivered gross profit</small><div class="v">₹12,450</div></div>
+<div class="grid3" style="margin-top:8px"><div class="card st"><small>Orders</small><div class="v">48</div></div><div class="card st"><small>Received</small><div class="v">₹62.4k</div></div><div class="card st"><small>Paid out</small><div class="v">₹46.8k</div></div></div></div>
+<div class="card dues"><div><small>Owed to wholesalers</small><small>Total outstanding · all dates</small></div><div class="v">₹8,750</div><span class="go">›</span></div>
+</div><div class="nav"><div class="on"><i>⌂</i>Home</div><div><i>▦</i>Sarees</div><div><i>☰</i>Orders</div><div><i>☺</i>Customers</div></div></div></div>
+
+<!-- C -->
+<div class="col"><div class="cap">C. Plum band</div><div class="why">Header and Needs attention share a plum band, so the first thing seen is what to do. Rest of the page is light. Quick actions float below the band.</div>
+<div class="phone"><div class="status"><span>9:41</span><span>▮▮▮</span></div><div class="scr">
+<div class="band"><div class="hdr"><div class="t"><div class="date">Monday, 21 December</div><div class="hi">Hello, Saayu!</div></div><span class="chip">All wholesalers ▾</span><span class="gear">⚙</span></div>
+<div><h3 style="color:#fff;opacity:.75">Needs attention</h3>
+<div class="li"><span class="dot" style="background:#fff"></span>Delayed orders<b class="r">2</b><span class="go">›</span></div>
+<div class="li"><span class="dot n"></span>Orders to send<b>4</b><span class="go">›</span></div>
+<div class="li" style="margin:0"><span class="dot n"></span>Awaiting shipment<b>3</b><span class="go">›</span></div></div></div>
+<div class="acts"><div class="act pri"><i>＋</i>New order</div><div class="act"><i>👗</i>Add saree</div><div class="act"><i>🛒</i>Open cart</div></div>
+<div><div style="display:flex;align-items:center;margin-bottom:6px"><h3 style="margin:0;flex:1">Business overview</h3><div class="seg"><span class="on">This month</span><span>Today</span></div></div>
+<div class="card" style="padding:14px"><small style="color:var(--muted);font-size:11px">Delivered gross profit</small><div style="font-size:28px;font-weight:700;color:var(--plum)">₹12,450</div>
+<div class="grid3" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><div><small style="color:var(--muted);font-size:10.5px">Orders</small><div style="font-weight:700">48</div></div><div><small style="color:var(--muted);font-size:10.5px">Received</small><div style="font-weight:700">₹62,400</div></div><div><small style="color:var(--muted);font-size:10.5px">Paid out</small><div style="font-weight:700">₹46,800</div></div></div></div></div>
+<div class="card dues"><div><small>Owed to wholesalers</small><small>Total outstanding · all dates</small></div><div class="v">₹8,750</div><span class="go">›</span></div>
+</div><div class="nav"><div class="on"><i>⌂</i>Home</div><div><i>▦</i>Sarees</div><div><i>☰</i>Orders</div><div><i>☺</i>Customers</div></div></div></div>
+
+<!-- D -->
+<div class="col"><div class="cap">D. One-hand layout</div><div class="why">Fewest cards: one grouped surface with dividers. New order becomes a floating button in thumb reach; Add saree and Open cart stay as text buttons in the Quick actions row.</div>
+<div class="phone"><div class="status"><span>9:41</span><span>▮▮▮</span></div><div class="scr">
+<div class="hdr"><div class="t"><div class="date">Monday, 21 December</div><div class="hi">Hello, Saayu!</div></div><span class="chip">All wholesalers ▾</span><span class="gear">⚙</span></div>
+<div class="card one">
+<div class="sec"><h3>Needs attention</h3>
+<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0"><span><span class="red">●</span> Delayed orders</span><b class="red">2 ›</b></div>
+<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0"><span>Orders to send</span><b>4 ›</b></div>
+<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0"><span>Awaiting shipment</span><b>3 ›</b></div></div>
+<div class="sec"><h3>Quick actions</h3><div style="display:flex;gap:8px;font-size:12px;font-weight:600;color:var(--plum)"><span class="chip" style="color:var(--plum)">👗 Add saree</span><span class="chip" style="color:var(--plum)">🛒 Open cart</span></div></div>
+<div class="sec"><div style="display:flex;align-items:center;margin-bottom:8px"><h3 style="margin:0;flex:1">Business overview</h3><div class="seg"><span class="on">This month</span><span>Today</span></div></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><span style="font-size:12px;color:var(--muted)">Delivered gross profit</span><span style="font-size:24px;font-weight:700;color:var(--plum)">₹12,450</span></div>
+<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0"><span>Orders placed</span><b>48</b></div>
+<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0"><span>Received</span><b>₹62,400</b></div>
+<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0"><span>Paid out</span><b>₹46,800</b></div></div>
+<div class="sec" style="display:flex;align-items:center"><div><h3 style="margin:0">Wholesaler dues</h3><small style="font-size:11px;color:var(--muted)">Total outstanding · all dates</small></div><b style="margin-left:auto;font-size:19px">₹8,750 ›</b></div>
+</div>
+<div class="fab">＋ New order</div>
+</div><div class="nav"><div class="on"><i>⌂</i>Home</div><div><i>▦</i>Sarees</div><div><i>☰</i>Orders</div><div><i>☺</i>Customers</div></div></div></div>
+
+</div>
+<div class="note"><b>Same in all four:</b> counts ignore the period selector and follow the wholesaler switcher. The period selector (This month, default; Today) changes only profit, orders placed, received and paid out. Wholesaler dues ignore the period. Zero counts keep their rows; if all three are zero, a quiet "All caught up!" line appears. Tapping a count opens the Orders list with that filter; tapping dues opens the wholesaler ledger breakdown.</div>
+<div class="fonts"><h2>Font options</h2><div class="sub" style="margin-bottom:0">Same sample text in each. Fonts load from Google Fonts when you are online; offline they fall back to the system font. All five support the ₹ sign. The app would bundle the chosen font inside the APK, so it works offline and is free to use (open licence).</div><div class="fg"><div class="fc cur" style="font-family:Roboto,sans-serif"><div class="n" style="font-family:system-ui"><b>Roboto (Android default)</b><span class="tag">current</span></div><div class="big">₹12,450</div><div class="mid">Delayed orders · Orders to send</div><div class="mid" style="font-weight:600">Hello, Saayu! Banarasi silk saree</div><div class="sm" style="font-family:system-ui">Used today: the app sets no custom font, so Android shows its system sans (Roboto; Google Sans on some Pixels). Nothing to bundle.</div></div><div class="fc" style="font-family:Inter,sans-serif"><div class="n" style="font-family:system-ui"><b>Inter</b><span class="tag" style="background:#6B5A63">used in design files</span></div><div class="big">₹12,450</div><div class="mid">Delayed orders · Orders to send</div><div class="mid" style="font-weight:600">Hello, Saayu! Banarasi silk saree</div><div class="sm" style="font-family:system-ui">The font the Figma-style design files use. Very readable numbers. Needs bundling (about 300 KB).</div></div><div class="fc" style="font-family:'DM Sans',sans-serif"><div class="n" style="font-family:system-ui"><b>DM Sans</b></div><div class="big">₹12,450</div><div class="mid">Delayed orders · Orders to send</div><div class="mid" style="font-weight:600">Hello, Saayu! Banarasi silk saree</div><div class="sm" style="font-family:system-ui">Soft, friendly, rounder shapes that suit a saree boutique. Good numerals. Bundle about 150 KB.</div></div><div class="fc" style="font-family:'Nunito Sans',sans-serif"><div class="n" style="font-family:system-ui"><b>Nunito Sans</b></div><div class="big">₹12,450</div><div class="mid">Delayed orders · Orders to send</div><div class="mid" style="font-weight:600">Hello, Saayu! Banarasi silk saree</div><div class="sm" style="font-family:system-ui">Warm and gentle, easy for long messages. Slightly lighter feel for numbers.</div></div><div class="fc" style="font-family:Poppins,sans-serif"><div class="n" style="font-family:system-ui"><b>Poppins</b></div><div class="big">₹12,450</div><div class="mid">Delayed orders · Orders to send</div><div class="mid" style="font-weight:600">Hello, Saayu! Banarasi silk saree</div><div class="sm" style="font-family:system-ui">Bold and geometric, strong for big rupee amounts. Wider letters, so text takes more room on a small phone.</div></div></div>
+<div class="note" style="margin-top:14px"><b>Suggestion:</b> keep Roboto if you want zero change; choose Inter for the clearest numbers (and it matches the design files); choose DM Sans for a warmer look. One font for the whole app, three weights (Regular, SemiBold, Bold). The existing 10% smaller text scale stays.</div></div>
+</body></html>
