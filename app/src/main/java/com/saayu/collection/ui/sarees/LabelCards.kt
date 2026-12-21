@@ -11,7 +11,16 @@ import java.io.File
 import java.io.FileOutputStream
 
 /** One photo to turn into a label card. `color` is empty for a photo that has no color. */
-data class CardSpec(val photo: File, val name: String, val code: String, val color: String, val colorHex: String)
+data class CardSpec(
+    val photo: File,
+    val name: String,
+    val code: String,
+    val color: String,
+    val colorHex: String,
+    val quantity: Int = 1,
+    /** Name and address the saree is delivered to; empty for a card without a delivery block. */
+    val deliverTo: String = "",
+)
 
 enum class CardStyle {
     /** Cream strip with the saree name first. Sent to customers. */
@@ -58,16 +67,27 @@ private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle): Bitmap {
         typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
 
-    // The first line is the headline; shrink it until it fits on one line.
-    val headSize = lines.first().size
-    val head = paint(headSize, true, lines.first().color)
-    val dotSpace = if (lines.first().dot) 1.0f * head.textSize else 0f
-    while (head.measureText(lines.first().text) + dotSpace > maxText && head.textSize > 30f * u) head.textSize -= 1f
-    val rest = lines.drop(1).map { it to paint(it.size, false, it.color) }
+    // Each row to draw: its text, its paint and whether it starts with a color dot.
+    class Row(val text: String, val paint: Paint, val dot: Boolean, val topGap: Float)
+
+    val rows = mutableListOf<Row>()
+    lines.forEachIndexed { i, line ->
+        val p = paint(line.size, i == 0 || line.bold, line.color)
+        val dotSpace = if (line.dot) p.textSize * 0.6f else 0f
+        if (i == 0) {
+            // The headline shrinks until it fits on one line.
+            while (p.measureText(line.text) + dotSpace > maxText && p.textSize > 30f * u) p.textSize -= 1f
+            rows += Row(line.text, p, line.dot, 0f)
+        } else if (line.wrap) {
+            wrapText(line.text, p, maxText).forEachIndexed { j, part -> rows += Row(part, p, false, if (j == 0) line.gapBefore * u else 0f) }
+        } else {
+            rows += Row(line.text, p, line.dot, line.gapBefore * u)
+        }
+    }
 
     val gap = 12f * u
-    var height = pad * 0.8f + head.textSize
-    rest.forEach { (_, p) -> height += gap + p.textSize }
+    var height = pad * 0.8f
+    rows.forEachIndexed { i, r -> height += (if (i == 0) 0f else gap + r.topGap) + r.paint.textSize }
     height += pad * 0.8f
 
     val bitmap = Bitmap.createBitmap(w, photo.height + height.toInt(), Bitmap.Config.ARGB_8888)
@@ -75,34 +95,51 @@ private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle): Bitmap {
     canvas.drawColor(if (style == CardStyle.CUSTOMER) CREAM else Color.WHITE)
     canvas.drawBitmap(photo, 0f, 0f, null)
 
-    var y = photo.height + pad * 0.8f + head.textSize * 0.85f
-    var x = pad
-    if (lines.first().dot) {
-        val r = head.textSize * 0.32f
-        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = parseHex(spec.colorHex) }
-        canvas.drawCircle(x + r, y - head.textSize * 0.3f, r, dot)
-        x += r * 2 + 0.3f * head.textSize
-    }
-    canvas.drawText(lines.first().text, x, y, head)
-    for ((line, p) in rest) {
-        y += gap + p.textSize
-        var lx = pad
-        if (line.dot) {
-            val r = p.textSize * 0.28f
-            val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = parseHex(spec.colorHex) }
-            canvas.drawCircle(lx + r, y - p.textSize * 0.3f, r, dot)
-            lx += r * 2 + 0.3f * p.textSize
+    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = parseHex(spec.colorHex) }
+    var y = photo.height + pad * 0.8f
+    rows.forEachIndexed { i, r ->
+        y += (if (i == 0) 0f else gap + r.topGap) + r.paint.textSize * (if (i == 0) 0.85f else 1f)
+        var x = pad
+        if (r.dot) {
+            val radius = r.paint.textSize * 0.3f
+            canvas.drawCircle(x + radius, y - r.paint.textSize * 0.3f, radius, dotPaint)
+            x += radius * 2 + 0.3f * r.paint.textSize
         }
-        canvas.drawText(line.text, lx, y, p)
+        canvas.drawText(r.text, x, y, r.paint)
+        if (i == 0) y += r.paint.textSize * 0.15f
     }
     return bitmap
 }
 
-private class Line(val text: String, val size: Float, val color: Int, val dot: Boolean = false)
+/** Breaks [text] into lines no wider than [maxWidth], at spaces (new lines in the text are kept). */
+private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {
+    val out = mutableListOf<String>()
+    for (paragraph in text.split("\n")) {
+        var line = ""
+        for (word in paragraph.split(" ").filter { it.isNotEmpty() }) {
+            val next = if (line.isEmpty()) word else "$line $word"
+            if (paint.measureText(next) <= maxWidth || line.isEmpty()) line = next else { out += line; line = word }
+        }
+        if (line.isNotEmpty()) out += line
+    }
+    return out
+}
+
+private class Line(
+    val text: String,
+    val size: Float,
+    val color: Int,
+    val dot: Boolean = false,
+    val bold: Boolean = false,
+    val wrap: Boolean = false,
+    val gapBefore: Float = 0f,
+)
 
 private fun labelLines(spec: CardSpec, style: CardStyle): List<Line> {
     val code = spec.code.takeIf { it.isNotBlank() }?.let { "Code: $it" }
-    return when (style) {
+    val qty = if (spec.quantity > 1) "Quantity: ${spec.quantity}" else null
+    val deliver = spec.deliverTo.takeIf { it.isNotBlank() }
+    val base = when (style) {
         CardStyle.CUSTOMER -> listOfNotNull(
             Line(spec.name, 52f, PLUM),
             code?.let { Line(it, 40f, GRAY) },
@@ -118,6 +155,12 @@ private fun labelLines(spec: CardSpec, style: CardStyle): List<Line> {
             listOfNotNull(Line(spec.name, 56f, INK), code?.let { Line(it, 42f, GRAY) })
         }
     }
+    return base +
+        listOfNotNull(
+            qty?.let { Line(it, 40f, GRAY) },
+            deliver?.let { Line("Deliver to", 38f, PLUM, bold = true, gapBefore = 22f) },
+            deliver?.let { Line(it, 38f, INK, wrap = true) },
+        )
 }
 
 private fun parseHex(hex: String): Int = try {

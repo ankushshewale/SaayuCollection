@@ -221,7 +221,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
     val generated = detail?.let { vm.message(it) }.orEmpty()
     var edited by remember(generated) { mutableStateOf(generated) }
     val message = edited
-    val photos by androidx.compose.runtime.produceState(emptyList<java.io.File>(), detail) { value = detail?.let { vm.photoFiles(it) }.orEmpty() }
+    val photos by androidx.compose.runtime.produceState(emptyList<java.io.File>(), detail) { value = detail?.let { vm.cards(context, it) }.orEmpty() }
 
     Scaffold(
         topBar = { BackTopBar("Send to wholesaler", onBack) },
@@ -277,8 +277,8 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
             if (photos.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (photos.size > 1) "Attach ${photos.size} saree photos" else "Attach saree photo", fontWeight = FontWeight.Bold)
-                        Text(if (photos.size > 1) "One photo of each saree, in its chosen color" else "The photo goes with the message", color = Muted, fontSize = 13.sp)
+                        Text(if (photos.size > 1) "Attach ${photos.size} order cards" else "Attach order card", fontWeight = FontWeight.Bold)
+                        Text("Photo with name, code, color and the customer's delivery address", color = Muted, fontSize = 13.sp)
                     }
                     Switch(checked = attach, onCheckedChange = vm::setAttach)
                 }

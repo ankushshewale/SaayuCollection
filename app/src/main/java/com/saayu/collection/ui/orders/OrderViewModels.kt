@@ -25,6 +25,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.saayu.collection.data.AppText
 import com.saayu.collection.domain.CustomerMessage
+import com.saayu.collection.ui.sarees.CardSpec
+import com.saayu.collection.ui.sarees.CardStyle
+import com.saayu.collection.ui.sarees.buildLabelCards
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class OrderFilter(val label: String, val states: Set<OrderState>?) {
     ALL("All", null),
@@ -89,6 +94,32 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }
 
+/**
+ * One label card per saree of the order: its photo in the chosen color, name, code, color, quantity and where
+ * it is delivered. The wholesaler's cards also carry the customer's mobile number so the parcel can be sent to her.
+ */
+suspend fun buildOrderCards(c: AppContainer, context: android.content.Context, d: OrderDetail, style: CardStyle): List<java.io.File> {
+    val customer = d.customer
+    val address = OrderRules.address(
+        customer?.address.orEmpty(), customer?.city.orEmpty(), customer?.pincode.orEmpty(),
+        customer?.taluka.orEmpty(), customer?.district.orEmpty(), customer?.state.orEmpty(),
+    )
+    val who = listOfNotNull(
+        customer?.name?.ifBlank { null },
+        customer?.mobile?.ifBlank { null }?.takeIf { style == CardStyle.WHOLESALER },
+    ).joinToString(", ")
+    val deliverTo = listOf(who, address).filter { it.isNotBlank() }.joinToString("\n")
+    val specs = d.items.mapNotNull { r ->
+        val saree = r.saree ?: return@mapNotNull null
+        val colors = c.sareeColors.get(saree.id)
+        val color = colors.firstOrNull { it.colorName == r.item.colorName }
+        val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover ?: return@mapNotNull null
+        val file = c.photos.file(path).takeIf { it.exists() } ?: return@mapNotNull null
+        CardSpec(file, saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, deliverTo)
+    }
+    return withContext(Dispatchers.IO) { buildLabelCards(context, specs, style) }
+}
+
 data class OrderItemRow(val item: OrderItem, val saree: Saree?, val cover: String?)
 
 data class OrderDetail(
@@ -149,6 +180,10 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
         if (parts.isEmpty()) return ""
         return CustomerMessage.withTerms(parts.joinToString("\n\n"), c.appTexts.get(AppText.TERMS)?.value.orEmpty())
     }
+
+    /** Label cards for the customer: photo, name, code, color and the delivery address. */
+    suspend fun cards(context: android.content.Context, d: OrderDetail, style: CardStyle = CardStyle.CUSTOMER) =
+        buildOrderCards(c, context, d, style)
 
     fun cancel() = update { it.copy(status = OrderStatus.CANCELLED) }
 
@@ -217,11 +252,9 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
             d.customer?.taluka.orEmpty(), d.customer?.district.orEmpty(), d.customer?.state.orEmpty()),
     )
 
-    /** One photo per saree in the order: the photo of the chosen color when it has one, else the cover. */
-    suspend fun photoFiles(d: OrderDetail): List<java.io.File> = d.items.distinctBy { it.item.sareeId to it.item.colorName }.mapNotNull { r ->
-        val colorPhoto = c.sareeColors.get(r.item.sareeId).firstOrNull { it.colorName == r.item.colorName && it.photoPath.isNotBlank() }?.photoPath
-        (colorPhoto ?: r.cover)?.let { c.photos.file(it) }?.takeIf { it.exists() }
-    }.distinct()
+    /** One card per saree in the order (photo, name, code, color, quantity, delivery address), for the wholesaler. */
+    suspend fun cards(context: android.content.Context, d: OrderDetail): List<java.io.File> =
+        buildOrderCards(c, context, d, CardStyle.WHOLESALER)
 
     /** Marks the order as sent. Refused unless the customer has paid in full. */
     fun markSent(onDone: () -> Unit) {

@@ -315,6 +315,19 @@ fun OrderDetailScreen(
             stateBanner(d)?.let { (text, bg, fg) -> Banner(text, bg, fg) }
             if (d.order.status != com.saayu.collection.data.OrderStatus.CANCELLED) {
                 OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            val cards = vm.cards(context, d)
+                            val text = "Hi ${d.customer?.name.orEmpty()}, your order is confirmed. It will be delivered to the address on each card. Please tell me if anything is wrong."
+                            com.saayu.collection.ui.sarees.shareCardsToWhatsApp(
+                                context, cards, text, d.customer?.mobile.orEmpty(),
+                                "Message copied. Paste it in the chat if it does not appear",
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Send order cards to customer") }
+                OutlinedButton(
                     onClick = { scope.launch { openWhatsApp(context, d.customer?.mobile.orEmpty(), vm.messageWithTerms(d)) } },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Send details + terms to customer") }
