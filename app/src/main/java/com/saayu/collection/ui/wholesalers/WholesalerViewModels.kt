@@ -113,7 +113,7 @@ class TermsViewModel(private val c: AppContainer, @Suppress("unused") private va
 
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
-            c.appTexts.put(com.saayu.collection.data.AppText(com.saayu.collection.data.AppText.TERMS, _text.value.trim()))
+            c.settingsService.saveTerms(_text.value)
             onDone()
         }
     }

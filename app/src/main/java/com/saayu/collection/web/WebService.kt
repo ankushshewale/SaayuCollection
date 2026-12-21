@@ -74,6 +74,10 @@ class WebService : Service() {
                 CustomersApi(container.customerService),
                 OrdersApi(container.orderService, container.photos),
                 WholesalersApi(container.wholesalerService),
+                SettingsApi(container.settingsService, container.backup, cacheDir) {
+                    // Give the answer time to reach the page, then start the app again on the restored data.
+                    CoroutineScope(Dispatchers.Default).launch { delay(1200); container.settings.setCurrentWholesaler(0L); com.saayu.collection.ui.settings.restartApp(applicationContext) }
+                },
             ),
         )
         val http = LocalHttpServer({ WebGuard.isHomeAddress(it) }, app::maxBody) { app.handle(it) }

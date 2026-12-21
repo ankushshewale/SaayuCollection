@@ -55,6 +55,21 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
         }
     }
 
+    /** Writes the backup zip to [file] (for the laptop view to download in parts). Returns an error message, or null on success. */
+    suspend fun backupToFile(file: File): String? = withContext(Dispatchers.IO) {
+        try {
+            db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
+            file.outputStream().use { BackupZip.write(it, dbFile, photosDir, thumbsDir, if (settings.backupIncludeVideos.value) videosDir else null) }
+            null
+        } catch (e: Exception) {
+            file.delete()
+            "Backup failed: ${e.message ?: "unknown error"}"
+        }
+    }
+
+    /** Restores from a zip file already on the phone (the laptop view uploads it in parts). Same result as [restore]. */
+    suspend fun restoreFile(file: File): String? = restoreFrom { file.inputStream() }
+
     /** True if the file at [uri] can still be opened. */
     suspend fun canRead(uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
@@ -68,12 +83,14 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
      * Replaces everything in the app with the contents of the backup at [source].
      * Returns an error message, or null on success; the app must then be restarted.
      */
-    suspend fun restore(source: Uri): String? = withContext(Dispatchers.IO) {
+    suspend fun restore(source: Uri): String? = restoreFrom { context.contentResolver.openInputStream(source) }
+
+    private suspend fun restoreFrom(open: () -> java.io.InputStream?): String? = withContext(Dispatchers.IO) {
         val tmp = File(context.cacheDir, "restore")
         try {
             tmp.deleteRecursively()
             tmp.mkdirs()
-            val input = context.contentResolver.openInputStream(source) ?: return@withContext "Could not read the file"
+            val input = open() ?: return@withContext "Could not read the file"
             input.use { BackupZip.extract(it, tmp) }
             val newDb = File(tmp, BackupZip.DB_ENTRY)
             if (!newDb.exists()) return@withContext "This is not a Saayu's Collection backup"
@@ -109,6 +126,6 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
 
     companion object {
         const val DB_NAME = "saayu.db"
-        const val DB_VERSION = 6
+        const val DB_VERSION = 10
     }
 }

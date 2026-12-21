@@ -34,7 +34,9 @@ class WebApp(
 ) {
     /** The body size a request may have; only the photo upload is large. */
     fun maxBody(method: String, path: String): Int =
-        if (method == "POST" && path.startsWith("/api/upload/")) MAX_UPLOAD else MAX_JSON
+        if (method == "POST" && path.startsWith("/api/upload/")) MAX_UPLOAD
+        else if (method == "POST" && path == "/api/restore/part") SettingsApi.MAX_PART
+        else MAX_JSON
 
     suspend fun handle(request: HttpRequest): HttpResponse {
         WebGuard.check(request)?.let { return it }

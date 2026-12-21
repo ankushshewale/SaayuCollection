@@ -494,7 +494,7 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
-            c.appTexts.put(AppText(AppText.TEMPLATE, _value.value.text))
+            c.settingsService.saveTemplate(_value.value.text)
             onDone()
         }
     }

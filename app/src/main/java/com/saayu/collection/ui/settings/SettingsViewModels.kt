@@ -174,11 +174,11 @@ class StorageViewModel(private val c: AppContainer) : ViewModel() {
     fun setAutoClean(on: Boolean) = c.settings.setAutoClean(on)
 
     val ownerMobile: StateFlow<String> = c.settings.ownerMobile
-    fun setOwnerMobile(v: String) = c.settings.setOwnerMobile(v.filter { it.isDigit() || it == '+' || it == ' ' }.take(16))
+    fun setOwnerMobile(v: String) = c.settingsService.setOwnerMobile(v)
 
     fun cleanNow() {
         viewModelScope.launch {
-            val n = c.cleanOldPhotos()
+            val n = c.settingsService.cleanNow()
             _message.value = if (n == 0) "Nothing to clean" else "Removed photos of $n sold-out ${if (n == 1) "saree" else "sarees"}"
             refresh()
         }
