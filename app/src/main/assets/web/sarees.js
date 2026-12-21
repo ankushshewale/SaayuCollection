@@ -62,7 +62,7 @@ function listDraw(el) {
   const bar = selected.length ? `<div class="bar"><b>${selected.length} selected</b><a href="#" data-all style="font-size:14px;font-weight:600">Select all ${shown.length}</a><a href="#" data-none style="font-size:14px;font-weight:600">Clear</a><div class="grow"></div>
       <a class="btn2" href="/api/status-zip?ids=${selected.join(',')}" download>Download ${selected.length} for Status</a><button class="btn2" data-sold>Mark sold</button></div>` : '';
   const body = !list.all.length
-    ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No sarees yet</h2><p class="mut" style="margin:0 0 16px">Click Add saree and paste the wholesaler's WhatsApp message.</p><a class="btn" href="#/sarees/new">${PLUS}Add saree</a></div>`
+    ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No sarees yet</h2><p class="mut" style="margin:0 0 16px">Click Add saree to add your first one.</p><a class="btn" href="#/sarees/new">${PLUS}Add saree</a></div>`
     : !shown.length ? `<div class="card mut" style="text-align:center;padding:32px">No sarees match your search.</div>`
     : list.view === 'grid' ? `<div class="grid">${shown.map(listCard).join('')}</div>` : `<div class="slist">${shown.map(listRow).join('')}</div>`;
   el.innerHTML = `<div class="tabs">${chip('ALL', 'All', list.all.length)}${chip('AVAILABLE', 'Available', count('AVAILABLE'))}${chip('SOLD_OUT', 'Sold out', count('SOLD_OUT'))}${chip('NOT_POSTED', 'Not posted', count('NOT_POSTED'))}
