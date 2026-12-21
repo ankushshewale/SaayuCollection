@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 
 enum class SareeStatus { AVAILABLE, SOLD_OUT, NOT_POSTED }
 enum class ColorSource { TYPED, SUGGESTED }
-enum class OrderStatus { PLACED, PAID, SENT_TO_WHOLESALER, SHIPPED, DELIVERED, CANCELLED }
+enum class OrderStatus { PLACED, PAID, SENT_TO_WHOLESALER, CONFIRMED, SHIPPED, DELIVERED, CANCELLED }
 enum class PaymentDirection { IN, OUT }
 enum class PayMethod { UPI, CASH, BANK_TRANSFER }
 
@@ -16,7 +16,7 @@ data class Wholesaler(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val whatsappNumber: String = "",
-    val deliveryDays: Int = 8,
+    val deliveryDays: Int = 6,
     val defaultMargin: Int = 200,
     val freeShipping: Boolean = true,
     val termsText: String = "",

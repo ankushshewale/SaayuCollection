@@ -62,6 +62,8 @@ import com.saayu.collection.ui.settings.StorageScreen
 import com.saayu.collection.ui.orders.OrderDetailScreen
 import com.saayu.collection.ui.orders.OrdersScreen
 import com.saayu.collection.ui.orders.RecordPaymentScreen
+import com.saayu.collection.ui.orders.EditPricesScreen
+import com.saayu.collection.ui.orders.PayWholesalerOrderScreen
 import com.saayu.collection.ui.orders.SendWholesalerScreen
 import com.saayu.collection.ui.orders.ShippingScreen
 import com.saayu.collection.ui.sarees.SareesScreen
@@ -102,6 +104,8 @@ object Routes {
     const val ORDER_PAY = "orderPay/{id}"
     const val ORDER_SEND = "orderSend/{id}"
     const val ORDER_SHIP = "orderShip/{id}"
+    const val ORDER_PRICES = "orderPrices/{id}/{confirm}"
+    const val ORDER_PAY_WHOLESALER = "orderPayWholesaler/{id}"
     const val ORDER_INVOICE = "orderInvoice/{id}"
 
     fun wholesalerEdit(id: Long, onboarding: Boolean = false) = "wholesalerEdit/$id/$onboarding"
@@ -117,6 +121,8 @@ object Routes {
     fun orderPay(id: Long) = "orderPay/$id"
     fun orderSend(id: Long) = "orderSend/$id"
     fun orderShip(id: Long) = "orderShip/$id"
+    fun orderPrices(id: Long, confirm: Boolean) = "orderPrices/$id/$confirm"
+    fun orderPayWholesaler(id: Long) = "orderPayWholesaler/$id"
     fun orderInvoice(id: Long) = "orderInvoice/$id"
 }
 
@@ -304,6 +310,8 @@ fun AppNav(
                 onSend = { nav.navigate(Routes.orderSend(it)) },
                 onShip = { nav.navigate(Routes.orderShip(it)) },
                 onInvoice = { nav.navigate(Routes.orderInvoice(it)) },
+                onEditPrices = { oid, confirm -> nav.navigate(Routes.orderPrices(oid, confirm)) },
+                onPayWholesaler = { nav.navigate(Routes.orderPayWholesaler(it)) },
             )
         }
         composable(Routes.ORDER_INVOICE, arguments = listOf(idArg)) { entry ->
@@ -314,9 +322,13 @@ fun AppNav(
         }
         composable(Routes.ORDER_SEND, arguments = listOf(idArg)) { entry ->
             val id = entry.arguments?.getLong("id") ?: 0L
-            SendWholesalerScreen(id, onBack = { nav.popBackStack() }, onTracking = {
-                nav.navigate(Routes.orderShip(id)) { popUpTo(Routes.ORDER_SEND) { inclusive = true } }
-            })
+            SendWholesalerScreen(id, onBack = { nav.popBackStack() }, onTracking = { nav.popBackStack() })
+        }
+        composable(Routes.ORDER_PRICES, arguments = listOf(idArg, navArgument("confirm") { type = NavType.BoolType })) { entry ->
+            EditPricesScreen(entry.arguments?.getLong("id") ?: 0L, entry.arguments?.getBoolean("confirm") ?: false, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.ORDER_PAY_WHOLESALER, arguments = listOf(idArg)) { entry ->
+            PayWholesalerOrderScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable(Routes.ORDER_SHIP, arguments = listOf(idArg)) { entry ->
             ShippingScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() })

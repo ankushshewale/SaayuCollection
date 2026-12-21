@@ -242,6 +242,9 @@ interface OrderItemDao {
 
     @Insert
     suspend fun insert(item: OrderItem): Long
+
+    @Update
+    suspend fun update(item: OrderItem)
 }
 
 @Dao
@@ -257,6 +260,9 @@ interface PaymentDao {
 
     @Query("SELECT COALESCE(SUM(amount), 0) FROM payment WHERE orderId = :orderId AND direction = 'IN'")
     suspend fun totalReceived(orderId: Long): Int
+
+    @Query("SELECT COALESCE(SUM(amount), 0) FROM payment WHERE orderId = :orderId AND direction = 'OUT'")
+    suspend fun totalPaidOut(orderId: Long): Int
 
     @Insert
     suspend fun insert(payment: Payment): Long

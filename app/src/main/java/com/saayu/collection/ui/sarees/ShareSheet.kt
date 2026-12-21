@@ -66,16 +66,22 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
     var unpicked by remember { mutableStateOf(setOf<String>()) }
     var includeVideos by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    val settings = (context.applicationContext as com.saayu.collection.SaayuApp).container.settings
+    var fields by remember { mutableStateOf(settings.cardFields("saree", com.saayu.collection.domain.CardFields.SAREE)) }
     val picked = names.filter { it !in unpicked }
 
     fun specs(): List<CardSpec> = cardSpecs(vm, saree, picked.toSet(), names.size)
 
     fun shareCards(style: CardStyle, text: String, number: String, toast: String) {
         if (busy) return
+        if (!fields.any) {
+            android.widget.Toast.makeText(context, "Tick at least one detail for the card", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         busy = true
         val list = specs()
         scope.launch {
-            val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, style) }
+            val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, style, fields) }
             busy = false
             shareCardsToWhatsApp(context, cards, text, number, toast)
             onDismiss()
@@ -120,6 +126,7 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
                     leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 )
             }
+            CardFieldsPicker(fields, showCustomer = false, onChange = { fields = it; settings.setCardFields("saree", it) })
             if (busy) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -130,12 +137,14 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
                 Icons.Filled.Share, "Share to Status",
                 "Photo cards with name, code and color. Caption is copied to paste.",
             ) {
-                if (!busy) {
+                if (!busy && !fields.any) {
+                    android.widget.Toast.makeText(context, "Tick at least one detail for the card", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (!busy) {
                     busy = true
                     val list = specs()
                     val caption = CustomerMessage.statusCaption(saree.name, saree.code, emptyList(), saree.notes)
                     scope.launch {
-                        val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, CardStyle.CUSTOMER) }
+                        val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, CardStyle.CUSTOMER, fields) }
                         busy = false
                         val files = cards + if (includeVideos) vm.videoFiles() else emptyList()
                         shareToWhatsAppStatus(context, files.map { it to caption })

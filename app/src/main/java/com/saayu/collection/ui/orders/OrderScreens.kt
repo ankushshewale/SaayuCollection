@@ -85,9 +85,8 @@ fun formatDay(millis: Long): String = SimpleDateFormat("d MMM", Locale.ENGLISH).
 @Composable
 fun OrderStatePill(state: OrderState) {
     when (state) {
-        OrderState.UNPAID -> StatusPill(state.label, Blush, PlumDark)
-        OrderState.PART_PAID, OrderState.TO_SEND -> StatusPill(state.label, AmberSoft, Amber)
-        OrderState.SENT, OrderState.SHIPPED, OrderState.DELIVERED -> StatusPill(state.label, GreenSoft, Green)
+        OrderState.BALANCE_DUE, OrderState.TO_SEND, OrderState.READY_TO_SHIP -> StatusPill(state.label, AmberSoft, Amber)
+        OrderState.SENT, OrderState.CONFIRMED, OrderState.SHIPPED, OrderState.DELIVERED -> StatusPill(state.label, GreenSoft, Green)
         OrderState.DELAYED, OrderState.ISSUE -> StatusPill(state.label, RedSoft, Red)
         OrderState.CANCELLED -> StatusPill(state.label, GreySoft, Grey)
     }
@@ -239,12 +238,16 @@ private fun timeline(d: OrderDetail): List<Step> {
             ),
         )
         add(Step("Sent to wholesaler", if (sent) formatDay(o.sentToWholesalerAt!!) else if (paidFull) "Ready to send" else "Locked until fully paid", sent, active = paidFull && !sent))
+        val confirmed = o.status in setOf(OrderStatus.CONFIRMED, OrderStatus.SHIPPED, OrderStatus.DELIVERED)
+        add(Step("Wholesaler confirmed", if (confirmed) "Confirmed" else "Waiting for the wholesaler", confirmed, active = sent && !confirmed))
+        val paidWholesaler = confirmed && d.paidToWholesaler >= o.wholesalePrice
+        add(Step("Paid to wholesaler", if (paidWholesaler) Pricing.rupees(d.paidToWholesaler) else if (confirmed) "Pay ${Pricing.rupees(OrderRules.wholesalerDue(o, d.paidToWholesaler))}" else "After the wholesaler confirms", paidWholesaler, active = confirmed && !paidWholesaler && !shipped))
         add(
             Step(
                 "Shipped",
                 if (shipped) "${formatDay(o.shippedAt!!)} \u00B7 ${o.courier} \u00B7 ${o.trackingNumber}" else "Courier and tracking number",
                 shipped,
-                active = sent && !shipped,
+                active = paidWholesaler && !shipped,
             ),
         )
         add(Step("Delivered", if (delivered) formatDay(o.deliveredAt!!) else o.expectedAt?.let { "Expected by ${formatDay(it)}" } ?: "Mark when it arrives", delivered, active = shipped && !delivered))
@@ -259,6 +262,8 @@ fun OrderDetailScreen(
     onSend: (Long) -> Unit,
     onShip: (Long) -> Unit,
     onInvoice: (Long) -> Unit = {},
+    onEditPrices: (Long, Boolean) -> Unit = { _, _ -> },
+    onPayWholesaler: (Long) -> Unit = {},
 ) {
     val vm = appViewModel(key = "order-$orderId") { OrderDetailViewModel(it, orderId) }
     val detail by vm.detail.collectAsStateWithLifecycle()
@@ -266,7 +271,25 @@ fun OrderDetailScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var confirmCancel by remember { mutableStateOf(false) }
     var reportIssue by remember { mutableStateOf(false) }
+    var showCards by remember { mutableStateOf(false) }
     val d = detail
+    if (showCards && d != null) {
+        OrderCardsSheet(
+            title = "Order cards for the customer", key = "order_customer", default = com.saayu.collection.domain.CardFields.ORDER_CUSTOMER,
+            buttonText = "Send to customer", onDismiss = { showCards = false },
+            onSend = { fields ->
+                showCards = false
+                scope.launch {
+                    val cards = vm.cards(context, d, fields)
+                    val text = "Hi ${d.customer?.name.orEmpty()}, your order is confirmed. Please check the details on each card and tell me if anything is wrong."
+                    com.saayu.collection.ui.sarees.shareCardsToWhatsApp(
+                        context, cards, text, d.customer?.mobile.orEmpty(),
+                        "Message copied. Paste it in the chat if it does not appear",
+                    )
+                }
+            },
+        )
+    }
 
     Scaffold(
         topBar = { BackTopBar("Order #$orderId", onBack) },
@@ -278,6 +301,10 @@ fun OrderDetailScreen(
                         onRecordPayment = { onRecordPayment(orderId) },
                         onSend = { onSend(orderId) },
                         onShip = { onShip(orderId) },
+                        onConfirm = vm::confirm,
+                        onConfirmNewPrice = { onEditPrices(orderId, true) },
+                        onPayWholesaler = { onPayWholesaler(orderId) },
+                        onEditPrices = { onEditPrices(orderId, false) },
                         onReminder = {
                             val text = OrderRules.reminderMessage(d.customer?.name.orEmpty(), d.itemsPhrase, OrderRules.remaining(d.order.sellingPrice, d.received))
                             openWhatsApp(context, d.customer?.mobile.orEmpty(), text)
@@ -313,18 +340,14 @@ fun OrderDetailScreen(
                 OrderStatePill(d.state)
             }
             stateBanner(d)?.let { (text, bg, fg) -> Banner(text, bg, fg) }
+            if (d.order.status != OrderStatus.CANCELLED && d.state != OrderState.BALANCE_DUE) {
+                val diff = d.received - d.order.sellingPrice
+                if (diff < 0) Banner("The customer owes ${Pricing.rupees(-diff)} more after the price change.", AmberSoft, Amber)
+                if (diff > 0) Banner("Refund due: ${Pricing.rupees(diff)} to the customer after the price change.", AmberSoft, Amber)
+            }
             if (d.order.status != com.saayu.collection.data.OrderStatus.CANCELLED) {
                 OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            val cards = vm.cards(context, d)
-                            val text = "Hi ${d.customer?.name.orEmpty()}, your order is confirmed. It will be delivered to the address on each card. Please tell me if anything is wrong."
-                            com.saayu.collection.ui.sarees.shareCardsToWhatsApp(
-                                context, cards, text, d.customer?.mobile.orEmpty(),
-                                "Message copied. Paste it in the chat if it does not appear",
-                            )
-                        }
-                    },
+                    onClick = { showCards = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Send order cards to customer") }
                 OutlinedButton(
@@ -414,12 +437,14 @@ private fun stateBanner(d: OrderDetail): Triple<String, Color, Color>? {
     val o = d.order
     val soft = Color(0xFFF4EEF1)
     return when (d.state) {
-        OrderState.UNPAID, OrderState.PART_PAID -> Triple(
-            "Waiting for payment since ${formatDay(o.orderedAt)}. Do not send to the wholesaler until it is paid in full.",
+        OrderState.BALANCE_DUE -> Triple(
+            "The full payment has not been received. Do not send to the wholesaler until it is paid in full.",
             AmberSoft, Amber,
         )
         OrderState.TO_SEND -> Triple("Paid in full. Send the order to the wholesaler.", GreenSoft, Green)
-        OrderState.SENT -> Triple("Sent to the wholesaler. Add the courier and tracking number when it ships.", soft, MaterialTheme_onSurface)
+        OrderState.SENT -> Triple("Sent to the wholesaler. Tap \"Wholesaler confirmed\" when it says it can ship.", soft, MaterialTheme_onSurface)
+        OrderState.CONFIRMED -> Triple("The wholesaler confirmed. Pay ${Pricing.rupees(OrderRules.wholesalerDue(o, d.paidToWholesaler))} to the wholesaler so it can ship.", AmberSoft, Amber)
+        OrderState.READY_TO_SHIP -> Triple("Paid to the wholesaler. Add the courier and tracking number when it ships.", soft, MaterialTheme_onSurface)
         OrderState.SHIPPED -> Triple("In transit${o.expectedAt?.let { ". Expected by ${formatDay(it)}" } ?: ""}. Mark delivered when the customer confirms.", soft, MaterialTheme_onSurface)
         OrderState.DELAYED -> Triple("Late. It was expected by ${o.expectedAt?.let { formatDay(it) }}. Ask the wholesaler or courier for an update.", RedSoft, Red)
         OrderState.ISSUE -> Triple(o.issueNote, RedSoft, Red)
@@ -436,6 +461,10 @@ private fun OrderActions(
     onRecordPayment: () -> Unit,
     onSend: () -> Unit,
     onShip: () -> Unit,
+    onConfirm: () -> Unit,
+    onConfirmNewPrice: () -> Unit,
+    onPayWholesaler: () -> Unit,
+    onEditPrices: () -> Unit,
     onReminder: () -> Unit,
     onCancel: () -> Unit,
     onDelivered: () -> Unit,
@@ -452,18 +481,37 @@ private fun OrderActions(
         TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(text, color = Muted) }
 
     when (d.state) {
-        OrderState.UNPAID, OrderState.PART_PAID -> {
+        OrderState.BALANCE_DUE -> {
             primary("Record payment", onRecordPayment)
             secondary("Send payment reminder", onReminder)
             quiet("Cancel order", onCancel)
         }
         OrderState.TO_SEND -> {
             primary("Send to wholesaler", onSend)
+            secondary("Edit prices", onEditPrices)
             quiet("Cancel order", onCancel)
         }
-        OrderState.SENT -> primary("Add shipping details", onShip)
-        OrderState.SHIPPED, OrderState.DELAYED -> if (d.order.status == OrderStatus.SENT_TO_WHOLESALER) {
+        OrderState.SENT -> {
+            primary("Wholesaler confirmed", onConfirm)
+            secondary("Confirmed with new price", onConfirmNewPrice)
+            quiet("Cancel order", onCancel)
+        }
+        OrderState.CONFIRMED -> {
+            primary("Pay wholesaler ${Pricing.rupees(OrderRules.wholesalerDue(d.order, d.paidToWholesaler))}", onPayWholesaler)
+            secondary("Edit prices", onEditPrices)
+            quiet("Cancel order", onCancel)
+        }
+        OrderState.READY_TO_SHIP -> {
             primary("Add shipping details", onShip)
+            secondary("Edit prices", onEditPrices)
+            quiet("Cancel order", onCancel)
+        }
+        OrderState.SHIPPED, OrderState.DELAYED -> if (d.order.status == OrderStatus.SENT_TO_WHOLESALER) {
+            primary("Wholesaler confirmed", onConfirm)
+            secondary("Confirmed with new price", onConfirmNewPrice)
+        } else if (d.order.status == OrderStatus.CONFIRMED) {
+            if (OrderRules.canShip(d.order, d.paidToWholesaler)) primary("Add shipping details", onShip)
+            else primary("Pay wholesaler ${Pricing.rupees(OrderRules.wholesalerDue(d.order, d.paidToWholesaler))}", onPayWholesaler)
         } else {
             primary("Mark as delivered", onDelivered)
             secondary("Copy tracking number", onCopyTracking)

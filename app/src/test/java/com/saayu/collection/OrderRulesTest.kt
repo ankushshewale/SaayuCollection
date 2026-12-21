@@ -21,8 +21,8 @@ class OrderRulesTest {
         status = status, expectedAt = expectedAt, issueNote = issue)
 
     @Test fun paymentStates() {
-        assertEquals(OrderState.UNPAID, OrderRules.state(order(), 0, 0))
-        assertEquals(OrderState.PART_PAID, OrderRules.state(order(), 500, 0))
+        assertEquals(OrderState.BALANCE_DUE, OrderRules.state(order(), 0, 0))
+        assertEquals(OrderState.BALANCE_DUE, OrderRules.state(order(), 500, 0))
         assertEquals(OrderState.TO_SEND, OrderRules.state(order(), 999, 0))
         assertEquals(OrderState.TO_SEND, OrderRules.state(order(), 1200, 0))
     }
@@ -46,6 +46,41 @@ class OrderRulesTest {
         val sent = order(OrderStatus.SENT_TO_WHOLESALER, expectedAt = 10 * day)
         assertEquals(OrderState.SENT, OrderRules.state(sent, 999, 5 * day))
         assertEquals(OrderState.DELAYED, OrderRules.state(sent, 999, 11 * day))
+    }
+
+    @Test fun confirmedOrderNeedsPaymentBeforeShipping() {
+        val o = order(OrderStatus.CONFIRMED)
+        assertEquals(OrderState.CONFIRMED, OrderRules.state(o, 999, 0, paidOut = 0))
+        assertEquals(OrderState.CONFIRMED, OrderRules.state(o, 999, 0, paidOut = 500))
+        assertEquals(OrderState.READY_TO_SHIP, OrderRules.state(o, 999, 0, paidOut = 799))
+        assertTrue(OrderRules.canPayWholesaler(o, 0))
+        assertFalse(OrderRules.canPayWholesaler(o, 799))
+        assertEquals(799, OrderRules.wholesalerDue(o, 0))
+        assertFalse(OrderRules.canShip(o, 798))
+        assertTrue(OrderRules.canShip(o, 799))
+    }
+
+    @Test fun onlyASentOrderCanBeConfirmed() {
+        assertTrue(OrderRules.canConfirm(order(OrderStatus.SENT_TO_WHOLESALER)))
+        assertFalse(OrderRules.canConfirm(order(OrderStatus.PLACED)))
+        assertFalse(OrderRules.canConfirm(order(OrderStatus.CONFIRMED)))
+        assertFalse(OrderRules.canConfirm(order(OrderStatus.SHIPPED)))
+    }
+
+    @Test fun pricesCanBeEditedUntilShipped() {
+        assertTrue(OrderRules.canEditPrices(order(OrderStatus.PLACED)))
+        assertTrue(OrderRules.canEditPrices(order(OrderStatus.SENT_TO_WHOLESALER)))
+        assertTrue(OrderRules.canEditPrices(order(OrderStatus.CONFIRMED)))
+        assertFalse(OrderRules.canEditPrices(order(OrderStatus.SHIPPED)))
+        assertFalse(OrderRules.canEditPrices(order(OrderStatus.DELIVERED)))
+        assertFalse(OrderRules.canEditPrices(order(OrderStatus.CANCELLED)))
+    }
+
+    @Test fun wholesalerPriceIsFixedOnceItIsPaid() {
+        assertFalse(OrderRules.canEditWholesalerPrice(order(OrderStatus.PLACED), 0))
+        assertTrue(OrderRules.canEditWholesalerPrice(order(OrderStatus.SENT_TO_WHOLESALER), 0))
+        assertTrue(OrderRules.canEditWholesalerPrice(order(OrderStatus.CONFIRMED), 0))
+        assertFalse(OrderRules.canEditWholesalerPrice(order(OrderStatus.CONFIRMED), 100))
     }
 
     @Test fun deliveredIsNeverDelayed() {

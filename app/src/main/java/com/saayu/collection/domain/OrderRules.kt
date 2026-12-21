@@ -5,10 +5,14 @@ import com.saayu.collection.data.SareeOrder
 
 /** What an order looks like to Saayu right now. Worked out from the order and its payments. */
 enum class OrderState(val label: String) {
-    UNPAID("Unpaid"),
-    PART_PAID("Part paid"),
+    /** Not paid in full. New orders are only placed with full payment, so this is rare (an older order, or a raised price). */
+    BALANCE_DUE("Balance due"),
     TO_SEND("To send"),
     SENT("Sent"),
+    /** The wholesaler said it can ship. Next: pay the wholesaler. */
+    CONFIRMED("Confirmed"),
+    /** Confirmed and paid to the wholesaler. Waiting for it to ship. */
+    READY_TO_SHIP("Paid, waiting to ship"),
     SHIPPED("Shipped"),
     DELAYED("Delayed"),
     DELIVERED("Delivered"),
@@ -37,16 +41,36 @@ object OrderRules {
         return now > due && order.status in setOf(OrderStatus.SENT_TO_WHOLESALER, OrderStatus.SHIPPED)
     }
 
-    fun state(order: SareeOrder, received: Int, now: Long): OrderState = when {
+    fun paidToWholesaler(order: SareeOrder, payments: List<com.saayu.collection.data.Payment>): Int =
+        payments.filter { it.orderId == order.id && it.direction == com.saayu.collection.data.PaymentDirection.OUT }.sumOf { it.amount }
+
+    /** Rupees still to pay the wholesaler once it has confirmed. */
+    fun wholesalerDue(order: SareeOrder, paidOut: Int): Int = (order.wholesalePrice - paidOut).coerceAtLeast(0)
+
+    fun canConfirm(order: SareeOrder) = order.status == OrderStatus.SENT_TO_WHOLESALER && order.issueNote.isBlank()
+
+    fun canPayWholesaler(order: SareeOrder, paidOut: Int) = order.status == OrderStatus.CONFIRMED && wholesalerDue(order, paidOut) > 0
+
+    /** The order can only be shipped after the wholesaler confirmed and has been paid. */
+    fun canShip(order: SareeOrder, paidOut: Int) = order.status == OrderStatus.CONFIRMED && wholesalerDue(order, paidOut) == 0
+
+    /** Prices can be changed until the order ships. */
+    fun canEditPrices(order: SareeOrder) = order.status in setOf(OrderStatus.PLACED, OrderStatus.SENT_TO_WHOLESALER, OrderStatus.CONFIRMED) && order.issueNote.isBlank()
+
+    /** The wholesaler's price is fixed once it has been paid. */
+    fun canEditWholesalerPrice(order: SareeOrder, paidOut: Int) =
+        canEditPrices(order) && paidOut == 0 && order.status != OrderStatus.PLACED
+
+    fun state(order: SareeOrder, received: Int, now: Long, paidOut: Int = 0): OrderState = when {
         order.status == OrderStatus.CANCELLED -> OrderState.CANCELLED
         order.issueNote.isNotBlank() -> OrderState.ISSUE
         order.status == OrderStatus.DELIVERED -> OrderState.DELIVERED
         isOverdue(order, now) -> OrderState.DELAYED
         order.status == OrderStatus.SHIPPED -> OrderState.SHIPPED
+        order.status == OrderStatus.CONFIRMED -> if (wholesalerDue(order, paidOut) == 0) OrderState.READY_TO_SHIP else OrderState.CONFIRMED
         order.status == OrderStatus.SENT_TO_WHOLESALER -> OrderState.SENT
         isPaidInFull(order.sellingPrice, received) -> OrderState.TO_SEND
-        received > 0 -> OrderState.PART_PAID
-        else -> OrderState.UNPAID
+        else -> OrderState.BALANCE_DUE
     }
 
     /** Courier and tracking number are both required to mark an order shipped. */

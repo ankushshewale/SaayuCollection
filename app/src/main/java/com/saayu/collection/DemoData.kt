@@ -55,7 +55,7 @@ object DemoData {
 
     private suspend fun seed(context: Context, c: AppContainer) {
         val now = System.currentTimeMillis()
-        c.appTexts.put(AppText(AppText.TERMS, "Terms and conditions\n- Please share an unboxing video if the saree is damaged.\n- No return or exchange on cut or used sarees.\n- Colors may look slightly different on screen.\n- Delivery takes 7 to 10 days after payment."))
+        c.appTexts.put(AppText(AppText.TERMS, "Terms and conditions\n- Full payment in advance is required to confirm the order.\n- Please share an unboxing video if the saree is damaged.\n- No return or exchange on cut or used sarees.\n- Colors may look slightly different on screen.\n- Delivery takes 7 to 10 days after payment."))
         c.appTexts.put(AppText(AppText.SHOP_PHONE, "9000000000"))
         c.appTexts.put(AppText(AppText.SHOP_ADDRESS, "Saayu's Collection, Demo Lane, Pune 411001"))
 
@@ -100,11 +100,11 @@ object DemoData {
 
         fun customer(name: String, mobile: String, address: String, city: String, taluka: String, district: String, pincode: String) =
             Customer(name = name, mobile = mobile, address = address, city = city, taluka = taluka, district = district, state = "Maharashtra", pincode = pincode)
-        val priya = c.customers.insert(customer("Priya Deshmukh", "9000000001", "Flat 12, Shivaji Nagar", "Pune", "Pune City", "Pune", "411005"))
-        val anita = c.customers.insert(customer("Anita Kulkarni", "9000000002", "34 Gangapur Road", "Nashik", "Nashik", "Nashik", "422013"))
-        val sunita = c.customers.insert(customer("Sunita Patil", "9000000003", "At Post Kagal, Near Bus Stand", "Kagal", "Kagal", "Kolhapur", "416216"))
-        val meera = c.customers.insert(customer("Meera Joshi", "9000000004", "B-702, Lotus Heights, Andheri East", "Mumbai", "Andheri", "Mumbai Suburban", "400069"))
-        val kavita = c.customers.insert(customer("Kavita Shinde", "9000000005", "Plot 8, Karanje Naka", "Satara", "Satara", "Satara", "415002"))
+        val priya = c.customers.insert(customer("Priya Deshmukh", DEMO_NUMBER, "Flat 12, Shivaji Nagar", "Pune", "Pune City", "Pune", "411005"))
+        val anita = c.customers.insert(customer("Anita Kulkarni", DEMO_NUMBER, "34 Gangapur Road", "Nashik", "Nashik", "Nashik", "422013"))
+        val sunita = c.customers.insert(customer("Sunita Patil", DEMO_NUMBER, "At Post Kagal, Near Bus Stand", "Kagal", "Kagal", "Kolhapur", "416216"))
+        val meera = c.customers.insert(customer("Meera Joshi", DEMO_NUMBER, "B-702, Lotus Heights, Andheri East", "Mumbai", "Andheri", "Mumbai Suburban", "400069"))
+        val kavita = c.customers.insert(customer("Kavita Shinde", DEMO_NUMBER, "Plot 8, Karanje Naka", "Satara", "Satara", "Satara", "415002"))
 
         data class Line(val saree: Int, val color: String, val qty: Int = 1)
         suspend fun order(customer: Long, lines: List<Line>, status: OrderStatus, paid: Int, orderedDaysAgo: Int, build: (SareeOrder) -> SareeOrder = { it }): Long {
@@ -131,15 +131,20 @@ object DemoData {
             c.payments.insert(Payment(orderId = orderId, direction = PaymentDirection.OUT, amount = amount, method = PayMethod.BANK_TRANSFER, paidAt = now - daysAgo * DAY, note = "Demo transfer"))
         }
 
-        // Not paid yet.
-        order(priya, listOf(Line(0, "Purple")), OrderStatus.PLACED, 0, 0)
-        // Part paid.
-        order(anita, listOf(Line(1, "Maroon")), OrderStatus.PLACED, 500, 1)
-        // Paid in full, ready to send to the wholesaler.
-        order(sunita, listOf(Line(3, "Royal Blue")), OrderStatus.PLACED, 1700, 1)
+        // Every order is paid in full in advance. This one is ready to send to the wholesaler.
+        order(priya, listOf(Line(0, "Purple")), OrderStatus.PLACED, 800, 0)
+        // Confirmed by the wholesaler: next, pay the wholesaler.
+        order(anita, listOf(Line(1, "Maroon")), OrderStatus.CONFIRMED, 1100, 2) {
+            it.copy(sentToWholesalerAt = now - 1 * DAY)
+        }
+        // Confirmed and paid to the wholesaler: waiting for it to ship.
+        val ready = order(sunita, listOf(Line(3, "Royal Blue")), OrderStatus.CONFIRMED, 1700, 3) {
+            it.copy(sentToWholesalerAt = now - 2 * DAY)
+        }
+        paidToWholesaler(ready, 1450, 1)
         // Two sarees from one wholesaler, sent and waiting.
-        order(meera, listOf(Line(2, "Mustard"), Line(4, "Beige")), OrderStatus.SENT_TO_WHOLESALER, 1220, 3) {
-            it.copy(sentToWholesalerAt = now - 2 * DAY, expectedAt = now + 6 * DAY)
+        order(meera, listOf(Line(2, "Mustard"), Line(4, "Beige")), OrderStatus.SENT_TO_WHOLESALER, 1250, 3) {
+            it.copy(sentToWholesalerAt = now - 2 * DAY)
         }
         // Shipped.
         val shipped = order(kavita, listOf(Line(5, "Wine")), OrderStatus.SHIPPED, 1300, 5) {
@@ -151,10 +156,11 @@ object DemoData {
             it.copy(sentToWholesalerAt = now - 14 * DAY, shippedAt = now - 11 * DAY, deliveredAt = now - 7 * DAY, expectedAt = now - 6 * DAY, courier = "India Post", trackingNumber = "EE123456789IN")
         }
         paidToWholesaler(delivered, 780, 13)
-        // Delayed: sent, and past its expected date.
-        order(anita, listOf(Line(7, "Navy Blue")), OrderStatus.SENT_TO_WHOLESALER, 520, 12) {
-            it.copy(sentToWholesalerAt = now - 10 * DAY, expectedAt = now - 2 * DAY)
+        // Delayed: shipped, and past its expected date.
+        val late = order(anita, listOf(Line(7, "Navy Blue")), OrderStatus.SHIPPED, 520, 14) {
+            it.copy(sentToWholesalerAt = now - 12 * DAY, shippedAt = now - 8 * DAY, expectedAt = now - 2 * DAY, courier = "DTDC", trackingNumber = "D5550001112")
         }
+        paidToWholesaler(late, 420, 10)
         // Shipped with an open problem.
         order(sunita, listOf(Line(4, "Sky Blue")), OrderStatus.SHIPPED, 600, 9) {
             it.copy(sentToWholesalerAt = now - 8 * DAY, shippedAt = now - 5 * DAY, expectedAt = now - 1 * DAY, courier = "Blue Dart", trackingNumber = "BD998877665", issueNote = "Small tear near the border. Unboxing video taken.")

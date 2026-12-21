@@ -40,7 +40,7 @@ class CustomersViewModel(c: AppContainer) : ViewModel() {
         customers.map { cu ->
             val mine = orders.filter { it.customerId == cu.id && it.status != OrderStatus.CANCELLED }
             val owes = mine.any {
-                OrderRules.state(it, received[it.id] ?: 0, now) in setOf(OrderState.UNPAID, OrderState.PART_PAID)
+                OrderRules.state(it, received[it.id] ?: 0, now) == OrderState.BALANCE_DUE
             }
             CustomerRow(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes)
         }

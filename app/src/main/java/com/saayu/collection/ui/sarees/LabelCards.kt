@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import com.saayu.collection.domain.CardFields
 import java.io.File
 import java.io.FileOutputStream
 
@@ -18,8 +19,9 @@ data class CardSpec(
     val color: String,
     val colorHex: String,
     val quantity: Int = 1,
-    /** Name and address the saree is delivered to; empty for a card without a delivery block. */
-    val deliverTo: String = "",
+    val customerName: String = "",
+    val contact: String = "",
+    val address: String = "",
 )
 
 enum class CardStyle {
@@ -39,13 +41,13 @@ private val INK = Color.parseColor("#2B2B2B")
  * Draws each photo with a label strip under it (name, code, color) and saves it as a JPEG in the cache
  * folder. The original photos are never touched. Call from a background thread.
  */
-fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle): List<File> {
+fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, fields: CardFields = CardFields.SAREE): List<File> {
     val dir = File(context.cacheDir, "label_cards").also { it.mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val stamp = System.currentTimeMillis()
     return specs.mapIndexedNotNull { index, spec ->
         val photo = BitmapFactory.decodeFile(spec.photo.path) ?: return@mapIndexedNotNull null
-        val card = drawCard(photo, spec, style)
+        val card = drawCard(photo, spec, style, fields)
         photo.recycle()
         val out = File(dir, "card_${stamp}_${index + 1}.jpg")
         FileOutputStream(out).use { card.compress(Bitmap.CompressFormat.JPEG, 90, it) }
@@ -54,12 +56,13 @@ fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle): 
     }
 }
 
-private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle): Bitmap {
+private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle, fields: CardFields): Bitmap {
     val w = photo.width
     val u = w / 1080f
     val pad = 48f * u
     val maxText = w - 2 * pad
-    val lines = labelLines(spec, style)
+    val lines = labelLines(spec, style, fields)
+    if (lines.isEmpty()) return photo.copy(Bitmap.Config.ARGB_8888, false)
 
     fun paint(sizeUnits: Float, bold: Boolean, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
@@ -135,32 +138,42 @@ private class Line(
     val gapBefore: Float = 0f,
 )
 
-private fun labelLines(spec: CardSpec, style: CardStyle): List<Line> {
-    val code = spec.code.takeIf { it.isNotBlank() }?.let { "Code: $it" }
-    val qty = if (spec.quantity > 1) "Quantity: ${spec.quantity}" else null
-    val deliver = spec.deliverTo.takeIf { it.isNotBlank() }
-    val base = when (style) {
+private fun labelLines(spec: CardSpec, style: CardStyle, f: CardFields): List<Line> {
+    val name = spec.name.takeIf { f.name && it.isNotBlank() }
+    val code = spec.code.takeIf { f.code && it.isNotBlank() }?.let { "Code: $it" }
+    val color = spec.color.takeIf { f.color && it.isNotBlank() }
+    val base: List<Line> = when (style) {
         CardStyle.CUSTOMER -> listOfNotNull(
-            Line(spec.name, 52f, PLUM),
+            name?.let { Line(it, 52f, PLUM) },
             code?.let { Line(it, 40f, GRAY) },
-            spec.color.takeIf { it.isNotBlank() }?.let { Line("Color: $it", 40f, GRAY, dot = true) },
+            color?.let { Line("Color: $it", 40f, GRAY, dot = true) },
         )
-        CardStyle.WHOLESALER -> if (spec.color.isNotBlank()) {
-            listOfNotNull(
-                Line(spec.color, 66f, INK, dot = true),
-                Line(spec.name, 42f, GRAY),
-                code?.let { Line(it, 42f, GRAY) },
-            )
-        } else {
-            listOfNotNull(Line(spec.name, 56f, INK), code?.let { Line(it, 42f, GRAY) })
+        CardStyle.WHOLESALER -> listOfNotNull(
+            color?.let { Line(it, 66f, INK, dot = true) },
+            name?.let { Line(it, 42f, GRAY) },
+            code?.let { Line(it, 42f, GRAY) },
+        )
+    }.mapIndexed { i, line ->
+        // The first line shown is the headline, whichever detail it is.
+        if (i == 0 && style == CardStyle.CUSTOMER) Line(line.text, 52f, PLUM, line.dot)
+        else if (i == 0 && style == CardStyle.WHOLESALER && !line.dot) Line(line.text, 56f, INK, line.dot)
+        else line
+    }
+    val who = spec.customerName.takeIf { f.customerName && it.isNotBlank() }
+    val phone = spec.contact.takeIf { f.contact && it.isNotBlank() }?.let { "Phone: $it" }
+    val address = spec.address.takeIf { f.address && it.isNotBlank() }
+    val deliver = listOfNotNull(who, phone, address)
+    val qty = if (f.quantity) Line("Quantity: ${spec.quantity}", 40f, GRAY) else null
+    val tail = buildList {
+        qty?.let { add(it) }
+        if (deliver.isNotEmpty()) {
+            add(Line("Deliver to", 38f, PLUM, bold = true, gapBefore = if (base.isEmpty()) 0f else 22f))
+            who?.let { add(Line(it, 38f, INK, wrap = true)) }
+            phone?.let { add(Line(it, 38f, INK, wrap = true)) }
+            address?.let { add(Line(it, 38f, INK, wrap = true)) }
         }
     }
-    return base +
-        listOfNotNull(
-            qty?.let { Line(it, 40f, GRAY) },
-            deliver?.let { Line("Deliver to", 38f, PLUM, bold = true, gapBefore = 22f) },
-            deliver?.let { Line(it, 38f, INK, wrap = true) },
-        )
+    return base + tail
 }
 
 private fun parseHex(hex: String): Int = try {

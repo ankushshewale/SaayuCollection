@@ -63,6 +63,14 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_ASKED_NOTIF, false)
         set(value) = prefs.edit().putBoolean(KEY_ASKED_NOTIF, value).apply()
 
+    /** The details chosen for a kind of shared card (for example "order_customer"), or [default] if never chosen. */
+    fun cardFields(key: String, default: com.saayu.collection.domain.CardFields): com.saayu.collection.domain.CardFields =
+        if (prefs.contains("card_fields_$key")) com.saayu.collection.domain.CardFields.fromBits(prefs.getInt("card_fields_$key", 0)) else default
+
+    fun setCardFields(key: String, fields: com.saayu.collection.domain.CardFields) {
+        prefs.edit().putInt("card_fields_$key", fields.toBits()).apply()
+    }
+
     private companion object {
         const val KEY_ALERTED = "alerted_order_ids"
         const val KEY_ASKED_NOTIF = "asked_notification_permission"

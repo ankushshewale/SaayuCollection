@@ -221,7 +221,8 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
     val generated = detail?.let { vm.message(it) }.orEmpty()
     var edited by remember(generated) { mutableStateOf(generated) }
     val message = edited
-    val photos by androidx.compose.runtime.produceState(emptyList<java.io.File>(), detail) { value = detail?.let { vm.cards(context, it) }.orEmpty() }
+    val (cardFields, setCardFields) = rememberCardFields("order_wholesaler", com.saayu.collection.domain.CardFields.ORDER_WHOLESALER)
+    val photos by androidx.compose.runtime.produceState(emptyList<java.io.File>(), detail, cardFields) { value = detail?.let { vm.cards(context, it, cardFields) }.orEmpty() }
 
     Scaffold(
         topBar = { BackTopBar("Send to wholesaler", onBack) },
@@ -233,9 +234,9 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Share on WhatsApp", fontWeight = FontWeight.SemiBold) }
                 OutlinedButton(enabled = canSend, onClick = { vm.markSent(onTracking) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text("I sent it: start tracking", fontWeight = FontWeight.SemiBold)
+                    Text("I sent it", fontWeight = FontWeight.SemiBold)
                 }
-                Text("Send the message in WhatsApp, then come back and tap \"I sent it\".", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
+                Text("Send the message in WhatsApp, then come back and tap \"I sent it\". When the wholesaler replies, record it on the order.", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
             }
         },
     ) { padding ->
@@ -274,11 +275,12 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                 minLines = 6,
                 shape = RoundedCornerShape(16.dp),
             )
+            com.saayu.collection.ui.sarees.CardFieldsPicker(cardFields, showCustomer = true, onChange = setCardFields)
             if (photos.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(if (photos.size > 1) "Attach ${photos.size} order cards" else "Attach order card", fontWeight = FontWeight.Bold)
-                        Text("Photo with name, code, color and the customer's delivery address", color = Muted, fontSize = 13.sp)
+                        Text("Photo with the details ticked above", color = Muted, fontSize = 13.sp)
                     }
                     Switch(checked = attach, onCheckedChange = vm::setAttach)
                 }
@@ -300,7 +302,7 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit) {
     var otherCourier by remember { mutableStateOf(false) }
     val detail = d
     val couriers = listOf("DTDC", "India Post", "Delhivery")
-    val expected = detail?.order?.expectedAt?.let { formatDay(it) } ?: "-"
+    val expected = (detail?.order?.expectedAt ?: detail?.let { OrderRules.expectedAt(System.currentTimeMillis(), it.wholesaler?.deliveryDays ?: 6) })?.let { formatDay(it) } ?: "-"
     val customerMessage = detail?.let {
         OrderRules.shippedMessage(it.customer?.name.orEmpty(), it.itemsPhrase, courier.ifBlank { "the courier" }, tracking.ifBlank { "..." }, expected)
     }.orEmpty()
@@ -342,7 +344,7 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit) {
             }
             if (otherCourier) Field("Courier name", courier, vm::setCourier)
             Field("Tracking number", tracking, vm::setTracking)
-            Text("Expected by $expected, as promised in the wholesaler's terms. You get an alert if it passes.", color = Muted, fontSize = 13.sp)
+            Text("Expected by $expected (${detail.wholesaler?.deliveryDays ?: 6} days from shipping). You get an alert if it passes.", color = Muted, fontSize = 13.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Tell the customer on WhatsApp", fontWeight = FontWeight.Bold)
