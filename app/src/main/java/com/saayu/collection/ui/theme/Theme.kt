@@ -1,6 +1,13 @@
 package com.saayu.collection.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -37,7 +44,25 @@ private val colors = lightColorScheme(
     error = Color(0xFF8A1C10),
 )
 
+/** Material's default text is wide and tall; this keeps the letters tight, with a normal line height. */
+private fun tight(t: TextStyle) = t.copy(letterSpacing = 0.sp, lineHeight = 1.3.em)
+
+private val base = Typography()
+private val typography = Typography(
+    displayLarge = tight(base.displayLarge), displayMedium = tight(base.displayMedium), displaySmall = tight(base.displaySmall),
+    headlineLarge = tight(base.headlineLarge), headlineMedium = tight(base.headlineMedium), headlineSmall = tight(base.headlineSmall),
+    titleLarge = tight(base.titleLarge), titleMedium = tight(base.titleMedium), titleSmall = tight(base.titleSmall),
+    bodyLarge = tight(base.bodyLarge), bodyMedium = tight(base.bodyMedium), bodySmall = tight(base.bodySmall),
+    labelLarge = tight(base.labelLarge), labelMedium = tight(base.labelMedium), labelSmall = tight(base.labelSmall),
+)
+
+/** Text is drawn 10% smaller than the phone's font size setting, so the whole app is a little more compact. */
+private const val TEXT_SCALE = 0.9f
+
 @Composable
 fun SaayuTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, content = content)
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * TEXT_SCALE)) {
+        MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    }
 }
