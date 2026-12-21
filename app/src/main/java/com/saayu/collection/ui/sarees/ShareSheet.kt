@@ -1,0 +1,218 @@
+package com.saayu.collection.ui.sarees
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.saayu.collection.data.Saree
+import com.saayu.collection.domain.CustomerMessage
+import com.saayu.collection.ui.theme.Muted
+import com.saayu.collection.ui.theme.Plum
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The one Share button on the saree detail opens this sheet: tick the colors, then choose where it goes.
+ * Status sends the plain photos and videos (caption copied). Customer and wholesaler get label cards:
+ * each photo with the saree name, code and color under it.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val colors by vm.colors.collectAsStateWithLifecycle()
+    val photos by vm.photos.collectAsStateWithLifecycle()
+    val videos by vm.videos.collectAsStateWithLifecycle()
+    val wholesalerNumber by vm.wholesalerNumber.collectAsStateWithLifecycle()
+    val names = colors.map { it.colorName }.distinct()
+    var unpicked by remember { mutableStateOf(setOf<String>()) }
+    var includeVideos by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    val picked = names.filter { it !in unpicked }
+
+    fun specs(): List<CardSpec> = cardSpecs(vm, saree, picked.toSet(), names.size)
+
+    fun shareCards(style: CardStyle, text: String, number: String, toast: String) {
+        if (busy) return
+        busy = true
+        val list = specs()
+        scope.launch {
+            val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, style) }
+            busy = false
+            shareCardsToWhatsApp(context, cards, text, number, toast)
+            onDismiss()
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Share", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            if (names.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (picked.size == names.size) "Colors: all ${names.size}" else "Colors: ${picked.size} of ${names.size}",
+                        color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                    )
+                    if (picked.size != names.size) {
+                        Text("All", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { unpicked = emptySet() })
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    colors.distinctBy { it.colorName }.forEach { c ->
+                        val on = c.colorName in picked
+                        FilterChip(
+                            selected = on,
+                            onClick = {
+                                unpicked = if (on) { if (picked.size > 1) unpicked + c.colorName else unpicked } else unpicked - c.colorName
+                            },
+                            label = { Text(c.colorName) },
+                            leadingIcon = { Swatch(c.colorHex, 18) },
+                        )
+                    }
+                }
+            }
+            if (videos.isNotEmpty()) {
+                FilterChip(
+                    selected = includeVideos,
+                    onClick = { includeVideos = !includeVideos },
+                    label = { Text(if (videos.size == 1) "Include video in Status" else "Include ${videos.size} videos in Status") },
+                    leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                )
+            }
+            if (busy) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Preparing photos\u2026", color = Muted)
+                }
+            }
+            ShareOption(
+                Icons.Filled.Share, "Share to Status",
+                "Photo cards with name, code and color. Caption is copied to paste.",
+            ) {
+                if (!busy) {
+                    busy = true
+                    val list = specs()
+                    val caption = CustomerMessage.statusCaption(saree.name, saree.code, emptyList(), saree.notes)
+                    scope.launch {
+                        val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, CardStyle.CUSTOMER) }
+                        busy = false
+                        val files = cards + if (includeVideos) vm.videoFiles() else emptyList()
+                        shareToWhatsAppStatus(context, files.map { it to caption })
+                        onDismiss()
+                    }
+                }
+            }
+            ShareOption(
+                Icons.Filled.Person, "Share to customer",
+                "Each photo with name, code and color. Details are copied for the last message.",
+            ) {
+                val text = buildString {
+                    append(saree.name)
+                    if (saree.code.isNotBlank()) append("\nCode: ${saree.code}")
+                    if (picked.isNotEmpty()) append("\nAvailable colors: ${picked.joinToString(", ")}")
+                    val details = CustomerMessage.detailsOf(saree.notes)
+                    if (details.isNotBlank()) append("\n\n$details")
+                }
+                shareCards(CardStyle.CUSTOMER, text, "", "Details copied. Paste them as the last message")
+            }
+            ShareOption(
+                Icons.AutoMirrored.Filled.Send, "Share to wholesaler",
+                "Each photo with name, code and color, to check availability.",
+            ) {
+                shareCards(
+                    CardStyle.WHOLESALER, "Is this saree available in these colors?", wholesalerNumber,
+                    "Message copied. Paste it in the chat if it does not appear",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareOption(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(icon, contentDescription = null, tint = Plum, modifier = Modifier.size(22.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text(subtitle, color = Muted, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/**
+ * One card per photo of the ticked colors. A photo with two colors shows both. When a typed color
+ * (one without a photo) is ticked, or every color is ticked, photos that have no color go in too.
+ */
+private fun cardSpecs(vm: SareeDetailViewModel, saree: Saree, picked: Set<String>, colorCount: Int): List<CardSpec> {
+    val colors = vm.colors.value
+    val byPhoto = colors.filter { it.photoPath.isNotBlank() }.groupBy { it.photoPath }
+    val typedPicked = colors.any { it.photoPath.isBlank() && it.colorName in picked }
+    val allPicked = picked.size == colorCount
+    return vm.photos.value.mapNotNull { p ->
+        val file = vm.photoFile(p.filePath)
+        if (!file.exists()) return@mapNotNull null
+        val own = byPhoto[p.filePath].orEmpty()
+        val chosen = own.filter { it.colorName in picked }
+        val shown = when {
+            chosen.isNotEmpty() -> chosen
+            own.isNotEmpty() && typedPicked -> own
+            own.isEmpty() && (typedPicked || allPicked || colorCount == 0) -> own
+            else -> return@mapNotNull null
+        }
+        CardSpec(
+            photo = file,
+            name = saree.name,
+            code = saree.code,
+            color = shown.map { it.colorName }.distinct().joinToString(" + "),
+            colorHex = shown.firstOrNull()?.colorHex.orEmpty(),
+        )
+    }
+}

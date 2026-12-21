@@ -27,16 +27,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class SareeFilter(val label: String) {
-    ALL("All"),
-    AVAILABLE("Available"),
-    SOLD_OUT("Sold out"),
-    NOT_POSTED("Not posted yet"),
+enum class SareeSort(val label: String) {
+    NEWEST("Newest first"),
+    PRICE_LOW("Price: low to high"),
+    PRICE_HIGH("Price: high to low"),
+    NAME("Name A to Z"),
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -58,29 +59,22 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
-    private val _filter = MutableStateFlow(SareeFilter.ALL)
-    val filter: StateFlow<SareeFilter> = _filter.asStateFlow()
+    private val _sort = MutableStateFlow(SareeSort.NEWEST)
+    val sort: StateFlow<SareeSort> = _sort.asStateFlow()
 
-    val totalCount: StateFlow<Int> = allSarees.combine(_query) { list, _ -> list.size }
+    val totalCount: StateFlow<Int> = allSarees.map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val availableCount: StateFlow<Int> = allSarees.combine(_query) { list, _ ->
-        list.count { it.status == SareeStatus.AVAILABLE }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    val sarees: StateFlow<List<Saree>> = combine(allSarees, _query, _filter) { list, q, f ->
-        list.filter { s ->
-            val matchesFilter = when (f) {
-                SareeFilter.ALL -> true
-                SareeFilter.AVAILABLE -> s.status == SareeStatus.AVAILABLE
-                SareeFilter.SOLD_OUT -> s.status == SareeStatus.SOLD_OUT
-                SareeFilter.NOT_POSTED -> s.status == SareeStatus.NOT_POSTED
-            }
-            val text = q.trim()
-            val matchesQuery = text.isEmpty() ||
-                s.name.contains(text, ignoreCase = true) ||
-                s.code.contains(text, ignoreCase = true)
-            matchesFilter && matchesQuery
+    val sarees: StateFlow<List<Saree>> = combine(allSarees, _query, _sort) { list, q, sort ->
+        val text = q.trim()
+        val matches = list.filter { s ->
+            text.isEmpty() || s.name.contains(text, ignoreCase = true) || s.code.contains(text, ignoreCase = true)
+        }
+        when (sort) {
+            SareeSort.NEWEST -> matches
+            SareeSort.PRICE_LOW -> matches.sortedBy { it.sellingPrice }
+            SareeSort.PRICE_HIGH -> matches.sortedByDescending { it.sellingPrice }
+            SareeSort.NAME -> matches.sortedBy { it.name.lowercase() }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -88,8 +82,34 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
         _query.value = value
     }
 
-    fun setFilter(value: SareeFilter) {
-        _filter.value = value
+    fun setSort(value: SareeSort) {
+        _sort.value = value
+    }
+
+    /** Marks the chosen sarees sold out. */
+    fun markSold(ids: Set<Long>) {
+        viewModelScope.launch {
+            allSarees.value.filter { it.id in ids }.forEach { c.sarees.update(it.copy(status = SareeStatus.SOLD_OUT)) }
+        }
+    }
+
+    /**
+     * Photos and Status caption for the chosen sarees, in list order. With several sarees the
+     * captions are joined with a divider line. Never includes the price.
+     */
+    fun statusShare(ids: Set<Long>, onReady: (List<Pair<java.io.File, String>>) -> Unit) {
+        viewModelScope.launch {
+            val chosen = sarees.value.filter { it.id in ids }
+            val items = mutableListOf<Pair<java.io.File, String>>()
+            for (s in chosen) {
+                val names = c.sareeColors.observe(s.id).first().map { it.colorName }.distinct()
+                val caption = CustomerMessage.statusCaption(s.name, s.code, emptyList(), s.notes)
+                val files = c.sareePhotos.observe(s.id).first().map { c.photos.file(it.filePath) } +
+                    c.sareeVideos.observe(s.id).first().map { c.videos.file(it.filePath) }
+                items += files.filter { it.exists() }.map { it to caption }
+            }
+            onReady(items)
+        }
     }
 }
 
@@ -383,6 +403,7 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
     val saree: StateFlow<Saree?> = c.sarees.observeOne(sareeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val wholesalerNumber = MutableStateFlow("")
     val wholesalerName = MutableStateFlow("")
 
     /** The wholesaler's terms and conditions, shared separately from the price message. */
@@ -429,10 +450,14 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
 
     fun videoFile(v: SareeVideo): java.io.File = c.videos.file(v.filePath)
 
+    fun photoFile(path: String): java.io.File = c.photos.file(path)
+
     init {
         viewModelScope.launch {
             val s = c.sarees.get(sareeId) ?: return@launch
-            wholesalerName.value = c.wholesalers.get(s.wholesalerId)?.name.orEmpty()
+            val w = c.wholesalers.get(s.wholesalerId)
+            wholesalerName.value = w?.name.orEmpty()
+            wholesalerNumber.value = w?.whatsappNumber.orEmpty()
         }
     }
 

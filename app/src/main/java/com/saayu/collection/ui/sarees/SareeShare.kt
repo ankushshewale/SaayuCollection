@@ -12,22 +12,23 @@ import java.io.File
 private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
 
 /**
- * Opens WhatsApp with the saree photos ready to post. WhatsApp cannot be told to post to Status
- * by itself, so Saayu picks "My status" on the screen that opens. The caption has the saree name,
- * code and colors, never the price. WhatsApp often drops text sent with several photos, so the
- * caption is also copied to the clipboard to paste into the caption box.
+ * Opens WhatsApp with all the photos and videos in one share, ready to post. WhatsApp drops any text sent
+ * with several files (it then opens its text composer and loses the media), so the caption is copied to the
+ * clipboard instead: long-press the caption box and Paste. With several sarees the captions are joined.
  */
-fun shareToWhatsAppStatus(context: Context, photos: List<File>, caption: String) {
-    if (photos.isEmpty()) {
+fun shareToWhatsAppStatus(context: Context, items: List<Pair<File, String>>) {
+    if (items.isEmpty()) {
         Toast.makeText(context, "Add photos or videos to this saree first", Toast.LENGTH_SHORT).show()
         return
     }
-    val uris = ArrayList(photos.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
+    val files = items.map { it.first }
+    val caption = items.map { it.second }.distinct().joinToString("\n\n\u2014\u2014\u2014\n\n")
+    val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
+    val allPhotos = files.all { it.extension.lowercase() == "jpg" }
+    val allVideos = files.none { it.extension.lowercase() == "jpg" }
     fun intent(pkg: String?) = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-        val allVideo = photos.all { it.extension.lowercase() != "jpg" }
-        type = if (photos.all { it.extension.lowercase() == "jpg" }) "image/jpeg" else if (allVideo) "video/*" else "*/*"
+        type = if (allPhotos) "image/jpeg" else if (allVideos) "video/*" else "*/*"
         putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-        putExtra(Intent.EXTRA_TEXT, caption)
         clipData = ClipData.newRawUri("", uris.first()).also { cd -> uris.drop(1).forEach { cd.addItem(ClipData.Item(it)) } }
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         pkg?.let { setPackage(it) }
@@ -35,6 +36,46 @@ fun shareToWhatsAppStatus(context: Context, photos: List<File>, caption: String)
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("Saree details", caption))
     Toast.makeText(context, "Details copied. Paste them as the caption", Toast.LENGTH_LONG).show()
+    for (pkg in WHATSAPP_PACKAGES) {
+        try {
+            context.startActivity(intent(pkg))
+            return
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
+    context.startActivity(Intent.createChooser(intent(null), "Share saree"))
+}
+
+/**
+ * Shares label cards to WhatsApp. With a number the chat opens directly, otherwise Saayu picks the chat.
+ * Text sent with several images makes WhatsApp lose the images, so [text] is copied to the clipboard
+ * to paste as the last message. A single card carries the text as its caption as well.
+ */
+fun shareCardsToWhatsApp(context: Context, cards: List<File>, text: String, number: String = "", copiedToast: String) {
+    if (cards.isEmpty()) {
+        Toast.makeText(context, "No photos to share", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val uris = ArrayList(cards.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
+    val wa = com.saayu.collection.domain.OrderRules.whatsappNumber(number)
+    fun intent(pkg: String?) = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "image/jpeg"
+        if (uris.size == 1) {
+            putExtra(Intent.EXTRA_STREAM, uris.first())
+            if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
+        } else {
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        }
+        clipData = ClipData.newRawUri("", uris.first()).also { cd -> uris.drop(1).forEach { cd.addItem(ClipData.Item(it)) } }
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (wa.isNotEmpty() && pkg != null) putExtra("jid", "$wa@s.whatsapp.net")
+        pkg?.let { setPackage(it) }
+    }
+    if (text.isNotBlank()) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Saree message", text))
+        Toast.makeText(context, copiedToast, Toast.LENGTH_LONG).show()
+    }
     for (pkg in WHATSAPP_PACKAGES) {
         try {
             context.startActivity(intent(pkg))

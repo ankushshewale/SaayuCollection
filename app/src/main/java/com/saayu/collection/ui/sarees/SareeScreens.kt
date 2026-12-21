@@ -8,6 +8,11 @@ import com.saayu.collection.data.SareeVideo
 import com.saayu.collection.data.VideoStore
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.graphics.luminance
@@ -29,6 +34,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -36,6 +42,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
@@ -134,7 +141,8 @@ fun WholesalerChip(name: String, onClick: () -> Unit) {
     }
 }
 
-/** The Sarees tab: search, filters and a two column grid. */
+/** The Sarees tab: search, sort, a list or grid of photos with the price on them, and bulk selection. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SareesScreen(
     onSwitchWholesaler: () -> Unit,
@@ -145,101 +153,312 @@ fun SareesScreen(
     val sarees by vm.sarees.collectAsStateWithLifecycle()
     val name by vm.wholesalerName.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
-    val filter by vm.filter.collectAsStateWithLifecycle()
+    val sort by vm.sort.collectAsStateWithLifecycle()
     val total by vm.totalCount.collectAsStateWithLifecycle()
     val covers by vm.covers.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    var gridView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<Long>()) }
+    var sortMenu by remember { mutableStateOf(false) }
+    val chosen = selected.filter { id -> sarees.any { it.id == id } }.toSet()
+    val selecting = chosen.isNotEmpty()
+
+    androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
+
+    fun shareToStatus(ids: Set<Long>) {
+        vm.statusShare(ids) { items -> shareToWhatsAppStatus(context, items) }
+    }
 
     // The tab bar scaffold already pads for the system bars.
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onAddSaree,
-                containerColor = Plum,
-                contentColor = Color.White,
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Add saree") },
-            )
+            if (!selecting) {
+                androidx.compose.material3.FloatingActionButton(
+                    onClick = onAddSaree,
+                    containerColor = Plum,
+                    contentColor = Color.White,
+                ) { Icon(Icons.Filled.Add, contentDescription = "Add saree") }
+            }
         },
-    ) { padding ->
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.padding(padding),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(span = { GridItemSpan(2) }) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sarees", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    WholesalerChip(name, onSwitchWholesaler)
+        bottomBar = {
+            if (selecting) {
+                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { shareToStatus(chosen) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Share ${chosen.size} to Status", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                vm.markSold(chosen)
+                                selected = emptySet()
+                            },
+                            modifier = Modifier.height(48.dp),
+                        ) { Text("Mark sold", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                    }
                 }
             }
-            item(span = { GridItemSpan(2) }) {
-                Field("Search name or code", query, vm::setQuery)
-            }
-            item(span = { GridItemSpan(2) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    lazyItems(SareeFilter.entries.toList()) { f ->
-                        FilterChip(
-                            selected = filter == f,
-                            onClick = { vm.setFilter(f) },
-                            label = { Text(if (f == SareeFilter.ALL) "All $total" else f.label) },
+        },
+    ) { padding ->
+        val columns = if (gridView) 2 else 1
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier.padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 96.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (selecting) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Blush),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { selected = emptySet() }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cancel selection")
+                        }
+                        Text("${chosen.size} selected", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { selected = sarees.map { it.id }.toSet() }) { Text("Select all") }
+                    }
+                }
+            } else {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sarees", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        WholesalerChip(name, onSwitchWholesaler)
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = vm::setQuery,
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("Search name or code") },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Muted) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(999.dp),
                         )
+                        Box(Modifier.padding(start = 8.dp)) {
+                            Surface(
+                                onClick = { sortMenu = true },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.size(52.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Tune, contentDescription = "Sort", tint = Plum)
+                                }
+                            }
+                            androidx.compose.material3.DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                SareeSort.entries.forEach { option ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                option.label,
+                                                fontWeight = if (option == sort) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        onClick = {
+                                            vm.setSort(option)
+                                            sortMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "$total ${if (total == 1) "saree" else "sarees"} \u00B7 ${sort.label.lowercase()}",
+                            color = Muted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ViewToggle(Icons.AutoMirrored.Filled.ViewList, "List view", !gridView) { gridView = false }
+                        ViewToggle(Icons.Filled.GridView, "Grid view", gridView) { gridView = true }
                     }
                 }
             }
             if (sarees.isEmpty()) {
-                item(span = { GridItemSpan(2) }) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        if (total == 0) "No sarees yet. Tap Add saree and paste the wholesaler's WhatsApp message."
+                        if (total == 0) "No sarees yet. Tap + and paste the wholesaler's WhatsApp message."
                         else "No sarees match your search.",
                         color = Muted,
                         modifier = Modifier.padding(vertical = 24.dp),
                     )
                 }
             }
-            items(sarees, key = { it.id }) { saree -> SareeCard(saree, covers[saree.id]) { onOpenSaree(saree.id) } }
+            items(sarees, key = { it.id }) { saree ->
+                val isSelected = saree.id in chosen
+                val onTap = {
+                    if (selecting) selected = if (isSelected) chosen - saree.id else chosen + saree.id
+                    else onOpenSaree(saree.id)
+                }
+                val onHold = { selected = chosen + saree.id }
+                val onShare = { shareToStatus(setOf(saree.id)) }
+                if (gridView) SareeGridCard(saree, covers[saree.id], selecting, isSelected, onTap, onHold, onShare)
+                else SareeRow(saree, covers[saree.id], selecting, isSelected, onTap, onHold, onShare)
+            }
         }
     }
 }
 
 @Composable
-private fun SareeCard(saree: Saree, cover: String?, onClick: () -> Unit) {
-    Card(
+private fun ViewToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    Surface(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = if (on) Blush else Color.Transparent,
+        modifier = Modifier.padding(start = 4.dp).size(width = 44.dp, height = 40.dp),
     ) {
-        if (cover != null) {
-            PhotoImage(cover, Modifier.fillMaxWidth().aspectRatio(1.2f))
-        } else {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.2f)
-                    .background(Blush),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(saree.name.take(1).uppercase(), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Plum)
-            }
-        }
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(saree.name, fontWeight = FontWeight.Bold, maxLines = 2, fontSize = 14.sp)
-            if (saree.code.isNotBlank()) Text("Code ${saree.code}", color = Muted, fontSize = 12.sp)
-            Text(
-                Pricing.rupees(saree.sellingPrice),
-                fontWeight = FontWeight.Bold,
-                color = PlumDark,
-                fontSize = 16.sp,
-            )
-            Text("Cost ${Pricing.rupees(saree.wholesalePrice)}", color = Muted, fontSize = 12.sp)
-            SareeStatusPill(saree.status)
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = if (on) Plum else Muted)
         }
     }
 }
+
+/** The saree photo (or its first letter), with the selling price on it and a check when selecting. */
+@Composable
+private fun SareePhoto(saree: Saree, cover: String?, selecting: Boolean, selected: Boolean, modifier: Modifier) {
+    Box(modifier) {
+        if (cover != null) {
+            PhotoImage(cover, Modifier.fillMaxSize())
+        } else {
+            Box(Modifier.fillMaxSize().background(Blush), contentAlignment = Alignment.Center) {
+                Text(saree.name.take(1).uppercase(), fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Plum)
+            }
+        }
+        Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+        ) {
+            Text(
+                Pricing.rupees(saree.sellingPrice),
+                color = PlumDark,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        if (selecting) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) Plum else Color.Black.copy(alpha = 0.25f))
+                    .border(2.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SareeRow(
+    saree: Saree, cover: String?, selecting: Boolean, selected: Boolean,
+    onClick: () -> Unit, onLongClick: () -> Unit, onShare: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) Color(0xFFFBF1F6) else MaterialTheme.colorScheme.surface,
+        border = if (selected) BorderStroke(2.dp, Plum) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            SareePhoto(saree, cover, selecting, selected, Modifier.size(width = 88.dp, height = 110.dp).clip(RoundedCornerShape(12.dp)))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(
+                    saree.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                if (saree.code.isNotBlank()) Text("Code ${saree.code}", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("Cost ${Pricing.rupees(saree.wholesalePrice)}", color = Muted, fontSize = 13.sp)
+                Text("Profit ${Pricing.rupees(saree.margin)}", color = ProfitGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            if (!selecting) {
+                Surface(
+                    onClick = onShare,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Share, contentDescription = "Share to Status", tint = Plum, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SareeGridCard(
+    saree: Saree, cover: String?, selecting: Boolean, selected: Boolean,
+    onClick: () -> Unit, onLongClick: () -> Unit, onShare: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) Color(0xFFFBF1F6) else MaterialTheme.colorScheme.surface,
+        border = if (selected) BorderStroke(2.dp, Plum) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Column {
+            Box {
+                SareePhoto(saree, cover, selecting, selected, Modifier.fillMaxWidth().aspectRatio(0.8f))
+                if (!selecting) {
+                    Surface(
+                        onClick = onShare,
+                        shape = CircleShape,
+                        color = Color.White,
+                        shadowElevation = 3.dp,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Share, contentDescription = "Share to Status", tint = Plum, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(
+                    saree.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, minLines = 2, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text(saree.code.ifBlank { "No code" }, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text("+${Pricing.rupees(saree.margin)}", color = ProfitGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+private val ProfitGreen = Color(0xFF1E6B45)
 
 @Composable
 fun PasteMessageScreen(onBack: () -> Unit, onContinue: () -> Unit) {
@@ -452,18 +671,11 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
     val terms by vm.terms.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
-    var unpicked by remember { mutableStateOf(setOf<String>()) }
+    var showShare by remember { mutableStateOf(false) }
     var viewerAt by remember { mutableStateOf<Int?>(null) }
     var fullscreenVideo by remember { mutableStateOf<java.io.File?>(null) }
-    var includeVideos by remember { mutableStateOf(true) }
     val s = saree
-    val allNames = sareeColors.map { it.colorName }.distinct()
-    val pickedNames = allNames.filter { it !in unpicked }
-    fun chosenFiles(): List<java.io.File> =
-        if (pickedNames.size == allNames.size) vm.photoFiles()
-        else vm.photoFilesFor(sareeColors.filter { it.colorName in pickedNames })
-    /** Photos of the chosen colors, plus the videos when "Include videos" is on. */
-    fun shareFiles(): List<java.io.File> = chosenFiles() + if (includeVideos) vm.videoFiles() else emptyList()
+    if (showShare && s != null) ShareSheet(vm, s, onDismiss = { showShare = false })
 
     @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     Scaffold(
@@ -501,20 +713,12 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Button(
-                            onClick = {
-                                val caption = CustomerMessage.statusCaption(s.name, s.code, pickedNames, s.notes)
-                                shareToWhatsAppStatus(context, shareFiles(), caption)
-                            },
-                            modifier = Modifier.weight(1.4f).height(48.dp),
+                            onClick = { showShare = true },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
                             Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Share to Status", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("  Share", fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
-                        OutlinedButton(
-                            onClick = { shareToWhatsAppStatus(context, shareFiles(), message) },
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) { Text("To customer", fontWeight = FontWeight.SemiBold, maxLines = 1) }
                     }
                 }
             }
@@ -544,28 +748,15 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                     onFullscreen = { fullscreenVideo = it },
                 )
             }
-            if (videos.isNotEmpty()) {
-                FilterChip(
-                    selected = includeVideos,
-                    onClick = { includeVideos = !includeVideos },
-                    label = { Text(if (videos.size == 1) "Include video when sharing" else "Include ${videos.size} videos when sharing") },
-                    leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                )
-            }
-            if (allNames.isNotEmpty()) {
-                // Tick the colors to share; tapping a swatch also shows that color's photo.
+            if (sareeColors.isNotEmpty()) {
+                // Tapping a color only shows that color's photo. What to share is chosen in the Share sheet.
                 ColorSwatches(
                     colors = sareeColors.distinctBy { it.colorName },
-                    picked = pickedNames.toSet(),
                     shownPhoto = photoPaths.getOrNull(pager.currentPage),
-                    onToggle = { c ->
-                        val on = c.colorName in unpicked
-                        if (on) unpicked = unpicked - c.colorName
-                        else if (pickedNames.size > 1) unpicked = unpicked + c.colorName
+                    onTap = { c ->
                         val index = photoPaths.indexOf(c.photoPath)
-                        if (on && index >= 0) scope.launch { pager.animateScrollToPage(index) }
+                        if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
                     },
-                    onAll = { unpicked = emptySet() },
                 )
             }
             Card(
@@ -652,7 +843,22 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
     }
 
     viewerAt?.let { start ->
-        PhotoViewer(photos.map { it.filePath }, start, onClose = { viewerAt = null })
+        val app = context.applicationContext as com.saayu.collection.SaayuApp
+        val wholesalerNumber by vm.wholesalerNumber.collectAsStateWithLifecycle()
+        val colorNames = photos.map { p -> sareeColors.filter { it.photoPath == p.filePath }.map { it.colorName }.distinct().joinToString(", ") }
+        PhotoViewer(
+            photos.map { it.filePath }, colorNames, start, onClose = { viewerAt = null },
+            onSave = { path, color ->
+                val ok = savePhotoToGallery(context, app.container.photos.file(path), listOf(s?.name.orEmpty(), color).filter { it.isNotBlank() }.joinToString(" "))
+                android.widget.Toast.makeText(context, if (ok) "Saved to Pictures/Saayu's Collection" else "Could not save the photo", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onShareCustomer = { path, color ->
+                com.saayu.collection.ui.orders.openWhatsApp(context, "", photoDetails(s, color, forWholesaler = false), app.container.photos.file(path))
+            },
+            onShareWholesaler = { path, color ->
+                com.saayu.collection.ui.orders.openWhatsApp(context, wholesalerNumber, photoDetails(s, color, forWholesaler = true), app.container.photos.file(path))
+            },
+        )
     }
 
     fullscreenVideo?.let { f -> VideoViewer(f, onClose = { fullscreenVideo = null }) }
@@ -936,29 +1142,82 @@ private fun VideoViewer(file: java.io.File, onClose: () -> Unit) {
     }
 }
 
-/** Full-screen photos: swipe between them, pinch or double tap to zoom. */
+/**
+ * The words sent with one photo: name, code, color and details. The customer gets the selling price;
+ * the wholesaler gets only the wholesale price, so neither ever sees the other's number.
+ */
+private fun photoDetails(s: Saree?, color: String, forWholesaler: Boolean): String {
+    if (s == null) return ""
+    val details = CustomerMessage.detailsOf(s.notes)
+    return buildList {
+        add(s.name)
+        if (s.code.isNotBlank()) add("Code: ${s.code}")
+        if (color.isNotBlank()) add("Color: $color")
+        if (details.isNotBlank()) add("\n$details")
+        add("\nPrice: \u20B9${if (forWholesaler) s.wholesalePrice else s.sellingPrice}")
+    }.joinToString("\n")
+}
+
+/** Full-screen photos: swipe between them, pinch or double tap to zoom. Shows the color name, with save and share. */
 @Composable
-private fun PhotoViewer(paths: List<String>, start: Int, onClose: () -> Unit) {
+private fun PhotoViewer(
+    paths: List<String>,
+    colorNames: List<String>,
+    start: Int,
+    onClose: () -> Unit,
+    onSave: (path: String, color: String) -> Unit,
+    onShareCustomer: (path: String, color: String) -> Unit,
+    onShareWholesaler: (path: String, color: String) -> Unit,
+) {
+    var shareMenu by remember { mutableStateOf(false) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val state = rememberPagerState(initialPage = start.coerceIn(0, (paths.size - 1).coerceAtLeast(0))) { paths.size }
+        val page = state.currentPage.coerceIn(0, (paths.size - 1).coerceAtLeast(0))
+        val color = colorNames.getOrNull(page).orEmpty()
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(state, Modifier.fillMaxSize()) { page ->
-                ZoomableImage(paths[page])
+            HorizontalPager(state, Modifier.fillMaxSize()) { p ->
+                ZoomableImage(paths[p])
             }
             IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
             }
             if (paths.size > 1) {
                 Text(
-                    "${state.currentPage + 1} / ${paths.size}",
+                    "${page + 1} / ${paths.size}",
                     color = Color.White,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp),
                 )
             }
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(color.ifBlank { "Photo ${page + 1}" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                IconButton(onClick = { onSave(paths[page], color) }) {
+                    Icon(Icons.Filled.Download, contentDescription = "Save to gallery", tint = Color.White)
+                }
+                IconButton(onClick = { shareMenu = true }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Share", tint = Color.White)
+                }
+            }
+        }
+        if (shareMenu) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { shareMenu = false },
+                title = { Text(if (color.isBlank()) "Share this photo" else "Share $color photo") },
+                text = { Text("The customer gets the selling price. The wholesaler gets only the wholesale price.") },
+                confirmButton = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        TextButton(onClick = { shareMenu = false; onShareCustomer(paths[page], color) }) { Text("To customer") }
+                        TextButton(onClick = { shareMenu = false; onShareWholesaler(paths[page], color) }) { Text("To wholesaler") }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { shareMenu = false }) { Text("Cancel") } },
+            )
         }
     }
 }
@@ -1027,7 +1286,7 @@ private fun swatchColor(hex: String): Color? =
     SareeColors.parseHex(hex)?.let { Color(0xFF000000.toInt() or it) }
 
 @Composable
-private fun Swatch(hex: String, size: Int = 18) {
+internal fun Swatch(hex: String, size: Int = 18) {
     val c = swatchColor(hex)
     Box(
         Modifier
@@ -1176,41 +1435,29 @@ private fun PhotoColorRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColorSwatches(
     colors: List<SareeColor>,
-    picked: Set<String>,
     shownPhoto: String?,
-    onToggle: (SareeColor) -> Unit,
-    onAll: () -> Unit,
+    onTap: (SareeColor) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            colors.forEach { c ->
-                val on = c.colorName in picked
-                val shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+        colors.forEach { c ->
+            val shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto
+            Column(Modifier.width(60.dp).clickable { onTap(c) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Box(
                     Modifier
                         .size(40.dp)
                         .border(if (shown) 2.dp else 0.dp, if (shown) Plum else Color.Transparent, CircleShape)
-                        .padding(4.dp)
-                        .clickable { onToggle(c) },
+                        .padding(4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Swatch(c.colorHex, 32)
-                    if (on) {
-                        val dark = (swatchColor(c.colorHex)?.luminance() ?: 1f) < 0.6f
-                        Icon(Icons.Filled.Check, contentDescription = "Selected", tint = if (dark) Color.White else Color.Black, modifier = Modifier.size(18.dp))
-                    }
                 }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val text = if (picked.size == colors.size) "Sharing all ${colors.size} colors" else "Sharing ${picked.joinToString(", ")}"
-            Text(text, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (picked.size != colors.size) {
-                Text("All", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { onAll() }.padding(start = 12.dp))
+                Text(
+                    c.colorName, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    color = if (shown) Plum else Muted, fontWeight = if (shown) FontWeight.Bold else FontWeight.Normal,
+                )
             }
         }
     }
