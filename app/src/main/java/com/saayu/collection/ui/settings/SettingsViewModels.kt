@@ -79,11 +79,10 @@ class LedgerViewModel(private val c: AppContainer, private val wholesalerId: Lon
 
     /** Records one payment to the wholesaler for each ticked order, for what is still owed on it. */
     fun markPaid(onDone: () -> Unit) {
-        val rows = owing.value.filter { it.order.id in selected.value }
-        if (rows.isEmpty()) return
+        val ids = owing.value.filter { it.order.id in selected.value }.map { it.order.id }
+        if (ids.isEmpty()) return
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            rows.forEach { c.payments.insert(Payment(orderId = it.order.id, direction = PaymentDirection.OUT, amount = it.owed, method = _method.value, paidAt = now)) }
+            c.wholesalerService.markPaid(wholesalerId, ids, _method.value)
             onDone()
         }
     }

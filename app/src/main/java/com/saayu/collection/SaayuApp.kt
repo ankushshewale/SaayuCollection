@@ -44,6 +44,7 @@ class AppContainer(context: Context) {
     val backup = BackupManager(context, database, settings)
     /** The one place that saves and deletes sarees; the phone screens and the laptop view both use it. */
     val orderService = com.saayu.collection.data.OrderService(database, cart) { settings.ownerMobile.value }
+    val wholesalerService = com.saayu.collection.data.WholesalerService(database)
     val customerService = com.saayu.collection.data.CustomerService(database)
     val sareeService = com.saayu.collection.data.SareeService(database, photos, videos, com.saayu.collection.data.WebUploads(context))
 

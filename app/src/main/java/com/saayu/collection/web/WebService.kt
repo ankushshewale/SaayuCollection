@@ -73,6 +73,7 @@ class WebService : Service() {
                 SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext)),
                 CustomersApi(container.customerService),
                 OrdersApi(container.orderService, container.photos),
+                WholesalersApi(container.wholesalerService),
             ),
         )
         val http = LocalHttpServer({ WebGuard.isHomeAddress(it) }, app::maxBody) { app.handle(it) }

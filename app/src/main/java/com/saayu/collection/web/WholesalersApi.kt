@@ -1,0 +1,80 @@
+package com.saayu.collection.web
+
+import com.saayu.collection.data.PayMethod
+import com.saayu.collection.data.WholesalerDraft
+import com.saayu.collection.data.WholesalerLedger
+import com.saayu.collection.data.WholesalerResult
+import com.saayu.collection.data.WholesalerService
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The wholesaler pages' API: list with what is owed, details, save, remove, and paying what is owed. */
+class WholesalersApi(private val service: WholesalerService) : ApiHandler {
+
+    override suspend fun handle(request: HttpRequest): HttpResponse? {
+        val p = request.path
+        val m = request.method
+        return when {
+            m == "GET" && p == "/api/wholesaler-overview" -> overview()
+            m == "POST" && p == "/api/wholesalers" -> save(0, request)
+            p.startsWith("/api/wholesalers/") -> one(request)
+            else -> null
+        }
+    }
+
+    private suspend fun overview(): HttpResponse {
+        val arr = JSONArray()
+        service.overview().forEach {
+            arr.put(JSONObject().put("id", it.wholesaler.id).put("name", it.wholesaler.name).put("whatsapp", it.wholesaler.whatsappNumber)
+                .put("deliveryDays", it.wholesaler.deliveryDays).put("margin", it.wholesaler.defaultMargin).put("freeShipping", it.wholesaler.freeShipping)
+                .put("sareeCount", it.sareeCount).put("owed", it.owed))
+        }
+        return json(JSONObject().put("wholesalers", arr))
+    }
+
+    private suspend fun one(request: HttpRequest): HttpResponse? {
+        val parts = request.path.removePrefix("/api/wholesalers/").split('/')
+        val id = parts[0].toLongOrNull() ?: return null
+        val m = request.method
+        return when {
+            parts.size == 1 && m == "GET" -> service.ledger(id)?.takeIf { !it.wholesaler.isArchived }?.let { json(ledgerJson(it)) } ?: err(404, "Wholesaler not found")
+            parts.size == 1 && m == "PUT" -> save(id, request)
+            parts.size == 1 && m == "DELETE" -> if (service.ledger(id)?.wholesaler?.isArchived == false && service.archive(id)) ok() else err(404, "Wholesaler not found")
+            parts.size == 2 && parts[1] == "pay" && m == "POST" -> pay(id, request)
+            else -> null
+        }
+    }
+
+    private fun ledgerJson(l: WholesalerLedger): JSONObject {
+        val w = l.wholesaler
+        val owing = JSONArray()
+        l.owing.forEach { owing.put(JSONObject().put("orderId", it.order.id).put("customerName", it.customerName).put("sareeName", it.sareeName).put("owed", it.owed).put("sentAt", it.order.sentToWholesalerAt ?: JSONObject.NULL)) }
+        val history = JSONArray()
+        l.history.forEach { history.put(JSONObject().put("id", it.payment.id).put("orderId", it.payment.orderId).put("amount", it.payment.amount).put("method", it.payment.method.name).put("paidAt", it.payment.paidAt).put("sareeName", it.sareeName).put("customerName", it.customerName)) }
+        return JSONObject().put("id", w.id).put("name", w.name).put("whatsapp", w.whatsappNumber).put("deliveryDays", w.deliveryDays).put("margin", w.defaultMargin)
+            .put("freeShipping", w.freeShipping).put("sareeCount", l.sareeCount).put("totalOwed", l.totalOwed).put("paidThisMonth", l.paidThisMonth)
+            .put("owing", owing).put("history", history)
+    }
+
+    private suspend fun save(id: Long, request: HttpRequest): HttpResponse {
+        val b = body(request)
+        val draft = WholesalerDraft(id, b.optString("name", ""), b.optString("whatsapp", ""), b.optInt("deliveryDays", 6), b.optInt("margin", 200), b.optBoolean("freeShipping", true))
+        return when (val r = service.save(draft)) {
+            is WholesalerResult.Saved -> json(JSONObject().put("id", r.id))
+            is WholesalerResult.Invalid -> err(if (r.message.endsWith("removed")) 404 else 400, r.message)
+        }
+    }
+
+    private suspend fun pay(id: Long, request: HttpRequest): HttpResponse {
+        val b = body(request)
+        val ids = b.optJSONArray("orderIds")?.let { a -> (0 until a.length()).map { a.getLong(it) } }.orEmpty()
+        val method = runCatching { PayMethod.valueOf(b.optString("method", "UPI")) }.getOrDefault(PayMethod.UPI)
+        val paid = service.markPaid(id, ids, method) ?: return err(409, "Nothing is due on those orders any more. Reload the page.")
+        return json(JSONObject().put("paid", paid))
+    }
+
+    private fun body(request: HttpRequest): JSONObject = JSONObject(String(request.body, Charsets.UTF_8).ifBlank { "{}" })
+    private fun json(o: JSONObject) = HttpResponse.json(200, o.toString())
+    private fun ok() = HttpResponse.json(200, """{"ok":true}""")
+    private fun err(status: Int, message: String) = HttpResponse.json(status, JSONObject().put("error", message).toString())
+}

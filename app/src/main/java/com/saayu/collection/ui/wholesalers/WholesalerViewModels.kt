@@ -73,47 +73,27 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
             return
         }
         viewModelScope.launch {
-            val days = f.deliveryDays.toIntOrNull() ?: 6
-            val margin = f.margin.toIntOrNull() ?: 0
-            // Re-read so terms saved on the Terms screen are not overwritten by this form's old copy.
-            val existing = loaded?.let { c.wholesalers.get(it.id) }
-            val savedId = if (existing == null) {
-                val newId = c.wholesalers.insert(
-                    Wholesaler(
-                        name = f.name.trim(),
-                        whatsappNumber = f.whatsapp.trim(),
-                        deliveryDays = days,
-                        defaultMargin = margin,
-                        freeShipping = f.freeShipping,
-                    ),
-                )
-                if (c.settings.currentWholesalerId.value == 0L && c.wholesalers.getActive().size == 1) {
-                    c.settings.setCurrentWholesaler(newId)
+            val draft = com.saayu.collection.data.WholesalerDraft(
+                id = loaded?.id ?: 0L, name = f.name, whatsapp = f.whatsapp, deliveryDays = f.deliveryDays.toIntOrNull() ?: 6,
+                margin = f.margin.toIntOrNull() ?: 0, freeShipping = f.freeShipping,
+            )
+            when (val r = c.wholesalerService.save(draft)) {
+                is com.saayu.collection.data.WholesalerResult.Invalid -> _error.value = r.message
+                is com.saayu.collection.data.WholesalerResult.Saved -> {
+                    if (draft.id == 0L && c.settings.currentWholesalerId.value == 0L && c.wholesalers.getActive().size == 1) c.settings.setCurrentWholesaler(r.id)
+                    onDone(r.id)
                 }
-                newId
-            } else {
-                c.wholesalers.update(
-                    existing.copy(
-                        name = f.name.trim(),
-                        whatsappNumber = f.whatsapp.trim(),
-                        deliveryDays = days,
-                        defaultMargin = margin,
-                        freeShipping = f.freeShipping,
-                    ),
-                )
-                existing.id
             }
-            onDone(savedId)
         }
     }
 
     fun archive(onDone: () -> Unit) {
         val id0 = loaded?.id ?: return
         viewModelScope.launch {
-            val w = c.wholesalers.get(id0) ?: return@launch
-            c.wholesalers.update(w.copy(isArchived = true))
-            if (c.settings.currentWholesalerId.value == w.id) c.settings.setCurrentWholesaler(0L)
-            onDone()
+            if (c.wholesalerService.archive(id0)) {
+                if (c.settings.currentWholesalerId.value == id0) c.settings.setCurrentWholesaler(0L)
+                onDone()
+            }
         }
     }
 }
