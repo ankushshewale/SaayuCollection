@@ -248,6 +248,9 @@ async function formPage(el, id) {
     <section class="card" id="cReady" style="position:sticky;top:0"></section></div></div>`;
   const $ = s => el.querySelector(s);
   $('#name').value = f.name; $('#code').value = f.code; $('#price').value = f.price; $('#margin').value = f.margin; $('#notes').value = f.notes;
+  // The box grows with the text, so nothing needs scrolling while editing.
+  const grow = () => { const t = $('#notes'); t.style.height = 'auto'; t.style.height = Math.max(110, t.scrollHeight + 2) + 'px'; };
+  grow(); setTimeout(grow, 0);
 
   const sellPrice = () => { const p = parseInt(f.price, 10); return isNaN(p) ? null : p + (parseInt(f.margin, 10) || 0); };
   const drawSell = () => { const v = sellPrice(); $('#sell').textContent = v === null ? '-' : rupees(v); };
@@ -379,14 +382,14 @@ async function formPage(el, id) {
   $('#code').oninput = e => { f.code = e.target.value; markDirty(); };
   $('#price').oninput = e => { f.price = e.target.value.replace(/[^\d-]/g, ''); markDirty(); drawSell(); drawReady(); };
   $('#margin').oninput = e => { f.margin = e.target.value.replace(/[^\d-]/g, ''); marginTouched = true; markDirty(); drawSell(); };
-  $('#notes').oninput = e => { f.notes = e.target.value; markDirty(); };
+  $('#notes').oninput = e => { f.notes = e.target.value; markDirty(); grow(); };
   $('#tools').querySelectorAll('[data-a]').forEach(b => {
     b.onmousedown = e => e.preventDefault();
     b.onclick = async () => {
       const t = $('#notes');
       try {
         const r = await api('/api/markup', { method: 'POST', json: { text: t.value, start: t.selectionStart, end: t.selectionEnd, action: b.dataset.a } });
-        t.value = r.text; f.notes = r.text; t.focus(); t.setSelectionRange(r.selStart, r.selEnd); markDirty();
+        t.value = r.text; f.notes = r.text; grow(); t.focus(); t.setSelectionRange(r.selStart, r.selEnd); markDirty();
       } catch (e) { toast(e.message, true); }
     };
   });
@@ -421,7 +424,7 @@ async function formPage(el, id) {
     Object.assign(f, { name: '', code: '', price: '', notes: '', status: 'NOT_POSTED', photos: [], videos: [], colors: [], sugg: {} });
     f.news = new Set(); f.newVideos = new Set(); shot = 0; saveError = ''; marginTouched = false;
     f.margin = String((whs.find(w => w.id === f.wholesalerId) || {}).defaultMargin ?? 200);
-    $('#name').value = ''; $('#code').value = ''; $('#price').value = ''; $('#margin').value = f.margin; $('#notes').value = '';
+    $('#name').value = ''; $('#code').value = ''; $('#price').value = ''; $('#margin').value = f.margin; $('#notes').value = ''; grow();
     drawAll(); $('#name').focus(); leaveGuard = guard;
   }
 

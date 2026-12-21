@@ -143,3 +143,5 @@ select.pill{padding-right:10px;cursor:pointer}
 .vthumb img{width:100%;height:100%;object-fit:cover;display:block}
 .vdur{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;font-weight:600;border-radius:8px;padding:2px 7px}
 .vthumb .xbtn{top:6px;right:6px}
+
+#notes{resize:vertical;overflow-y:hidden}
