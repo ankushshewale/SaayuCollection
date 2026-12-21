@@ -3,4 +3,5 @@
     <files-path name="photos" path="photos/" />
     <files-path name="videos" path="videos/" />
     <cache-path name="invoices" path="invoices/" />
+    <cache-path name="label_cards" path="label_cards/" />
 </paths>
