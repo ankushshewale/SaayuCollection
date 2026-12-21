@@ -7,6 +7,9 @@ fun interface AssetSource {
     fun read(path: String): ByteArray?
 }
 
+/** A refusal with a message for the person, thrown inside an [ApiHandler]. */
+class ApiError(val status: Int, message: String) : Exception(message)
+
 /** Counts changes to the data, so the open page knows when to reload what it shows. */
 object WebRev {
     private val counter = AtomicLong(1)
@@ -17,11 +20,17 @@ object WebRev {
     val TABLES = arrayOf("wholesaler", "saree", "saree_photo", "saree_video", "saree_color", "app_text", "customer", "customer_address", "orders", "cart_item", "order_item", "payment", "message_template")
 }
 
+/** One group of API routes. Returns null for a request that is not its own. */
+fun interface ApiHandler {
+    suspend fun handle(request: HttpRequest): HttpResponse?
+}
+
 /** What the web server answers: the page files and the API. Every request passes [WebGuard] first. */
 class WebApp(
     private val assets: AssetSource,
     private val onActivity: () -> Unit = {},
     private val rev: () -> Long = { WebRev.value },
+    private val handlers: List<ApiHandler> = emptyList(),
 ) {
     /** The body size a request may have; only the photo upload is large. */
     fun maxBody(method: String, path: String): Int =
@@ -35,15 +44,24 @@ class WebApp(
         // Keeping the page open and refreshing it counts as use; the idle timer starts from the last request.
         onActivity()
         val path = request.path
-        if (path.startsWith("/api/")) return api(request)
+        if (path.startsWith("/api/") || path == "/photo") return api(request)
         if (request.method != "GET") return HttpResponse.text(405, "Method not allowed")
         return file(if (path == "/") "index.html" else path.removePrefix("/"))
     }
 
-    private fun api(request: HttpRequest): HttpResponse = when {
-        request.method == "GET" && request.path == "/api/ping" -> HttpResponse.json(200, """{"app":"saayu","ok":true}""")
-        request.method == "GET" && request.path == "/api/version" -> HttpResponse.json(200, """{"rev":${rev()}}""")
-        else -> HttpResponse.json(404, """{"error":"Not found"}""")
+    private suspend fun api(request: HttpRequest): HttpResponse {
+        if (request.method == "GET" && request.path == "/api/ping") return HttpResponse.json(200, """{"app":"saayu","ok":true}""")
+        if (request.method == "GET" && request.path == "/api/version") return HttpResponse.json(200, """{"rev":${rev()}}""")
+        for (h in handlers) {
+            try {
+                h.handle(request)?.let { return it }
+            } catch (e: ApiError) {
+                return HttpResponse.json(e.status, org.json.JSONObject().put("error", e.message).toString())
+            } catch (e: org.json.JSONException) {
+                return HttpResponse.json(400, """{"error":"Bad request"}""")
+            }
+        }
+        return HttpResponse.json(404, """{"error":"Not found"}""")
     }
 
     private fun file(name: String): HttpResponse {

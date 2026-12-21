@@ -221,4 +221,18 @@ class SareeService(
         sareeColors.get(sareeId).forEach { col -> sareeColors.insert(col.copy(id = 0, sareeId = newId, photoPath = newPath[col.photoPath] ?: "")) }
         return newId to null
     }
+
+    private val texts = db.appTextDao()
+
+    /** The message Saayu sends a customer who asks about this saree (the global template filled in). */
+    suspend fun customerMessage(f: SareeFull): String = com.saayu.collection.domain.CustomerMessage.render(
+        com.saayu.collection.domain.CustomerMessage.normalize(texts.get(AppText.TEMPLATE)?.value),
+        f.saree.name, f.saree.code, f.saree.sellingPrice, f.colors.map { it.colorName }.distinct(), "",
+        com.saayu.collection.domain.CustomerMessage.detailsOf(f.saree.notes),
+    )
+
+    suspend fun terms(): String = texts.get(AppText.TERMS)?.value.orEmpty()
+
+    /** The caption for a WhatsApp Status post. Same as the phone's: name, code and description, never the price. */
+    fun statusCaption(f: SareeFull): String = com.saayu.collection.domain.CustomerMessage.statusCaption(f.saree.name, f.saree.code, emptyList(), f.saree.notes)
 }

@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.room.InvalidationTracker
 import com.saayu.collection.MainActivity
 import com.saayu.collection.SaayuApp
+import com.saayu.collection.data.WebUploads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +69,7 @@ class WebService : Service() {
         val app = WebApp(
             assets = { name -> runCatching { assets.open("web/$name").use { it.readBytes() } }.getOrNull() },
             onActivity = { lastActivity.set(System.currentTimeMillis()) },
+            handlers = listOf(SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext))),
         )
         val http = LocalHttpServer({ WebGuard.isHomeAddress(it) }, app::maxBody) { app.handle(it) }
         val port = PORTS.firstNotNullOfOrNull { p -> runCatching { http.start(p) }.getOrNull() }
@@ -79,6 +81,7 @@ class WebService : Service() {
         server = http
         lastActivity.set(System.currentTimeMillis())
         _state.value = WebState.On(port)
+        CoroutineScope(Dispatchers.IO).launch { runCatching { container.sareeService.sweepUploads() } }
         wifiLock = applicationContext.getSystemService(WifiManager::class.java)
             ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Saayu:laptop_view")
             ?.also { it.acquire() }
