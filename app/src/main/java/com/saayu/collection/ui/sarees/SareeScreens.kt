@@ -161,6 +161,12 @@ fun SareesScreen(
     var gridView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var sortMenu by remember { mutableStateOf(false) }
+    /** The saree whose Share sheet (Status, Customer, Wholesaler) is open, from the Share button on its row. */
+    var shareFor by remember { mutableStateOf<com.saayu.collection.data.Saree?>(null) }
+    shareFor?.let { sh ->
+        val detailVm = appViewModel(key = "saree-detail-${sh.id}") { SareeDetailViewModel(it, sh.id) }
+        ShareSheet(detailVm, sh, onDismiss = { shareFor = null })
+    }
     val chosen = selected.filter { id -> sarees.any { it.id == id } }.toSet()
     val selecting = chosen.isNotEmpty()
 
@@ -309,7 +315,7 @@ fun SareesScreen(
                     else onOpenSaree(saree.id)
                 }
                 val onHold = { selected = chosen + saree.id }
-                val onShare = { shareToStatus(setOf(saree.id)) }
+                val onShare = { shareFor = saree }
                 if (gridView) SareeGridCard(saree, covers[saree.id], selecting, isSelected, onTap, onHold, onShare)
                 else SareeRow(saree, covers[saree.id], selecting, isSelected, onTap, onHold, onShare)
             }
@@ -406,7 +412,7 @@ private fun SareeRow(
                     modifier = Modifier.size(44.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Share, contentDescription = "Share to Status", tint = Plum, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.Share, contentDescription = "Share", tint = Plum, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -439,7 +445,7 @@ private fun SareeGridCard(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(44.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Share, contentDescription = "Share to Status", tint = Plum, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Share, contentDescription = "Share", tint = Plum, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
