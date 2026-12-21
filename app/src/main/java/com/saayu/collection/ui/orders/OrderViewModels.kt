@@ -169,7 +169,7 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     }
 
     /** The message of each saree in the order, followed by the terms once, for the customer who has decided to order. */
-    suspend fun messageWithTerms(d: OrderDetail): String {
+    suspend fun messageWithTerms(d: OrderDetail, fields: com.saayu.collection.domain.CardFields = com.saayu.collection.domain.CardFields()): String {
         val template = CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value)
         val parts = d.items.mapNotNull { r ->
             val s = r.saree ?: return@mapNotNull null
@@ -177,7 +177,16 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
             CustomerMessage.render(template, s.name, s.code, r.item.unitPrice, colors, "", CustomerMessage.detailsOf(s.notes))
         }
         if (parts.isEmpty()) return ""
-        return CustomerMessage.withTerms(parts.joinToString("\n\n"), c.appTexts.get(AppText.TERMS)?.value.orEmpty())
+        // The ticked, non-empty delivery details go after the saree message and before the terms.
+        val deliver = OrderRules.deliveryLines(d.order.delivery(d.customer), fields)
+        val body = parts.joinToString("\n\n") + if (deliver.isEmpty()) "" else "\n\n*Deliver to*\n" + deliver.joinToString("\n")
+        return CustomerMessage.withTerms(body, c.appTexts.get(AppText.TERMS)?.value.orEmpty())
+    }
+
+    /** A reminder to the wholesaler to ship this order, with the same details as the first message. */
+    fun wholesalerReminder(d: OrderDetail, fields: com.saayu.collection.domain.CardFields): String {
+        val lines = d.items.map { OrderRules.Line(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitWholesalePrice) }
+        return OrderRules.wholesalerReminder(lines, d.order.delivery(d.customer), fields, c.settings.ownerMobile.value, d.order.sentToWholesalerAt?.let { formatDay(it) })
     }
 
     /** Label cards for the customer: photo, name, code, color and the delivery address. */
@@ -259,9 +268,12 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
         _attach.value = v
     }
 
-    fun message(d: OrderDetail): String = OrderRules.wholesalerMessage(
+    /** Saayu's own number, shown in the message; empty until she saves it in Wholesalers & storage. */
+    val ownerMobile: StateFlow<String> = c.settings.ownerMobile
+
+    fun message(d: OrderDetail, fields: com.saayu.collection.domain.CardFields): String = OrderRules.wholesalerMessage(
         d.items.map { OrderRules.Line(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitWholesalePrice) },
-        d.order.delivery(d.customer).let { it.name }, d.order.delivery(d.customer).mobile, d.order.delivery(d.customer).address,
+        d.order.delivery(d.customer), fields, ownerMobile.value,
     )
 
     /** One card per saree in the order (photo, name, code, color, quantity, delivery address), for the wholesaler. */

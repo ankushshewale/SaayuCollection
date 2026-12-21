@@ -90,6 +90,7 @@ import com.saayu.collection.ui.Field
 import com.saayu.collection.ui.PhotoImage
 import com.saayu.collection.ui.StatusPill
 import com.saayu.collection.ui.appViewModel
+import com.saayu.collection.ui.sarees.CardStyle
 import com.saayu.collection.ui.theme.Amber
 import com.saayu.collection.ui.theme.AmberSoft
 import com.saayu.collection.ui.theme.Blush
@@ -559,6 +560,17 @@ private fun ShareCard(onCards: () -> Unit, onTerms: () -> Unit, onInvoice: () ->
     }
 }
 
+/** Reminder to the wholesaler for an order it has not shipped yet: the order cards and the order details again. */
+@Composable
+private fun ShareWholesalerCard(onCards: () -> Unit, onDetails: () -> Unit) {
+    Text("SHARE WITH WHOLESALER", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, modifier = Modifier.padding(start = 4.dp))
+    SectionCard {
+        ShareRow(Icons.Filled.Style, "Remind wholesaler with order cards", "Send", onCards)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        ShareRow(Icons.AutoMirrored.Filled.Notes, "Remind wholesaler with details", "Send", onDetails)
+    }
+}
+
 @Composable
 fun OrderDetailScreen(
     orderId: Long,
@@ -577,6 +589,9 @@ fun OrderDetailScreen(
     var confirmCancel by remember { mutableStateOf(false) }
     var reportIssue by remember { mutableStateOf(false) }
     var showCards by remember { mutableStateOf(false) }
+    var showWholesalerCards by remember { mutableStateOf(false) }
+    var showWholesalerDetails by remember { mutableStateOf(false) }
+    var showCustomerDetails by remember { mutableStateOf(false) }
     var pickAddress by remember { mutableStateOf(false) }
     val d = detail
     if (showCards && d != null) {
@@ -591,6 +606,43 @@ fun OrderDetailScreen(
                     com.saayu.collection.ui.sarees.shareCardsToWhatsApp(
                         context, cards, text, d.customer?.mobile.orEmpty(),
                         "Message copied. Paste it in the chat if it does not appear",
+                    )
+                }
+            },
+        )
+    }
+
+    if (showWholesalerDetails && d != null) {
+        OrderCardsSheet(
+            title = "Reminder for the wholesaler", key = "order_wholesaler", default = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER,
+            buttonText = "Send reminder", messageOnly = true, onDismiss = { showWholesalerDetails = false },
+            onSend = { fields ->
+                showWholesalerDetails = false
+                openWhatsApp(context, d.wholesaler?.whatsappNumber.orEmpty(), vm.wholesalerReminder(d, fields))
+            },
+        )
+    }
+    if (showCustomerDetails && d != null) {
+        OrderCardsSheet(
+            title = "Details and terms for the customer", key = "order_customer", default = com.saayu.collection.domain.CardFields.ORDER_CUSTOMER,
+            buttonText = "Send to customer", messageOnly = true, onDismiss = { showCustomerDetails = false },
+            onSend = { fields ->
+                showCustomerDetails = false
+                scope.launch { openWhatsApp(context, d.customer?.mobile.orEmpty(), vm.messageWithTerms(d, fields)) }
+            },
+        )
+    }
+    if (showWholesalerCards && d != null) {
+        OrderCardsSheet(
+            title = "Order cards for the wholesaler", key = "order_wholesaler", default = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER,
+            buttonText = "Send reminder", onDismiss = { showWholesalerCards = false },
+            onSend = { fields ->
+                showWholesalerCards = false
+                scope.launch {
+                    val cards = vm.cards(context, d, fields, CardStyle.WHOLESALER)
+                    com.saayu.collection.ui.sarees.shareCardsToWhatsApp(
+                        context, cards, vm.wholesalerReminder(d, fields), d.wholesaler?.whatsappNumber.orEmpty(),
+                        "Message copied. Paste it as the caption",
                     )
                 }
             },
@@ -676,8 +728,14 @@ fun OrderDetailScreen(
             if (d.order.status != OrderStatus.CANCELLED) {
                 ShareCard(
                     onCards = { showCards = true },
-                    onTerms = { scope.launch { openWhatsApp(context, d.customer?.mobile.orEmpty(), vm.messageWithTerms(d)) } },
+                    onTerms = { showCustomerDetails = true },
                     onInvoice = { onInvoice(orderId) },
+                )
+            }
+            if (d.order.status == OrderStatus.SENT_TO_WHOLESALER || d.order.status == OrderStatus.CONFIRMED) {
+                ShareWholesalerCard(
+                    onCards = { showWholesalerCards = true },
+                    onDetails = { showWholesalerDetails = true },
                 )
             }
             if (d.order.issueNote.isNotBlank()) Text("Issue: ${d.order.issueNote}", color = Red, fontWeight = FontWeight.SemiBold)

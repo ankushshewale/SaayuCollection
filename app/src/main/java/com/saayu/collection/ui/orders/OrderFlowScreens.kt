@@ -220,10 +220,12 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
     val context = LocalContext.current
     val detail = d
     val canSend = detail != null && OrderRules.canSendToWholesaler(detail.order, detail.received)
-    val generated = detail?.let { vm.message(it) }.orEmpty()
-    var edited by remember(generated) { mutableStateOf(generated) }
-    val message = edited
     val (cardFields, setCardFields) = rememberCardFields("order_wholesaler", com.saayu.collection.domain.CardFields.ORDER_WHOLESALER)
+    val myMobile by vm.ownerMobile.collectAsStateWithLifecycle()
+    // The message follows the details ticked below, so an address part that is not ticked is not sent.
+    val generated = detail?.let { vm.message(it, cardFields) }.orEmpty()
+    var edited by remember(generated, myMobile) { mutableStateOf(generated) }
+    val message = edited
     val photos by androidx.compose.runtime.produceState(emptyList<java.io.File>(), detail, cardFields) { value = detail?.let { vm.cards(context, it, cardFields) }.orEmpty() }
 
     Scaffold(
@@ -284,6 +286,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                 Text("Message (you can edit it)", color = Muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (edited != generated) Text("Reset", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { edited = generated })
             }
+            if (myMobile.isBlank()) Text("Your mobile number is not in the message. Add it under Wholesalers & storage (gear on Home).", color = Muted, fontSize = 12.sp)
             com.saayu.collection.ui.sarees.NotesEditor(edited, label = "", minLines = 6) { edited = it }
             com.saayu.collection.ui.sarees.CardFieldsPicker(cardFields, showCustomer = true, onChange = setCardFields)
             if (photos.isNotEmpty()) {

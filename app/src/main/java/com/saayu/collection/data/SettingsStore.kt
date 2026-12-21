@@ -16,6 +16,15 @@ class SettingsStore(context: Context) {
         _currentWholesalerId.value = id
     }
 
+    private val _ownerMobile = MutableStateFlow(prefs.getString(KEY_OWNER_MOBILE, "").orEmpty())
+    /** Saayu's own mobile number, added to messages for wholesalers so they can call her. */
+    val ownerMobile: StateFlow<String> = _ownerMobile.asStateFlow()
+
+    fun setOwnerMobile(number: String) {
+        prefs.edit().putString(KEY_OWNER_MOBILE, number).apply()
+        _ownerMobile.value = number
+    }
+
     private val _autoClean = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CLEAN, false))
     /** When on, photos of sarees sold out for 30 days are removed at app start. */
     val autoCleanSoldOut: StateFlow<Boolean> = _autoClean.asStateFlow()
@@ -73,6 +82,7 @@ class SettingsStore(context: Context) {
 
     private companion object {
         const val KEY_ALERTED = "alerted_order_ids"
+        const val KEY_OWNER_MOBILE = "owner_mobile"
         const val KEY_ASKED_NOTIF = "asked_notification_permission"
 
         const val KEY_BACKUP_VIDEOS = "backup_include_videos"

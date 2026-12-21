@@ -105,9 +105,34 @@ object OrderRules {
         else -> "${names.size} sarees (${names.joinToString(", ")})"
     }
 
-    /** The order message for the wholesaler, styled with WhatsApp markup (*bold*) so it reads cleanly in the chat. */
-    fun wholesalerMessage(lines: List<Line>, customerName: String, mobile: String, address: String): String = buildString {
-        appendLine("*New order* | Saayu's Collection")
+    /**
+     * The delivery details as labelled lines ("Taluka: Sinnar"). A detail is left out when it is not ticked in [f]
+     * or has no value, so there are never empty labels.
+     */
+    fun deliveryLines(d: Delivery, f: CardFields): List<String> {
+        fun labelled(on: Boolean, label: String, value: String) = value.trim().takeIf { on && it.isNotEmpty() }?.let { "$label: $it" }
+        return listOfNotNull(
+            labelled(f.customerName, "Name", d.name),
+            labelled(f.contact, "Mobile", d.mobile),
+            labelled(f.address, "Address", d.street),
+            labelled(f.taluka, "Taluka", d.taluka),
+            labelled(f.district, "District", d.district),
+            labelled(f.state, "State", d.state),
+            labelled(f.pincode, "Pin code", d.pincode),
+        )
+    }
+
+    /**
+     * The order message for the wholesaler, styled with WhatsApp markup (*bold*) so it reads cleanly in the chat.
+     * [myMobile] is Saayu's own number so the wholesaler can call her; it is left out when empty.
+     */
+    fun wholesalerMessage(
+        lines: List<Line>, delivery: Delivery, fields: CardFields = CardFields.ORDER_WHOLESALER, myMobile: String = "",
+        heading: String = "*New order* | Saayu's Collection", note: String = "",
+    ): String = buildString {
+        appendLine(heading)
+        if (note.isNotBlank()) appendLine(note)
+        if (myMobile.isNotBlank()) appendLine("Saayu's mobile: ${myMobile.trim()}")
         lines.forEachIndexed { i, l ->
             appendLine()
             appendLine(if (lines.size > 1) "*${i + 1}. ${l.name}*" else "*${l.name}*")
@@ -122,12 +147,22 @@ object OrderRules {
             appendLine()
             appendLine("*Total: ${Pricing.rupees(lines.sumOf { it.unitWholesalePrice * it.quantity })}*")
         }
-        appendLine()
-        appendLine("*Deliver to*")
-        appendLine(customerName)
-        if (mobile.isNotBlank()) appendLine(mobile)
-        if (address.isNotBlank()) appendLine(address)
+        val deliver = deliveryLines(delivery, fields)
+        if (deliver.isNotEmpty()) {
+            appendLine()
+            appendLine("*Deliver to*")
+            deliver.forEach { appendLine(it) }
+        }
     }.trim()
+
+    /** The same order again, as a reminder to ship it. [sentOn] is the day it was first sent, such as "12 Dec". */
+    fun wholesalerReminder(
+        lines: List<Line>, delivery: Delivery, fields: CardFields = CardFields.ORDER_WHOLESALER, myMobile: String = "", sentOn: String?,
+    ): String = wholesalerMessage(
+        lines, delivery, fields, myMobile,
+        heading = "*Reminder: please ship this order* | Saayu's Collection",
+        note = (if (sentOn != null) "Sent to you on $sentOn. " else "") + "Please ship it soon and share the courier and tracking number.",
+    )
 
     fun shippedMessage(customerName: String, items: String, courier: String, tracking: String, expected: String): String =
         "Hi ${customerName.trim().substringBefore(' ')}! Your $items has been shipped by $courier. " +

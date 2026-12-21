@@ -55,6 +55,7 @@ import com.saayu.collection.data.PayMethod
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
 import com.saayu.collection.ui.StatusPill
+import com.saayu.collection.ui.Field
 import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.orders.formatDay
 import com.saayu.collection.ui.theme.Blush
@@ -245,6 +246,11 @@ fun StorageScreen(
                     ) { Text("Clean old photos (${storage.cleanableSarees} sarees)", fontWeight = FontWeight.SemiBold) }
                 }
             }
+
+            Text("Your details", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            val myMobile by vm.ownerMobile.collectAsStateWithLifecycle()
+            Field("Your mobile number", myMobile, vm::setOwnerMobile, keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone)
+            Text("Added to messages for wholesalers so they can call you.", color = Muted, fontSize = 13.sp)
 
             Text("Messages for all wholesalers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             OutlinedButton(onClick = { onTerms(0L) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Terms & Conditions") }

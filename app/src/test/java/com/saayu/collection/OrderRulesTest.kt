@@ -110,13 +110,36 @@ class OrderRulesTest {
         assertEquals("https://wa.me/919876543210?text=Hi%20there%0AOk", OrderRules.waLink("98765 43210", "Hi there\nOk"))
     }
 
-    @Test fun wholesalerMessageSkipsEmptyLines() {
-        val m = OrderRules.wholesalerMessage(listOf(OrderRules.Line("Georgette Handwork", "VK4498", "", 1, 799)), "Meena Jadhav", "98765 43210", "Pune")
+    private fun to(name: String = "", mobile: String = "", street: String = "", taluka: String = "", district: String = "", state: String = "", pin: String = "") =
+        com.saayu.collection.domain.Delivery("Home", name, mobile, street, street, taluka, district, state, pin)
+
+    @Test fun wholesalerMessageLabelsAddressPartsAndSkipsEmptyOnes() {
+        val m = OrderRules.wholesalerMessage(
+            listOf(OrderRules.Line("Georgette Handwork", "VK4498", "", 1, 799)),
+            to("Meena Jadhav", "98765 43210", "Shinde, Nashik", state = "Maharashtra", pin = "422102"),
+            myMobile = "99999 11111",
+        )
         assertEquals(
-            "*New order* | Saayu's Collection\n\n*Georgette Handwork*\nCode: VK4498\nQty: 1 | Price: \u20B9799\n\n" +
-                "*Deliver to*\nMeena Jadhav\n98765 43210\nPune",
+            "*New order* | Saayu's Collection\nSaayu's mobile: 99999 11111\n\n*Georgette Handwork*\nCode: VK4498\nQty: 1 | Price: \u20B9799\n\n" +
+                "*Deliver to*\nName: Meena Jadhav\nMobile: 98765 43210\nAddress: Shinde, Nashik\nState: Maharashtra\nPin code: 422102",
             m,
         )
+    }
+
+    @Test fun addressPartsThatAreNotTickedAreLeftOut() {
+        val f = com.saayu.collection.domain.CardFields(customerName = true, state = true)
+        val lines = OrderRules.deliveryLines(to("Meena", "98765", "Pune", "Haveli", "Pune", "Maharashtra", "411001"), f)
+        assertEquals(listOf("Name: Meena", "State: Maharashtra"), lines)
+    }
+
+    @Test fun blankAddressPartsNeverShowAnEmptyLabel() {
+        val all = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER
+        assertEquals(listOf("Name: Meena"), OrderRules.deliveryLines(to("Meena", "  ", "", "", " ", "", ""), all))
+    }
+
+    @Test fun noMobileLineWhenSaayuHasNotSavedHers() {
+        val m = OrderRules.wholesalerMessage(listOf(OrderRules.Line("Silk", "", "", 1, 500)), to("Meena"))
+        assertTrue(!m.contains("Saayu's mobile"))
     }
 
     @Test fun remainingNeverNegative() {
@@ -127,11 +150,11 @@ class OrderRulesTest {
     @Test fun wholesalerMessageListsEveryItemWithQuantityAndTotal() {
         val m = OrderRules.wholesalerMessage(
             listOf(OrderRules.Line("Silk", "S1", "Red", 2, 500), OrderRules.Line("Cotton", "", "Blue", 1, 300)),
-            "Meena", "", "",
+            to("Meena"),
         )
         assertEquals(
             "*New order* | Saayu's Collection\n\n*1. Silk*\nCode: S1\nColor: Red\nQty: 2 x \u20B9500 = \u20B91,000\n\n" +
-                "*2. Cotton*\nColor: Blue\nQty: 1 | Price: \u20B9300\n\n*Total: \u20B91,300*\n\n*Deliver to*\nMeena",
+                "*2. Cotton*\nColor: Blue\nQty: 1 | Price: \u20B9300\n\n*Total: \u20B91,300*\n\n*Deliver to*\nName: Meena",
             m,
         )
     }
@@ -143,5 +166,16 @@ class OrderRulesTest {
 
     @Test fun totalIsPriceTimesQuantity() {
         assertEquals(1300, OrderRules.total(listOf(500 to 2, 300 to 1)))
+    }
+
+    @Test fun reminderToWholesalerRepeatsTheOrderDetails() {
+        val lines = listOf(OrderRules.Line("Silk saree", "AB12", "Red", 1, 750))
+        val dest = to("Archana", "9689948958", "Nashik 422102")
+        val first = OrderRules.wholesalerMessage(lines, dest)
+        val reminder = OrderRules.wholesalerReminder(lines, dest, sentOn = "12 Dec 2026")
+        assertTrue(reminder.startsWith("*Reminder: please ship this order*"))
+        assertTrue(reminder.contains("Sent to you on 12 Dec 2026."))
+        assertTrue(reminder.contains("*Silk saree*") && reminder.contains("Code: AB12") && reminder.contains("Nashik 422102"))
+        assertTrue(first.startsWith("*New order*"))
     }
 }
