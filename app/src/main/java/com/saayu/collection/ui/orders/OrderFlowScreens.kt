@@ -230,7 +230,16 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
             BottomActions {
                 Button(
                     enabled = canSend,
-                    onClick = { openWhatsAppWithPhotos(context, detail?.wholesaler?.whatsappNumber.orEmpty(), message, if (attach) photos else emptyList()) },
+                    onClick = {
+                        val number = detail?.wholesaler?.whatsappNumber.orEmpty()
+                        // Cards go together as one group. WhatsApp turns text sent with several images into one message
+                        // per image, so the message is copied instead: paste it as the caption.
+                        if (attach && photos.isNotEmpty()) {
+                            com.saayu.collection.ui.sarees.shareCardsToWhatsApp(context, photos, message, number, "Message copied. Paste it as the caption")
+                        } else {
+                            openWhatsApp(context, number, message)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Share on WhatsApp", fontWeight = FontWeight.SemiBold) }
                 OutlinedButton(enabled = canSend, onClick = { vm.markSent(onTracking) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
