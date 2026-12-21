@@ -16,6 +16,9 @@ object WebRev {
     val value: Long get() = counter.get()
     fun bump() { counter.incrementAndGet() }
 
+    /** Set when the app starts. The counter restarts at 1 then, so the page also compares this to notice a restart. */
+    val boot: Long = System.currentTimeMillis()
+
     /** Every table the pages show; a change to any of them bumps the counter. */
     val TABLES = arrayOf("wholesaler", "saree", "saree_photo", "saree_video", "saree_color", "app_text", "customer", "customer_address", "orders", "cart_item", "order_item", "payment", "message_template")
 }
@@ -53,7 +56,7 @@ class WebApp(
 
     private suspend fun api(request: HttpRequest): HttpResponse {
         if (request.method == "GET" && request.path == "/api/ping") return HttpResponse.json(200, """{"app":"saayu","ok":true}""")
-        if (request.method == "GET" && request.path == "/api/version") return HttpResponse.json(200, """{"rev":${rev()}}""")
+        if (request.method == "GET" && request.path == "/api/version") return HttpResponse.json(200, """{"rev":${rev()},"boot":${WebRev.boot}}""")
         for (h in handlers) {
             try {
                 h.handle(request)?.let { return it }

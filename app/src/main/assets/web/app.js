@@ -23,7 +23,9 @@ async function api(path, opts = {}) {
   if (init.method !== 'GET') init.headers['X-Saayu-Web'] = '1';
   if (opts.json !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
   if (opts.body !== undefined) init.body = opts.body;
-  const res = await fetch(path, init);
+  let res;
+  try { res = await fetch(path, init); }
+  catch (e) { const err = new Error('Cannot reach the phone. Check it is on the same Wi-Fi and Laptop view is on, then try again.'); err.status = 0; throw err; }
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
@@ -137,6 +139,7 @@ const noPhoto = (cls = '') => `<div class="nophoto ${cls}">No photo</div>`;
 
 
 /** Checks the phone every 2 seconds: shows if it is reachable, and tells the open page when data changed. */
+let lastBoot = null;
 let lastRev = null, failures = 0;
 async function watch() {
   const conn = document.getElementById('conn'), text = document.getElementById('connText');
@@ -145,14 +148,15 @@ async function watch() {
     failures = 0;
     conn.className = 'conn ok';
     text.innerHTML = 'Phone connected<br><span class="sub">Changes appear on the phone right away.</span>';
-    if (lastRev !== null && v.rev !== lastRev) refreshCartBadge();
-    if (lastRev !== null && v.rev !== lastRev && current && current.refresh) { try { await current.refresh(); } catch (e) { /* the next check retries */ } }
-    lastRev = v.rev;
+    const changed = lastRev !== null && (v.rev !== lastRev || v.boot !== lastBoot);
+    if (changed) refreshCartBadge();
+    if (changed && current && current.refresh) { try { await current.refresh(); } catch (e) { /* the next check retries */ } }
+    lastRev = v.rev; lastBoot = v.boot;
   } catch (e) {
     failures++;
     if (failures >= 2) {
       conn.className = 'conn bad';
-      text.innerHTML = 'Phone not reachable<br><span class="sub">Check the phone is on this Wi-Fi and Laptop view is on. Trying again.</span>';
+      text.innerHTML = 'Phone not reachable<br><span class="sub">Check the phone is on this Wi-Fi and Laptop view is on (it switches itself off after 4 hours unused). If the phone\'s address changed, open the new one from the app. Trying again.</span>';
     }
   }
   setTimeout(watch, 2000);

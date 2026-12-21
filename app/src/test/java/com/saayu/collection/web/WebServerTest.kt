@@ -35,9 +35,9 @@ class WebServerTest {
     @Test fun servesThePageAndVersion() {
         assertEquals(200 to "<html>Saayu</html>", call("/"))
         assertEquals(200 to "x", call("/app.js"))
-        assertEquals(200 to """{"rev":7}""", call("/api/version"))
+        assertEquals(200 to """{"rev":7,"boot":${WebRev.boot}}""", call("/api/version"))
         rev = 8
-        assertEquals(200 to """{"rev":8}""", call("/api/version"))
+        assertEquals(200 to """{"rev":8,"boot":${WebRev.boot}}""", call("/api/version"))
         assertTrue(activity >= 3)
     }
 
@@ -81,4 +81,18 @@ class WebServerTest {
     }
 
     @Test fun noRunBlockingNeeded() = runBlocking { assertEquals(200, app.handle(HttpRequest("GET", "/", emptyMap(), mapOf("host" to "10.0.0.2"), ByteArray(0))).status) }
+
+    @Test fun extraConnectionsAreTurnedAwayWhenTooManyAreOpen() {
+        // Hold many connections open without sending anything, as a stuck browser would.
+        val held = (1..60).mapNotNull { runCatching { Socket("127.0.0.1", port) }.getOrNull() }
+        try {
+            Thread.sleep(300)
+            val c = Socket("127.0.0.1", port).apply { soTimeout = 3000 }
+            val first = c.getInputStream().bufferedReader().readLine()
+            c.close()
+            assertTrue("got $first", first != null && first.contains("503"))
+        } finally { held.forEach { runCatching { it.close() } } }
+        Thread.sleep(300)
+        assertEquals(200, call("/api/ping").first)
+    }
 }

@@ -52,6 +52,7 @@ class LocalHttpServer(
 ) {
     private var socket: ServerSocket? = null
     private var scope: CoroutineScope? = null
+    private val open = java.util.concurrent.atomic.AtomicInteger()
 
     /** Listens on [port] on every network the phone is on (0 picks a free port). Returns the port. Throws if the port is busy. */
     fun start(port: Int): Int {
@@ -68,7 +69,13 @@ class LocalHttpServer(
                 } catch (e: SocketException) {
                     break // stopped
                 }
-                launch { serve(client) }
+                // Too many open connections at once (a stuck browser, a scan): turn the extra ones away quickly.
+                if (open.incrementAndGet() > MAX_OPEN) {
+                    open.decrementAndGet()
+                    runCatching { client.use { write(it, HttpResponse.text(503, "Busy")) } }
+                    continue
+                }
+                launch { try { serve(client) } finally { open.decrementAndGet() } }
             }
         }
         return server.localPort
@@ -171,6 +178,7 @@ class LocalHttpServer(
         404 -> "Not Found"
         405 -> "Method Not Allowed"
         409 -> "Conflict"
+        503 -> "Service Unavailable"
         413 -> "Payload Too Large"
         else -> "Error"
     }
@@ -180,6 +188,7 @@ class LocalHttpServer(
     private companion object {
         const val END = "\r\n\r\n"
         const val BACKLOG = 16
+        const val MAX_OPEN = 48
         const val READ_TIMEOUT_MILLIS = 15_000
         const val MAX_HEAD = 16 * 1024
     }
