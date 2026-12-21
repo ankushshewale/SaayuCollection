@@ -36,28 +36,56 @@ class VideoStore(context: Context) {
             val name = "$DIR/$id.$ext"
             out = file(name)
             resolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return@withContext null
-            var duration = 0L
-            var thumb = ""
-            val r = MediaMetadataRetriever()
-            try {
-                r.setDataSource(out.path)
-                duration = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                val frame = r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                if (frame != null) {
-                    val scaled = scaleDown(frame)
-                    val thumbName = "$THUMB_DIR/$id.jpg"
-                    file(thumbName).outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-                    thumb = thumbName
-                }
-            } finally {
-                r.release()
-            }
-            Saved(name, thumb, duration, out.length())
+            describe(out, id, name)
         } catch (e: Exception) {
             out?.delete()
             null
         }
     }
+
+    /** Takes a video file that arrived in pieces (the laptop view). The source file is moved or copied, then removed. */
+    suspend fun importFile(source: File, extension: String): Saved? = withContext(Dispatchers.IO) {
+        val ext = extension.lowercase().takeIf { it in EXTENSIONS } ?: return@withContext null
+        var out: File? = null
+        try {
+            val id = UUID.randomUUID().toString()
+            val name = "$DIR/$id.$ext"
+            out = file(name)
+            if (!source.renameTo(out)) { source.copyTo(out, overwrite = true); source.delete() }
+            describe(out, id, name) ?: run { out.delete(); null }
+        } catch (e: Exception) {
+            out?.delete()
+            null
+        }
+    }
+
+    /** Reads length and the first frame. Null when the file is not a video the phone can read. */
+    private fun describe(out: File, id: String, name: String): Saved? {
+        var duration = 0L
+        var thumb = ""
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(out.path)
+            if (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == null) return null
+            duration = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val frame = r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            if (frame != null) {
+                val scaled = scaleDown(frame)
+                val thumbName = "$THUMB_DIR/$id.jpg"
+                file(thumbName).outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+                thumb = thumbName
+            }
+        } catch (e: Exception) {
+            return null
+        } finally {
+            r.release()
+        }
+        return Saved(name, thumb, duration, out.length())
+    }
+
+    /** True for a path this store made (never anything else, so a page cannot ask for another file). */
+    fun isStored(path: String) = STORED.matches(path) && file(path).isFile
+    fun isStoredThumb(path: String) = STORED_THUMB.matches(path) && file(path).isFile
 
     private fun scaleDown(b: Bitmap): Bitmap {
         val longest = maxOf(b.width, b.height)
@@ -73,6 +101,9 @@ class VideoStore(context: Context) {
 
     companion object {
         const val DIR = "videos"
+        val EXTENSIONS = setOf("mp4", "mov", "m4v", "webm", "3gp", "mkv")
+        private val STORED = Regex("videos/[0-9a-fA-F-]{36}\\.[a-z0-9]{2,4}")
+        private val STORED_THUMB = Regex("video_thumbs/[0-9a-fA-F-]{36}\\.jpg")
         const val THUMB_DIR = "video_thumbs"
         private const val THUMB_SIDE = 640
 

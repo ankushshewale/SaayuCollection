@@ -127,7 +127,7 @@ async function detailPage(el, id) {
         <div style="flex:1;min-width:0"><h2 class="h3">Colors</h2><div class="mut" style="font-size:13px;margin-bottom:10px">${uniqueColors.length ? 'Click a color to see its photo.' : 'No colors yet.'}</div>
           <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start">${uniqueColors.map(c => `<button class="chip" data-color="${esc(c.photoPath)}">${swatch(c.hex)}${esc(c.name)}</button>`).join('')}</div>
           <h2 class="h3" style="margin-top:22px">Details</h2><div class="mk" style="font-size:14px;line-height:1.6">${notesHtml || '<span class="mut">No details.</span>'}</div>
-          ${s.videoCount ? `<div class="mut" style="font-size:13px;margin-top:14px">${s.videoCount} video${s.videoCount > 1 ? 's' : ''} on the phone (videos are not shown here).</div>` : ''}</div></div></section></div>
+          ${(s.videos || []).length ? `<h2 class="h3" style="margin-top:22px">Videos</h2><div style="display:flex;flex-direction:column;gap:12px">${s.videos.map(v => `<video controls preload="metadata" poster="/video-thumb?p=${encodeURIComponent(v.thumbPath)}" src="/video?p=${encodeURIComponent(v.path)}" style="width:100%;max-width:420px;border-radius:12px;background:#000"></video>`).join('')}</div>` : ''}</div></div></section></div>
       <div class="stack">
       <section class="card"><div style="display:flex;align-items:center;margin-bottom:6px"><span style="font-size:34px;font-weight:700;color:var(--plum);flex:1">${rupees(s.price)}</span>${statusPill(s.status)}</div>
         <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:6px"><div class="kv"><span>Wholesale price</span><span>${rupees(s.wholesalePrice)}</span></div><div class="kv"><span>Your margin</span><span>${rupees(s.margin)}</span></div><div class="kv"><span>Product code</span><span>${esc(s.code || '-')}</span></div><div class="kv"><span>Wholesaler</span><span>${esc(s.wholesalerName)}</span></div></div>
@@ -214,12 +214,12 @@ async function formPage(el, id) {
   const whs = await wholesalers(true);
   if (!whs.length) { el.innerHTML = '<div class="card"><h2 class="h3">Add a wholesaler first</h2><p class="mut" style="margin:0">Add one on the phone (or the Wholesalers page), then come back.</p></div>'; setTop({ title: 'New saree' }); return; }
   const colorList = (await api('/api/colors')).colors;
-  const f = { id, rev: '', wholesalerId: 0, name: '', code: '', price: '', margin: '', status: 'NOT_POSTED', notes: '', photos: [], colors: [], sugg: {}, news: new Set() };
-  let marginTouched = false, dirty = false, shot = 0, busy = 0, saving = false, saveError = '', fromMessage = false;
+  const f = { id, rev: '', wholesalerId: 0, name: '', code: '', price: '', margin: '', status: 'NOT_POSTED', notes: '', photos: [], videos: [], colors: [], sugg: {}, news: new Set(), newVideos: new Set() };
+  let marginTouched = false, dirty = false, shot = 0, busy = 0, vidBusy = 0, uploading = [], saving = false, saveError = '', fromMessage = false;
   if (id) {
     let d;
     try { d = await api('/api/sarees/' + id); } catch (e) { el.innerHTML = '<div class="card"><h2 class="h3">Saree not found</h2><a class="btn2" href="#/sarees">Back to sarees</a></div>'; setTop({ title: 'Edit saree' }); return; }
-    Object.assign(f, { rev: d.rev, wholesalerId: d.wholesalerId, name: d.name, code: d.code, price: String(d.wholesalePrice), margin: String(d.margin), status: d.status, notes: d.notes, photos: d.photos, colors: d.colors.map(c => ({ name: c.name, hex: c.hex, source: c.source, photoPath: c.photoPath })) });
+    Object.assign(f, { rev: d.rev, wholesalerId: d.wholesalerId, name: d.name, code: d.code, price: String(d.wholesalePrice), margin: String(d.margin), status: d.status, notes: d.notes, photos: d.photos, videos: d.videos || [], colors: d.colors.map(c => ({ name: c.name, hex: c.hex, source: c.source, photoPath: c.photoPath })) });
     marginTouched = true;
   } else {
     const wh = store.wholesaler && whs.some(w => w.id === store.wholesaler) ? whs.find(w => w.id === store.wholesaler) : whs[0];
@@ -236,7 +236,7 @@ async function formPage(el, id) {
   });
 
   el.innerHTML = `<div id="banner"></div><div class="two"><div class="stack">
-    <section class="card" id="cPhotos"></section><section class="card" id="cColors"></section>
+    <section class="card" id="cPhotos"></section><section class="card" id="cVideos"></section><section class="card" id="cColors"></section>
     <section class="card"><h2 class="h3">Details for customers</h2><div style="display:flex;gap:6px;margin-bottom:8px" id="tools">
       <button class="tb" data-a="bold" title="Bold"><b>B</b></button><button class="tb" data-a="italic" title="Italic"><i>I</i></button><button class="tb" data-a="strike" title="Strikethrough"><s>S</s></button><button class="tb" data-a="mono" title="Monospace" style="font-family:monospace">M</button><button class="tb" data-a="bullet" title="Bulleted list">&bull;</button><button class="tb" data-a="number" title="Numbered list">1.</button><button class="tb" data-a="quote" title="Quote">&ldquo;</button></div>
       <textarea class="inp" id="notes" style="height:110px" placeholder="Fabric, work, blouse... Shown to customers. Lines with a price are left out of the Status caption."></textarea></section></div>
@@ -312,6 +312,48 @@ async function formPage(el, id) {
     }
   }
 
+  // ----- videos: cut into 8 MB parts so a long video never has to fit in memory on the phone -----
+  const fmtDur = ms => { const t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s2 = t % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(s2).padStart(2, '0')}` : `${m}:${String(s2).padStart(2, '0')}`; };
+  const fmtSize = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB';
+  const drawVideos = () => {
+    $('#cVideos').innerHTML = `<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:14px"><h2 class="h3" style="margin:0">Videos (${f.videos.length})</h2><span class="mut" style="font-size:13px;flex:1">Videos are kept as they are, with no compression. They are posted from the phone.</span></div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
+      ${f.videos.map((v, i) => `<div style="width:150px"><div class="vthumb">${v.thumbPath ? `<img src="/video-thumb?p=${encodeURIComponent(v.thumbPath)}" alt="">` : ''}<span class="vdur">${fmtDur(v.durationMs)}</span><button class="xbtn" data-rmv="${i}" title="Remove video">&times;</button></div><div class="mut" style="font-size:12px;margin-top:4px">${fmtSize(v.sizeBytes)}</div></div>`).join('')}
+      ${uploading.map(u => `<div style="width:150px"><div class="vthumb" style="display:flex;align-items:center;justify-content:center"><b style="color:var(--plumd)">${u.pct}%</b></div><div class="mut" style="font-size:12px;margin-top:4px;word-break:break-all">${esc(u.name)}</div></div>`).join('')}
+      <div class="drop" id="vdrop" style="width:150px;height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box"><b style="color:var(--plumd);font-size:14px">+ Add videos</b><span style="font-size:12px">MP4 or MOV</span></div><input type="file" id="vfile" accept="video/*" multiple hidden></div>`;
+    const vf = $('#vfile'), vd = $('#vdrop');
+    vd.onclick = () => vf.click();
+    vf.onchange = () => { addVideos([...vf.files]); vf.value = ''; };
+    vd.ondragover = e => { e.preventDefault(); vd.classList.add('over'); };
+    vd.ondragleave = () => vd.classList.remove('over');
+    vd.ondrop = e => { e.preventDefault(); vd.classList.remove('over'); addVideos([...e.dataTransfer.files]); };
+    $('#cVideos').querySelectorAll('[data-rmv]').forEach(b => b.onclick = () => {
+      const [v] = f.videos.splice(Number(b.dataset.rmv), 1);
+      if (f.newVideos.has(v.path)) { f.newVideos.delete(v.path); api('/api/upload/discard', { method: 'POST', json: { path: v.path } }).catch(() => {}); }
+      markDirty(); drawVideos();
+    });
+  };
+  async function addVideos(files) {
+    const vids = files.filter(x => x.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|3gp|mkv)$/i.test(x.name));
+    if (files.length - vids.length) toast(`${files.length - vids.length} file(s) skipped: not videos`, true);
+    for (const file of vids) {
+      const u = { name: file.name, pct: 0 }; uploading.push(u); vidBusy++; drawVideos();
+      const uid = crypto.randomUUID(), PART = 8 * 1024 * 1024;
+      try {
+        if (file.size > 500 * 1024 * 1024) throw new Error(`${file.name} is too big (over 500 MB)`);
+        const parts = Math.max(1, Math.ceil(file.size / PART));
+        for (let n = 0; n < parts; n++) {
+          await api(`/api/upload/video-part?id=${uid}&n=${n}`, { method: 'POST', body: file.slice(n * PART, Math.min(file.size, (n + 1) * PART)) });
+          u.pct = Math.round((n + 1) * 100 / parts); drawVideos();
+        }
+        const ext = (file.name.match(/\.([A-Za-z0-9]+)$/) || [, 'mp4'])[1].toLowerCase();
+        const v = await api('/api/upload/video-finish', { method: 'POST', json: { id: uid, size: file.size, ext } });
+        f.videos.push(v); f.newVideos.add(v.path); markDirty();
+      } catch (e) { toast(e.message, true); api('/api/upload/video-abort', { method: 'POST', json: { id: uid } }).catch(() => {}); }
+      uploading = uploading.filter(x => x !== u); vidBusy--; drawVideos();
+    }
+  }
+
   const drawColors = () => {
     const rows = f.photos.map(p => {
       const chosen = chosenFor(p), sug = (f.sugg[p] || []).filter(s => !chosen.some(c => c.name.toLowerCase() === s.name.toLowerCase()));
@@ -377,13 +419,13 @@ async function formPage(el, id) {
 
   async function save(next) {
     if (saving) return;
-    if (busy) { toast('Wait for the photos to finish uploading', true); return; }
+    if (busy || vidBusy) { toast('Wait for the uploads to finish', true); return; }
     saving = true; saveError = ''; drawReady();
-    const body = { wholesalerId: f.wholesalerId, name: f.name, code: f.code, price: f.price === '' ? null : parseInt(f.price, 10), margin: parseInt(f.margin, 10) || 0, status: f.status, notes: f.notes, photos: f.photos, colors: f.colors };
+    const body = { wholesalerId: f.wholesalerId, name: f.name, code: f.code, price: f.price === '' ? null : parseInt(f.price, 10), margin: parseInt(f.margin, 10) || 0, status: f.status, notes: f.notes, photos: f.photos, videos: f.videos.map(v => ({ path: v.path, thumbPath: v.thumbPath, durationMs: v.durationMs, sizeBytes: v.sizeBytes })), colors: f.colors };
     if (id) body.rev = f.rev;
     try {
       const r = await api(id ? '/api/sarees/' + id : '/api/sarees', { method: id ? 'PUT' : 'POST', json: body });
-      dirty = false; f.news.clear(); toast('Saved to the phone');
+      dirty = false; f.news.clear(); f.newVideos.clear(); toast('Saved to the phone');
       if (next) { leaveGuard = null; resetForm(); } else { location.hash = '#/sarees/' + r.id; }
     } catch (e) {
       saveError = e.message; drawReady();
@@ -393,18 +435,19 @@ async function formPage(el, id) {
   }
 
   function resetForm() {
-    Object.assign(f, { name: '', code: '', price: '', notes: '', status: 'NOT_POSTED', photos: [], colors: [], sugg: {} });
-    f.news = new Set(); shot = 0; saveError = ''; marginTouched = false;
+    Object.assign(f, { name: '', code: '', price: '', notes: '', status: 'NOT_POSTED', photos: [], videos: [], colors: [], sugg: {} });
+    f.news = new Set(); f.newVideos = new Set(); shot = 0; saveError = ''; marginTouched = false;
     f.margin = String((whs.find(w => w.id === f.wholesalerId) || {}).defaultMargin ?? 200);
     $('#name').value = ''; $('#code').value = ''; $('#price').value = ''; $('#margin').value = f.margin; $('#notes').value = ''; $('#paste').value = ''; $('#readNote').textContent = '';
     drawAll(); $('#name').focus(); leaveGuard = guard;
   }
 
-  const drawAll = () => { drawPhotos(); drawColors(); drawStatus(); drawSell(); drawReady(); };
+  const drawAll = () => { drawPhotos(); drawVideos(); drawColors(); drawStatus(); drawSell(); drawReady(); };
   const guard = () => {
     if (!dirty) return true;
-    if (!confirm('Leave without saving? The changes and any photos you added here will be lost.')) { history.replaceState(null, '', location.hash); return false; }
+    if (!confirm('Leave without saving? The changes and any photos or videos you added here will be lost.')) { history.replaceState(null, '', location.hash); return false; }
     f.news.forEach(p => api('/api/upload/discard', { method: 'POST', json: { path: p } }).catch(() => {}));
+    f.newVideos.forEach(p => api('/api/upload/discard', { method: 'POST', json: { path: p } }).catch(() => {}));
     return true;
   };
   leaveGuard = guard;

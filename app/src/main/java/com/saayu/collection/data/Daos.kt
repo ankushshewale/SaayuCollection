@@ -77,6 +77,9 @@ interface SareeVideoDao {
     @Query("SELECT * FROM saree_video WHERE sareeId = :sareeId ORDER BY sortOrder, id")
     suspend fun get(sareeId: Long): List<SareeVideo>
 
+    @Query("SELECT * FROM saree_video")
+    suspend fun getAll(): List<SareeVideo>
+
     @Insert
     suspend fun insert(video: SareeVideo): Long
 

@@ -173,6 +173,8 @@ class LocalHttpServer(
 
     private fun reason(status: Int) = when (status) {
         200 -> "OK"
+        206 -> "Partial Content"
+        416 -> "Range Not Satisfiable"
         400 -> "Bad Request"
         403 -> "Forbidden"
         404 -> "Not Found"

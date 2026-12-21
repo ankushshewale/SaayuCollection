@@ -37,7 +37,8 @@ class WebApp(
 ) {
     /** The body size a request may have; only the photo upload is large. */
     fun maxBody(method: String, path: String): Int =
-        if (method == "POST" && path.startsWith("/api/upload/")) MAX_UPLOAD
+        if (method == "POST" && path == "/api/upload/video-part") 8 * 1024 * 1024 + 1024
+        else if (method == "POST" && path.startsWith("/api/upload/")) MAX_UPLOAD
         else if (method == "POST" && path == "/api/restore/part") SettingsApi.MAX_PART
         else MAX_JSON
 
@@ -49,7 +50,7 @@ class WebApp(
         // Keeping the page open and refreshing it counts as use; the idle timer starts from the last request.
         onActivity()
         val path = request.path
-        if (path.startsWith("/api/") || path == "/photo") return api(request)
+        if (path.startsWith("/api/") || path == "/photo" || path == "/video" || path == "/video-thumb") return api(request)
         if (request.method != "GET") return HttpResponse.text(405, "Method not allowed")
         return file(if (path == "/") "index.html" else path.removePrefix("/"))
     }

@@ -138,3 +138,8 @@ select.pill{padding-right:10px;cursor:pointer}
 .znav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:48px;border-radius:24px;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:32px;cursor:pointer}
 .znav:hover{background:rgba(255,255,255,.35)}
 .zoombar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:12px 18px 16px}
+
+.vthumb{position:relative;width:150px;height:96px;border-radius:10px;overflow:hidden;background:#EFE5EA}
+.vthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.vdur{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;font-weight:600;border-radius:8px;padding:2px 7px}
+.vthumb .xbtn{top:6px;right:6px}

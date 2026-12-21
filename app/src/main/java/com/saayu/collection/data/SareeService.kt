@@ -111,6 +111,11 @@ class SareeService(
         val known = existingRows.map { it.filePath }.toSet()
         if (d.photoPaths.distinct().size != d.photoPaths.size) return SaveResult.Invalid("The same photo is listed twice")
         if (d.photoPaths.any { it !in known && !photos.isStored(it) }) return SaveResult.Invalid("A photo is missing from the phone. Add it again.")
+        if (d.videos != null) {
+            val knownVideos = (if (d.id == 0L) emptyList() else sareeVideos.get(d.id)).map { it.filePath }.toSet()
+            if (d.videos.map { it.path }.distinct().size != d.videos.size) return SaveResult.Invalid("The same video is listed twice")
+            if (d.videos.any { it.path !in knownVideos && !videos.isStored(it.path) }) return SaveResult.Invalid("A video is missing from the phone. Add it again.")
+        }
         if (d.colors.any { it.photoPath.isNotEmpty() && it.photoPath !in d.photoPaths }) return SaveResult.Invalid("A color points to a photo that is not on this saree")
 
         var removedFiles: List<String> = emptyList()
@@ -159,13 +164,16 @@ class SareeService(
         removedFiles.forEach { photos.delete(it) }
         removedVideos.forEach { videos.delete(it.filePath, it.thumbPath) }
         d.photoPaths.forEach { uploads?.remove(it) }
+        d.videos?.forEach { uploads?.remove(it.path) }
         return SaveResult.Saved(id)
     }
 
     /** Removes a photo that was uploaded but never saved onto a saree. Does nothing for a photo a saree uses. */
     suspend fun discardUpload(path: String) {
         if (uploads?.isPending(path) != true) return
-        if (sareePhotos.getAll().none { it.filePath == path }) photos.delete(path)
+        if (path.startsWith(VideoStore.DIR + "/")) {
+            if (sareeVideos.getAll().none { it.filePath == path } && videos.isStored(path)) videos.delete(path, path.replace(VideoStore.DIR + "/", VideoStore.THUMB_DIR + "/").substringBeforeLast('.') + ".jpg")
+        } else if (sareePhotos.getAll().none { it.filePath == path }) photos.delete(path)
         uploads.remove(path)
     }
 
@@ -173,8 +181,11 @@ class SareeService(
     suspend fun sweepUploads(now: Long = System.currentTimeMillis()) {
         val u = uploads ?: return
         val used = sareePhotos.getAll().map { it.filePath }.toSet()
+        val usedVideos = sareeVideos.getAll().map { it.filePath }.toSet()
         u.expired(now).forEach { path ->
-            if (path !in used) photos.delete(path)
+            if (path.startsWith(VideoStore.DIR + "/")) {
+                if (path !in usedVideos) videos.delete(path, path.replace(VideoStore.DIR + "/", VideoStore.THUMB_DIR + "/").substringBeforeLast('.') + ".jpg")
+            } else if (path !in used) photos.delete(path)
             u.remove(path)
         }
     }

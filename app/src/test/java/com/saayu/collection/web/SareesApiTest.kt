@@ -31,6 +31,7 @@ import java.util.zip.ZipInputStream
 class SareesApiTest {
     private lateinit var db: AppDatabase
     private lateinit var photos: PhotoStore
+    private lateinit var videoStore: VideoStore
     private lateinit var app: WebApp
     private var w1 = 0L
     private var w2 = 0L
@@ -40,8 +41,9 @@ class SareesApiTest {
         db = InMemoryDatabaseTest.newDb()
         photos = PhotoStore(context)
         val uploads = WebUploads(context)
-        val service = SareeService(db, photos, VideoStore(context), uploads)
-        app = WebApp({ null }, handlers = listOf(SareesApi(service, photos, db.wholesalerDao(), uploads)))
+        videoStore = VideoStore(context)
+        val service = SareeService(db, photos, videoStore, uploads)
+        app = WebApp({ null }, handlers = listOf(SareesApi(service, photos, db.wholesalerDao(), uploads, videoStore, context.cacheDir)))
         w1 = db.wholesalerDao().insert(Wholesaler(name = "Mauli Textiles", defaultMargin = 200))
         w2 = db.wholesalerDao().insert(Wholesaler(name = "Rani Silks"))
     }
@@ -199,5 +201,63 @@ class SareesApiTest {
         assertEquals(403, noHeader.status)
         val evil = app.handle(HttpRequest("GET", "/api/sarees", emptyMap(), mapOf("host" to "evil.com"), ByteArray(0), "192.168.1.8"))
         assertEquals(403, evil.status)
+    }
+
+    private fun storedVideo(bytes: ByteArray): String {
+        val path = "videos/${UUID.randomUUID()}.mp4"
+        videoStore.file(path).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+        return path
+    }
+
+    @Test fun videoPlaysInRangesAndOnlyStoredFiles() {
+        val path = storedVideo(ByteArray(100) { it.toByte() })
+        val whole = call("GET", "/video", query = mapOf("p" to path))
+        assertEquals(200, whole.status)
+        assertEquals(100, whole.body.size)
+        val part = HttpResponse::class.java.let {
+            runBlocking { app.handle(HttpRequest("GET", "/video", mapOf("p" to path), mapOf("host" to "192.168.1.5:8080", "range" to "bytes=10-19"), ByteArray(0), "192.168.1.8")) }
+        }
+        assertEquals(206, part.status)
+        assertEquals(10, part.body.size)
+        assertEquals(10, part.body[0].toInt())
+        assertEquals("bytes 10-19/100", part.headers["Content-Range"])
+        assertEquals(404, call("GET", "/video", query = mapOf("p" to "../databases/x")).status)
+        assertEquals(404, call("GET", "/video", query = mapOf("p" to "videos/${UUID.randomUUID()}.mp4")).status)
+    }
+
+    @Test fun videoPartsMustArriveInOrderAndComplete() {
+        val id = UUID.randomUUID().toString()
+        assertEquals(409, call("POST", "/api/upload/video-part", bytes = ByteArray(5), query = mapOf("id" to id, "n" to "1")).status)
+        assertEquals(200, call("POST", "/api/upload/video-part", bytes = ByteArray(5), query = mapOf("id" to id, "n" to "0")).status)
+        assertEquals(400, call("POST", "/api/upload/video-part", bytes = ByteArray(5), query = mapOf("id" to "../x", "n" to "0")).status)
+        // Says 99 bytes but only 5 arrived.
+        assertEquals(409, call("POST", "/api/upload/video-finish", JSONObject().put("id", id).put("size", 99).toString()).status)
+        // Complete size but not a video the phone can read.
+        assertEquals(400, call("POST", "/api/upload/video-finish", JSONObject().put("id", id).put("size", 5).put("ext", "mp4").toString()).status)
+    }
+
+    @Test fun savingWithVideosKeepsThemAndRejectsMissingOnes() = runBlocking {
+        val photo = photoFile()
+        fun body(videos: JSONArray) = JSONObject().put("wholesalerId", w1).put("name", "Silk").put("code", "V1").put("price", 500).put("margin", 100)
+            .put("photos", JSONArray().put(photo)).put("videos", videos).toString()
+        val missing = JSONArray().put(JSONObject().put("path", "videos/${UUID.randomUUID()}.mp4").put("thumbPath", "").put("durationMs", 1000).put("sizeBytes", 5))
+        assertEquals(400, call("POST", "/api/sarees", body(missing)).status)
+        val path = storedVideo(ByteArray(20))
+        val ok = JSONArray().put(JSONObject().put("path", path).put("thumbPath", "").put("durationMs", 4000).put("sizeBytes", 20))
+        val saved = call("POST", "/api/sarees", body(ok))
+        assertEquals(200, saved.status)
+        val id = obj(saved).getLong("id")
+        val detail = obj(call("GET", "/api/sarees/$id"))
+        assertEquals(1, detail.getJSONArray("videos").length())
+        assertEquals(path, detail.getJSONArray("videos").getJSONObject(0).getString("path"))
+        // Saving again without a videos list (an older page) leaves them alone.
+        val again = JSONObject(body(JSONArray())).apply { remove("videos"); put("rev", detail.getString("rev")) }
+        assertEquals(200, call("PUT", "/api/sarees/$id", again.toString()).status)
+        assertEquals(1, obj(call("GET", "/api/sarees/$id")).getJSONArray("videos").length())
+        // Removing it from the list deletes the file.
+        val rev = obj(call("GET", "/api/sarees/$id")).getString("rev")
+        val none = JSONObject(body(JSONArray())).put("rev", rev)
+        assertEquals(200, call("PUT", "/api/sarees/$id", none.toString()).status)
+        assertFalse(videoStore.file(path).exists())
     }
 }
