@@ -85,29 +85,11 @@ class CopySareeViewModel(private val c: AppContainer, private val sareeId: Long)
         val wholesale = f.wholesale.toIntOrNull() ?: 0
         val margin = f.margin.toIntOrNull() ?: 0
         if (f.target == null) { _error.value = "Choose the wholesaler to copy to"; return }
-        if (wholesale <= 0) { _error.value = "Enter the wholesale price from ${f.target.name}"; return }
         viewModelScope.launch {
-            if (f.code.isNotBlank() && c.sarees.countSameCode(f.target.id, f.code.trim(), 0) > 0) {
-                _error.value = "${f.target.name} already has a saree with the code ${f.code.trim()}"
-                return@launch
-            }
             _busy.value = true
-            val newId = c.sarees.insert(
-                s.copy(id = 0, wholesalerId = f.target.id, code = f.code.trim(), wholesalePrice = wholesale, margin = margin,
-                    status = SareeStatus.NOT_POSTED, createdAt = System.currentTimeMillis()),
-            )
-            // Photos are copied as files, so each saree owns its own.
-            val newPath = mutableMapOf<String, String>()
-            c.sareePhotos.get(sareeId).forEach { p ->
-                val copy = c.photos.duplicate(p.filePath) ?: return@forEach
-                newPath[p.filePath] = copy
-                c.sareePhotos.insert(p.copy(id = 0, sareeId = newId, filePath = copy))
-            }
-            c.sareeColors.get(sareeId).forEach { col ->
-                c.sareeColors.insert(col.copy(id = 0, sareeId = newId, photoPath = newPath[col.photoPath] ?: ""))
-            }
+            val (newId, error) = c.sareeService.copyTo(s.id, f.target.id, f.code, wholesale, margin)
             _busy.value = false
-            onDone(newId)
+            if (newId == null) _error.value = error else onDone(newId)
         }
     }
 }

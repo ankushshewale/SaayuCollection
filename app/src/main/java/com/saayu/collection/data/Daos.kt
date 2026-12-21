@@ -46,6 +46,9 @@ interface SareeDao {
     @Query("SELECT * FROM saree WHERE id = :id")
     suspend fun get(id: Long): Saree?
 
+    @Query("SELECT * FROM saree WHERE (:wholesalerId = 0 OR wholesalerId = :wholesalerId) ORDER BY createdAt DESC")
+    suspend fun getAll(wholesalerId: Long): List<Saree>
+
     /** Sold-out sarees added before the given time; their photos can be cleaned. */
     @Query("SELECT * FROM saree WHERE status = 'SOLD_OUT' AND createdAt < :before")
     suspend fun soldOutBefore(before: Long): List<Saree>
@@ -125,6 +128,9 @@ interface SareeColorDao {
 
     @Query("SELECT * FROM saree_color ORDER BY id")
     fun observeAll(): Flow<List<SareeColor>>
+
+    @Query("SELECT * FROM saree_color ORDER BY id")
+    suspend fun getAll(): List<SareeColor>
 
     @Insert
     suspend fun insert(color: SareeColor): Long

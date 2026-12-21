@@ -42,6 +42,8 @@ class AppContainer(context: Context) {
     val photos = PhotoStore(context)
     val videos = VideoStore(context)
     val backup = BackupManager(context, database, settings)
+    /** The one place that saves and deletes sarees; the phone screens and the laptop view both use it. */
+    val sareeService = com.saayu.collection.data.SareeService(database, photos, videos, com.saayu.collection.data.WebUploads(context))
 
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */
     var pendingDraft: ParsedSaree? = null

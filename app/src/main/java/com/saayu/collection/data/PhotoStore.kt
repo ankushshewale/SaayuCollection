@@ -27,6 +27,7 @@ class PhotoStore(context: Context) {
     private val appContext = context.applicationContext
     private val root: File = appContext.filesDir
     private val dir = File(root, DIR).apply { mkdirs() }
+    private val thumbDir = File(appContext.cacheDir, "thumbs").apply { mkdirs() }
 
     private val cache = object : LruCache<String, ImageBitmap>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
@@ -36,9 +37,25 @@ class PhotoStore(context: Context) {
 
     /** Copies and compresses one picked image. Returns the relative path, or null if it could not be read. */
     suspend fun import(uri: Uri): String? = withContext(Dispatchers.IO) {
+        try {
+            decodeAndSave(ImageDecoder.createSource(appContext.contentResolver, uri))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Same as [import] for an image that arrived as bytes (the laptop view upload). */
+    suspend fun importBytes(bytes: ByteArray): String? = withContext(Dispatchers.IO) {
+        try {
+            decodeAndSave(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun decodeAndSave(source: ImageDecoder.Source): String? {
         var bitmap: Bitmap? = null
         try {
-            val source = ImageDecoder.createSource(appContext.contentResolver, uri)
             // ImageDecoder applies the EXIF rotation for us.
             bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -54,11 +71,34 @@ class PhotoStore(context: Context) {
             val name = "$DIR/${UUID.randomUUID()}.jpg"
             val out = file(name)
             out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
-            name
+            return name
         } catch (e: Exception) {
-            null
+            return null
         } finally {
             bitmap?.recycle()
+        }
+    }
+
+    /** True for a path this store made ("photos/<uuid>.jpg") whose file is there. Anything else is refused. */
+    fun isStored(relativePath: String): Boolean = STORED_PATH.matches(relativePath) && file(relativePath).isFile
+
+    /** A small JPEG of a stored photo (longest side about [maxSide] px), kept in the cache folder. For the laptop view. */
+    suspend fun thumbnail(relativePath: String, maxSide: Int): ByteArray? = withContext(Dispatchers.IO) {
+        if (!isStored(relativePath)) return@withContext null
+        val cached = File(thumbDir, relativePath.substringAfter('/').removeSuffix(".jpg") + "_$maxSide.jpg")
+        if (cached.isFile) return@withContext cached.readBytes()
+        val f = file(relativePath)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@withContext null
+        try {
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
+            out.toByteArray().also { runCatching { cached.writeBytes(it) } }
+        } finally {
+            bmp.recycle()
         }
     }
 
@@ -75,6 +115,7 @@ class PhotoStore(context: Context) {
 
     fun delete(relativePath: String) {
         file(relativePath).delete()
+        thumbDir.listFiles { f -> f.name.startsWith(relativePath.substringAfter('/').removeSuffix(".jpg") + "_") }?.forEach { it.delete() }
         // Drop cached copies of every size for this file.
         cache.snapshot().keys.filter { it.startsWith("$relativePath@") }.forEach { cache.remove(it) }
     }
@@ -152,6 +193,7 @@ class PhotoStore(context: Context) {
 
     companion object {
         const val DIR = "photos"
+        private val STORED_PATH = Regex("photos/[0-9a-fA-F-]{36}\\.jpg")
         const val MAX_SIDE = 1280
         const val JPEG_QUALITY = 80
         private const val CACHE_BYTES = 24 * 1024 * 1024

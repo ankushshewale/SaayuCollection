@@ -88,9 +88,7 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Marks the chosen sarees sold out. */
     fun markSold(ids: Set<Long>) {
-        viewModelScope.launch {
-            allSarees.value.filter { it.id in ids }.forEach { c.sarees.update(it.copy(status = SareeStatus.SOLD_OUT)) }
-        }
+        viewModelScope.launch { c.sareeService.markSold(ids) }
     }
 
     /**
@@ -291,7 +289,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         val items = found.map { ColorItem(it.color.name, SareeColors.hexString(it.color.hex), ColorSource.SUGGESTED, path) }
         _detected.value = _detected.value.filter { it.photoPath != path } + items
         // The main color of the photo starts out chosen, and a second one when it is also large.
-        found.take(2).forEachIndexed { i, f -> if (i == 0 || f.share >= 0.25f) addColor(items[i]) }
+        found.take(2).forEachIndexed { i, f -> if (com.saayu.collection.domain.ColorChoice.startsChosen(i, f.share)) addColor(items[i]) }
     }
 
     fun addColor(item: ColorItem) {
@@ -334,66 +332,29 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     fun save(onDone: (Long) -> Unit) {
         val f = _form.value
-        val price = f.price.toIntOrNull()
-        when {
-            f.wholesalerId == 0L -> _error.value = "Choose a wholesaler"
-            f.name.isBlank() -> _error.value = "Enter the saree name"
-            price == null -> _error.value = "Enter the wholesale price"
-            else -> viewModelScope.launch {
-                val code = f.code.trim()
-                if (code.isNotEmpty() && c.sarees.countSameCode(f.wholesalerId, code, sareeId) > 0) {
-                    _error.value = "A saree with code $code already exists for this wholesaler"
-                    return@launch
+        viewModelScope.launch {
+            val draft = com.saayu.collection.data.SareeDraft(
+                id = sareeId,
+                wholesalerId = f.wholesalerId,
+                name = f.name,
+                code = f.code,
+                price = f.price.toIntOrNull(),
+                margin = f.margin.toIntOrNull() ?: 0,
+                status = f.status,
+                notes = f.notes,
+                photoPaths = _photos.value.map { it.path },
+                colors = _colors.value.map { com.saayu.collection.data.ColorDraft(it.name, it.hex, it.source, it.photoPath) },
+                videos = _videos.value.map { com.saayu.collection.data.VideoDraft(it.path, it.thumbPath, it.durationMs, it.sizeBytes) },
+            )
+            when (val r = c.sareeService.save(draft)) {
+                is com.saayu.collection.data.SaveResult.Invalid -> _error.value = r.message
+                com.saayu.collection.data.SaveResult.Conflict -> _error.value = "This saree was changed. Close and open it again."
+                is com.saayu.collection.data.SaveResult.Saved -> {
+                    removedPhotos.clear()
+                    removedVideos.clear()
+                    saved = true
+                    onDone(r.id)
                 }
-                val saree = Saree(
-                    id = sareeId,
-                    wholesalerId = f.wholesalerId,
-                    name = f.name.trim(),
-                    code = code,
-                    wholesalePrice = price,
-                    margin = f.margin.toIntOrNull() ?: 0,
-                    status = f.status,
-                    notes = f.notes.trim(),
-                    createdAt = createdAt,
-                )
-                val id = if (sareeId == 0L) c.sarees.insert(saree) else {
-                    c.sarees.update(saree)
-                    sareeId
-                }
-                removedPhotos.forEach {
-                    c.sareePhotos.delete(it.id)
-                    c.photos.delete(it.path)
-                }
-                removedPhotos.clear()
-                _photos.value = _photos.value.mapIndexed { index, p ->
-                    if (p.id == 0L) {
-                        val newId = c.sareePhotos.insert(SareePhoto(sareeId = id, filePath = p.path, isCompressed = true, sortOrder = index))
-                        p.copy(id = newId)
-                    } else {
-                        c.sareePhotos.setOrder(p.id, index)
-                        p
-                    }
-                }
-                removedVideos.forEach {
-                    c.sareeVideos.delete(it.id)
-                    c.videos.delete(it.path, it.thumbPath)
-                }
-                removedVideos.clear()
-                _videos.value = _videos.value.mapIndexed { index, v ->
-                    if (v.id == 0L) {
-                        val newId = c.sareeVideos.insert(SareeVideo(sareeId = id, filePath = v.path, thumbPath = v.thumbPath, durationMs = v.durationMs, sizeBytes = v.sizeBytes, sortOrder = index))
-                        v.copy(id = newId)
-                    } else {
-                        c.sareeVideos.setOrder(v.id, index)
-                        v
-                    }
-                }
-                c.sareeColors.deleteForSaree(id)
-                _colors.value.forEach {
-                    c.sareeColors.insert(SareeColor(sareeId = id, colorName = it.name, colorHex = it.hex, source = it.source, photoPath = it.photoPath))
-                }
-                saved = true
-                onDone(id)
             }
         }
     }
@@ -463,16 +424,13 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
 
     fun setStatus(status: SareeStatus) {
         val s = saree.value ?: return
-        viewModelScope.launch { c.sarees.update(s.copy(status = status)) }
+        viewModelScope.launch { c.sareeService.setStatus(s.id, status) }
     }
 
     fun delete(onDone: () -> Unit) {
         val s = saree.value ?: return
         viewModelScope.launch {
-            // Rows go with the saree (cascade); the files need removing by hand.
-            c.sareePhotos.get(s.id).forEach { c.photos.delete(it.filePath) }
-            c.sareeVideos.get(s.id).forEach { c.videos.delete(it.filePath, it.thumbPath) }
-            c.sarees.delete(s)
+            c.sareeService.delete(s.id)
             onDone()
         }
     }
