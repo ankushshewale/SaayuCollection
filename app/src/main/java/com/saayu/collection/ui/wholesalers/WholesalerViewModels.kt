@@ -38,7 +38,7 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
     data class Form(
         val name: String = "",
         val whatsapp: String = "",
-        val deliveryDays: String = "8",
+        val deliveryDays: String = "6",
         val margin: String = "200",
         val freeShipping: Boolean = true,
     )
@@ -73,7 +73,7 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
             return
         }
         viewModelScope.launch {
-            val days = f.deliveryDays.toIntOrNull() ?: 8
+            val days = f.deliveryDays.toIntOrNull() ?: 6
             val margin = f.margin.toIntOrNull() ?: 0
             // Re-read so terms saved on the Terms screen are not overwritten by this form's old copy.
             val existing = loaded?.let { c.wholesalers.get(it.id) }

@@ -131,7 +131,7 @@ fun EditWholesalerScreen(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field(
-                    "Delivery in days",
+                    "Delivery days after shipping",
                     form.deliveryDays,
                     { v -> vm.change { it.copy(deliveryDays = digitsOnly(v)) } },
                     modifier = Modifier.weight(1f),
