@@ -13,6 +13,8 @@ import com.saayu.collection.data.Saree
 import com.saayu.collection.data.SareeOrder
 import com.saayu.collection.data.Wholesaler
 import com.saayu.collection.domain.OrderRules
+import com.saayu.collection.domain.delivery
+import com.saayu.collection.domain.shippedTo
 import com.saayu.collection.domain.OrderState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,18 +103,14 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
  * it is delivered. The wholesaler's cards also carry the customer's mobile number so the parcel can be sent to her.
  */
 suspend fun buildOrderCards(c: AppContainer, context: android.content.Context, d: OrderDetail, style: CardStyle, fields: com.saayu.collection.domain.CardFields): List<java.io.File> {
-    val customer = d.customer
-    val address = OrderRules.address(
-        customer?.address.orEmpty(), customer?.city.orEmpty(), customer?.pincode.orEmpty(),
-        customer?.taluka.orEmpty(), customer?.district.orEmpty(), customer?.state.orEmpty(),
-    )
+    val delivery = d.order.delivery(d.customer)
     val specs = d.items.mapNotNull { r ->
         val saree = r.saree ?: return@mapNotNull null
         val colors = c.sareeColors.get(saree.id)
         val color = colors.firstOrNull { it.colorName == r.item.colorName }
         val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover ?: return@mapNotNull null
         val file = c.photos.file(path).takeIf { it.exists() } ?: return@mapNotNull null
-        CardSpec(file, saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, if (style == CardStyle.WHOLESALER) r.item.unitWholesalePrice else r.item.unitPrice, customer?.name.orEmpty(), customer?.mobile.orEmpty(), address)
+        CardSpec(file, saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, if (style == CardStyle.WHOLESALER) r.item.unitWholesalePrice else r.item.unitPrice, delivery.name, delivery.mobile, delivery.address)
     }
     return withContext(Dispatchers.IO) { buildLabelCards(context, specs, style, fields) }
 }
@@ -185,6 +183,18 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     suspend fun cards(context: android.content.Context, d: OrderDetail, fields: com.saayu.collection.domain.CardFields, style: CardStyle = CardStyle.CUSTOMER) =
         buildOrderCards(c, context, d, style, fields)
 
+    /** The customer's addresses to choose from when the delivery address of this order is changed. */
+    val addresses: StateFlow<List<com.saayu.collection.data.CustomerAddress>> = c.orders.observe(orderId).flatMapLatest { o ->
+        if (o == null) kotlinx.coroutines.flow.flowOf(emptyList()) else c.addresses.observeFor(o.customerId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun changeAddress(a: com.saayu.collection.data.CustomerAddress) {
+        viewModelScope.launch {
+            val order = c.orders.get(orderId) ?: return@launch
+            if (OrderRules.canChangeAddress(order)) c.orders.update(order.shippedTo(a, c.customers.get(order.customerId)))
+        }
+    }
+
     /** The wholesaler said it can ship at the current price. */
     fun confirm() = update { if (OrderRules.canConfirm(it)) it.copy(status = OrderStatus.CONFIRMED) else it }
 
@@ -250,9 +260,7 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
 
     fun message(d: OrderDetail): String = OrderRules.wholesalerMessage(
         d.items.map { OrderRules.Line(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitWholesalePrice) },
-        d.customer?.name.orEmpty(), d.customer?.mobile.orEmpty(),
-        OrderRules.address(d.customer?.address.orEmpty(), d.customer?.city.orEmpty(), d.customer?.pincode.orEmpty(),
-            d.customer?.taluka.orEmpty(), d.customer?.district.orEmpty(), d.customer?.state.orEmpty()),
+        d.order.delivery(d.customer).let { it.name }, d.order.delivery(d.customer).mobile, d.order.delivery(d.customer).address,
     )
 
     /** One card per saree in the order (photo, name, code, color, quantity, delivery address), for the wholesaler. */

@@ -57,6 +57,9 @@ object OrderRules {
     /** Prices can be changed until the order ships. */
     fun canEditPrices(order: SareeOrder) = order.status in setOf(OrderStatus.PLACED, OrderStatus.SENT_TO_WHOLESALER, OrderStatus.CONFIRMED) && order.issueNote.isBlank()
 
+    /** The delivery address can be changed until the parcel is shipped. */
+    fun canChangeAddress(order: SareeOrder) = order.status !in setOf(OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED)
+
     /** The wholesaler's price is fixed once it has been paid. */
     fun canEditWholesalerPrice(order: SareeOrder, paidOut: Int) =
         canEditPrices(order) && paidOut == 0

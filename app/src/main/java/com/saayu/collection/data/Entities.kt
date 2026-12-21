@@ -112,6 +112,31 @@ data class Customer(
     val state: String = "",
 )
 
+/** One delivery address of a customer. Hidden addresses are kept for old orders but no longer offered. */
+@Entity(
+    tableName = "customer_address",
+    foreignKeys = [ForeignKey(Customer::class, ["id"], ["customerId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("customerId")],
+)
+data class CustomerAddress(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val customerId: Long,
+    val label: String = "Home",
+    val receiverName: String = "",
+    val receiverMobile: String = "",
+    val address: String = "",
+    val city: String = "",
+    val pincode: String = "",
+    val taluka: String = "",
+    val district: String = "",
+    val state: String = "",
+    val isDefault: Boolean = false,
+    val hidden: Boolean = false,
+) {
+    /** The address as one block of text. */
+    val text: String get() = com.saayu.collection.domain.OrderRules.address(address, city, pincode, taluka, district, state)
+}
+
 @Entity(
     tableName = "orders",
     foreignKeys = [
@@ -128,6 +153,12 @@ data class SareeOrder(
     val sellingPrice: Int,
     val wholesalePrice: Int,
     val status: OrderStatus = OrderStatus.PLACED,
+    /** The delivery address, and a copy of its text from when the order was placed, so later edits never change an order. */
+    val addressId: Long = 0,
+    val shipLabel: String = "",
+    val shipName: String = "",
+    val shipMobile: String = "",
+    val shipAddress: String = "",
     val courier: String = "",
     val trackingNumber: String = "",
     val orderedAt: Long = System.currentTimeMillis(),

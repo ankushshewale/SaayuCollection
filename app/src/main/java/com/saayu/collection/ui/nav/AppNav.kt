@@ -97,6 +97,7 @@ object Routes {
     const val ADD_TO_CART = "addToCart/{id}"
     const val CUSTOMER_DETAIL = "customer/{id}"
     const val CUSTOMER_EDIT = "customerEdit/{id}"
+    const val ADDRESS_EDIT = "address/{id}/{addressId}"
     const val PAY_WHOLESALER = "payWholesaler/{id}"
     const val STORAGE = "storage"
     const val BACKUP = "backup"
@@ -116,6 +117,7 @@ object Routes {
     fun addToCart(sareeId: Long) = "addToCart/$sareeId"
     fun customer(id: Long) = "customer/$id"
     fun customerEdit(id: Long) = "customerEdit/$id"
+    fun addressEdit(customerId: Long, addressId: Long) = "address/$customerId/$addressId"
     fun payWholesaler(id: Long) = "payWholesaler/$id"
     fun order(id: Long) = "order/$id"
     fun orderPay(id: Long) = "orderPay/$id"
@@ -287,8 +289,10 @@ fun AppNav(
         composable(Routes.CHECKOUT) {
             CheckoutScreen(
                 onBack = { nav.popBackStack() },
+                onAddAddress = { nav.navigate(Routes.addressEdit(it, 0L)) },
                 onPlaced = { orderId, paidInFull ->
-                    nav.navigate(if (paidInFull) Routes.orderSend(orderId) else Routes.order(orderId)) {
+                    // Several orders (one per address) are shown in the Orders list.
+                    nav.navigate(if (orderId == 0L) Routes.ORDERS else if (paidInFull) Routes.orderSend(orderId) else Routes.order(orderId)) {
                         popUpTo(Routes.CART) { inclusive = true }
                     }
                 },
@@ -338,12 +342,16 @@ fun AppNav(
                 customerId = entry.arguments?.getLong("id") ?: 0L,
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.customerEdit(it)) },
+                onEditAddress = { cid, aid -> nav.navigate(Routes.addressEdit(cid, aid)) },
                 onOpenOrder = { nav.navigate(Routes.order(it)) },
                 onNewOrder = {
                     (appContext as SaayuApp).container.cartCustomerId = it
                     nav.navigate(Routes.CART)
                 },
             )
+        }
+        composable(Routes.ADDRESS_EDIT, arguments = listOf(idArg, navArgument("addressId") { type = NavType.LongType })) { entry ->
+            com.saayu.collection.ui.customers.AddressEditScreen(entry.arguments?.getLong("id") ?: 0L, entry.arguments?.getLong("addressId") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable(Routes.CUSTOMER_EDIT, arguments = listOf(idArg)) { entry ->
             val id = entry.arguments?.getLong("id") ?: 0L

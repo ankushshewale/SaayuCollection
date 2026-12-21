@@ -239,14 +239,17 @@ fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boolean) -> Unit) {
+fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boolean) -> Unit, onAddAddress: (customerId: Long) -> Unit = {}) {
     val vm = appViewModel(key = "checkout") { CheckoutViewModel(it) }
     val form by vm.form.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val lines by vm.lines.collectAsStateWithLifecycle()
     val total by vm.total.collectAsStateWithLifecycle()
     val customers by vm.customers.collectAsStateWithLifecycle()
+    val addresses by vm.addresses.collectAsStateWithLifecycle()
     var pickCustomer by remember { mutableStateOf(false) }
+    /** The cart line whose address is being chosen, or -1 for the whole cart. */
+    var pickAddressFor by remember { mutableStateOf<Long?>(null) }
 
     Scaffold(
         topBar = { BackTopBar("Customer and payment", onBack) },
@@ -260,16 +263,26 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
     ) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val c = form.customer
-            PickerCard(c?.name.orEmpty(), listOfNotNull(c?.mobile?.ifBlank { null }, c?.city?.ifBlank { null }).joinToString(" \u00B7 "), "Choose the customer") { pickCustomer = true }
+            PickerCard(c?.name.orEmpty(), c?.mobile.orEmpty(), "Choose the customer") { pickCustomer = true }
             if (c != null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shape = RoundedCornerShape(16.dp),
                 ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Deliver to", color = Muted, fontSize = 13.sp)
-                        Text(OrderRules.address(c.address, c.city, c.pincode, c.taluka, c.district, c.state).ifBlank { "No address saved for this customer" })
+                    val chosen = addresses.firstOrNull { it.id == form.addressId }
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(if (chosen == null) "Deliver to" else "Deliver to \u00B7 ${chosen.label}", color = Muted, fontSize = 13.sp)
+                            if (chosen == null) Text("No address saved for this customer", color = MaterialTheme.colorScheme.error)
+                            else {
+                                val who = listOf(chosen.receiverName, chosen.receiverMobile).filter { it.isNotBlank() }.joinToString(" \u00B7 ")
+                                if (who.isNotBlank()) Text(who, fontWeight = FontWeight.SemiBold)
+                                Text(chosen.text)
+                            }
+                        }
+                        Text(if (chosen == null) "Add" else "Change", color = Plum, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { if (chosen == null) onAddAddress(c.id) else pickAddressFor = -1L })
                     }
                 }
             }
@@ -287,7 +300,14 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
                             )
                             Text(Pricing.rupees(l.total), fontSize = 14.sp)
                         }
+                        if (addresses.size > 1) {
+                            val to = addresses.firstOrNull { it.id == (form.lineAddress[l.item.id] ?: form.addressId) }
+                            Text("To ${to?.label ?: "?"}  \u00B7  change", color = Plum, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { pickAddressFor = l.item.id })
+                        }
                     }
+                    val orderCount = lines.map { form.lineAddress[it.item.id] ?: form.addressId }.distinct().size
+                    if (orderCount > 1) Text("These go to $orderCount addresses, so $orderCount orders will be placed.", color = Muted, fontSize = 13.sp)
                     Row(Modifier.fillMaxWidth()) {
                         Text("Order total", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text(Pricing.rupees(total), fontWeight = FontWeight.Bold, color = Plum)
@@ -315,6 +335,25 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
         }
     }
 
+    pickAddressFor?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pickAddressFor = null },
+            title = { Text(if (target == -1L) "Deliver to" else "Deliver this saree to") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    addresses.forEach { a ->
+                        Column(Modifier.fillMaxWidth().clickable { if (target == -1L) vm.setAddress(a) else vm.setLineAddress(target, a); pickAddressFor = null }.padding(vertical = 4.dp)) {
+                            Text(a.label, fontWeight = FontWeight.SemiBold)
+                            Text(a.text, color = Muted, fontSize = 13.sp)
+                        }
+                    }
+                    form.customer?.let { cu -> TextButton(onClick = { pickAddressFor = null; onAddAddress(cu.id) }) { Text("+ Add address", color = Plum, fontWeight = FontWeight.Bold) } }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { pickAddressFor = null }) { Text("Close") } },
+        )
+    }
     if (pickCustomer) CustomerDialog(customers, onDismiss = { pickCustomer = false }, onPick = { vm.pickCustomer(it); pickCustomer = false },
         onCreate = { n, m, a, ci, p, t, d, st -> vm.createCustomer(n, m, a, ci, p, t, d, st); pickCustomer = false })
 }

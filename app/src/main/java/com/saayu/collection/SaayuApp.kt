@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9)
         .build()
     val settings = SettingsStore(context)
     val wholesalers = database.wholesalerDao()
@@ -28,6 +28,7 @@ class AppContainer(context: Context) {
     val templates = database.messageTemplateDao()
     val appTexts = database.appTextDao()
     val customers = database.customerDao()
+    val addresses = database.addressDao()
     val orders = database.orderDao()
     val orderItems = database.orderItemDao()
     val cart = com.saayu.collection.data.CartStore(database.cartDao(), sarees)

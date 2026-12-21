@@ -13,6 +13,9 @@ import com.saayu.collection.data.PaymentDirection
 import com.saayu.collection.data.Saree
 import com.saayu.collection.data.SareeOrder
 import com.saayu.collection.domain.CartRules
+import com.saayu.collection.domain.shippedTo
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -131,7 +134,11 @@ class CartViewModel(private val c: AppContainer) : ViewModel() {
 }
 
 class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
-    data class Form(val customer: Customer? = null, val paidConfirmed: Boolean = false, val method: PayMethod = PayMethod.UPI)
+    data class Form(
+        val customer: Customer? = null, val paidConfirmed: Boolean = false, val method: PayMethod = PayMethod.UPI,
+        /** The address for the whole cart, and the lines that go to a different one (cart line id to address id). */
+        val addressId: Long = 0, val lineAddress: Map<Long, Long> = emptyMap(),
+    )
 
     private val _form = MutableStateFlow(Form())
     val form: StateFlow<Form> = _form.asStateFlow()
@@ -141,23 +148,48 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
     val total: StateFlow<Int> = lines.map { l -> l.sumOf { it.total } }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val customers: StateFlow<List<Customer>> = c.customers.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** The picked customer's addresses. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val addresses: StateFlow<List<com.saayu.collection.data.CustomerAddress>> = _form.map { it.customer?.id ?: 0L }.distinctUntilChanged()
+        .flatMapLatest { id -> if (id == 0L) kotlinx.coroutines.flow.flowOf(emptyList()) else c.addresses.observeFor(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     init {
         if (c.cartCustomerId != 0L) viewModelScope.launch { c.customers.get(c.cartCustomerId)?.let { pickCustomer(it) } }
     }
 
     fun pickCustomer(customer: Customer) {
-        _form.value = _form.value.copy(customer = customer)
+        _form.value = _form.value.copy(customer = customer, addressId = 0, lineAddress = emptyMap())
+        _error.value = null
+        // Start with the customer's default address.
+        viewModelScope.launch {
+            c.addresses.listFor(customer.id).firstOrNull()?.let { a -> _form.value = _form.value.copy(addressId = a.id) }
+        }
+    }
+
+    fun setAddress(a: com.saayu.collection.data.CustomerAddress) {
+        _form.value = _form.value.copy(addressId = a.id, lineAddress = emptyMap())
+        _error.value = null
+    }
+
+    /** Sends one cart line to another address; it then becomes a separate order. */
+    fun setLineAddress(lineId: Long, a: com.saayu.collection.data.CustomerAddress) {
+        val f = _form.value
+        _form.value = f.copy(lineAddress = if (a.id == f.addressId) f.lineAddress - lineId else f.lineAddress + (lineId to a.id))
         _error.value = null
     }
 
     fun createCustomer(name: String, mobile: String, address: String, city: String, pincode: String, taluka: String = "", district: String = "", state: String = "") {
         if (name.isBlank()) return
         viewModelScope.launch {
-            // The same number is the same person: pick the saved customer instead of making a second one.
-            c.customers.findByMobile(mobile.trim(), 0)?.let { pickCustomer(it); return@launch }
-            val customer = Customer(name = name.trim(), mobile = mobile.trim(), address = address.trim(), city = city.trim(), pincode = pincode.trim(),
-                taluka = taluka.trim(), district = district.trim(), state = state.trim())
-            pickCustomer(customer.copy(id = c.customers.insert(customer)))
+            val customer = Customer(name = name.trim(), mobile = mobile.trim())
+            val saved = customer.copy(id = c.customers.insert(customer))
+            val first = com.saayu.collection.data.CustomerAddress(
+                customerId = saved.id, receiverName = saved.name, receiverMobile = saved.mobile, address = address.trim(), city = city.trim(),
+                pincode = pincode.trim(), taluka = taluka.trim(), district = district.trim(), state = state.trim(), isDefault = true,
+            )
+            if (first.text.isNotBlank()) c.addresses.insert(first)
+            pickCustomer(saved)
         }
     }
 
@@ -166,6 +198,7 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
         _error.value = null
     }
 
+    /** Places one order for each delivery address in the cart. [onDone] gets the order id, or 0 when there are several orders. */
     fun place(onDone: (orderId: Long, paidInFull: Boolean) -> Unit) {
         val f = _form.value
         val customer = f.customer
@@ -173,30 +206,38 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
             val items = c.cart.items()
             val sarees = items.associate { it.sareeId to c.sarees.get(it.sareeId) }
             val total = items.sumOf { it.unitPrice * it.quantity }
+            val addresses = c.addresses.listFor(customer?.id ?: 0L).associateBy { it.id }
+            val addressOf = items.associate { it.id to (f.lineAddress[it.id] ?: f.addressId) }
             when {
                 items.isEmpty() -> _error.value = "Your cart is empty"
                 customer == null -> _error.value = "Choose the customer"
+                addresses.isEmpty() -> _error.value = "This customer has no delivery address. Add one first."
+                addressOf.values.any { it !in addresses } -> _error.value = "Choose the delivery address"
                 items.any { it.unitPrice <= 0 } -> _error.value = "Enter the selling price of every saree"
                 sarees.values.any { it == null } -> _error.value = "A saree in your cart was deleted. Remove it and try again."
                 !f.paidConfirmed -> _error.value = "Confirm that you received the full payment"
                 else -> {
-                    val first = items.first()
-                    val id = c.orders.insert(
-                        SareeOrder(
-                            customerId = customer.id, sareeId = first.sareeId, colorName = first.colorName, sellingPrice = total,
-                            wholesalePrice = items.sumOf { (sarees[it.sareeId]?.wholesalePrice ?: 0) * it.quantity },
-                        ),
-                    )
-                    items.forEach { i ->
-                        c.orderItems.insert(
-                            OrderItem(orderId = id, sareeId = i.sareeId, colorName = i.colorName, quantity = i.quantity,
-                                unitPrice = i.unitPrice, unitWholesalePrice = sarees[i.sareeId]?.wholesalePrice ?: 0),
-                        )
+                    val ids = mutableListOf<Long>()
+                    items.groupBy { addressOf.getValue(it.id) }.forEach { (addressId, group) ->
+                        val first = group.first()
+                        val groupTotal = group.sumOf { it.unitPrice * it.quantity }
+                        val order = SareeOrder(
+                            customerId = customer.id, sareeId = first.sareeId, colorName = first.colorName, sellingPrice = groupTotal,
+                            wholesalePrice = group.sumOf { (sarees[it.sareeId]?.wholesalePrice ?: 0) * it.quantity },
+                        ).shippedTo(addresses.getValue(addressId), customer)
+                        val id = c.orders.insert(order)
+                        group.forEach { i ->
+                            c.orderItems.insert(
+                                OrderItem(orderId = id, sareeId = i.sareeId, colorName = i.colorName, quantity = i.quantity,
+                                    unitPrice = i.unitPrice, unitWholesalePrice = sarees[i.sareeId]?.wholesalePrice ?: 0),
+                            )
+                        }
+                        c.payments.insert(Payment(orderId = id, direction = PaymentDirection.IN, amount = groupTotal, method = f.method))
+                        ids += id
                     }
-                    c.payments.insert(Payment(orderId = id, direction = PaymentDirection.IN, amount = total, method = f.method))
                     c.cart.clear()
                     c.cartCustomerId = 0L
-                    onDone(id, true)
+                    onDone(if (ids.size == 1) ids.first() else 0L, true)
                 }
             }
         }

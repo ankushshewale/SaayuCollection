@@ -44,6 +44,7 @@ import com.saayu.collection.data.AppText
 import com.saayu.collection.data.PayMethod
 import com.saayu.collection.data.PaymentDirection
 import com.saayu.collection.domain.Invoice
+import com.saayu.collection.domain.delivery
 import com.saayu.collection.domain.InvoiceData
 import com.saayu.collection.domain.InvoiceLine
 import com.saayu.collection.domain.InvoicePayment
@@ -101,7 +102,7 @@ class InvoiceViewModel(private val c: AppContainer, private val orderId: Long) :
             shopAddress = address,
             customerName = cu?.name.orEmpty(),
             customerMobile = cu?.mobile.orEmpty(),
-            customerAddress = OrderRules.address(cu?.address.orEmpty(), cu?.city.orEmpty(), cu?.pincode.orEmpty(), cu?.taluka.orEmpty(), cu?.district.orEmpty(), cu?.state.orEmpty()),
+            customerAddress = d.order.delivery(cu).address,
             lines = d.items.map { InvoiceLine(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitPrice) },
             payments = d.payments.filter { it.direction == PaymentDirection.IN }.map {
                 InvoicePayment(formatDay(it.paidAt), methodName(it.method), it.amount)

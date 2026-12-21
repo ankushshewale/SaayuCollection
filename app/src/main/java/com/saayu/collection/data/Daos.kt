@@ -182,6 +182,30 @@ interface CustomerDao {
 }
 
 @Dao
+interface AddressDao {
+    @Query("SELECT * FROM customer_address ORDER BY isDefault DESC, id")
+    fun observeAll(): Flow<List<CustomerAddress>>
+
+    @Query("SELECT * FROM customer_address WHERE customerId = :customerId AND hidden = 0 ORDER BY isDefault DESC, id")
+    fun observeFor(customerId: Long): Flow<List<CustomerAddress>>
+
+    @Query("SELECT * FROM customer_address WHERE customerId = :customerId AND hidden = 0 ORDER BY isDefault DESC, id")
+    suspend fun listFor(customerId: Long): List<CustomerAddress>
+
+    @Query("SELECT * FROM customer_address WHERE id = :id")
+    suspend fun get(id: Long): CustomerAddress?
+
+    @Insert
+    suspend fun insert(address: CustomerAddress): Long
+
+    @Update
+    suspend fun update(address: CustomerAddress)
+
+    @Query("UPDATE customer_address SET isDefault = 0 WHERE customerId = :customerId")
+    suspend fun clearDefault(customerId: Long)
+}
+
+@Dao
 interface OrderDao {
     @Query("SELECT * FROM orders ORDER BY orderedAt DESC, id DESC")
     fun observeAll(): Flow<List<SareeOrder>>

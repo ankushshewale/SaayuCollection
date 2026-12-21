@@ -8,6 +8,8 @@ import android.graphics.Paint
 import com.saayu.collection.data.AppText
 import com.saayu.collection.data.ColorSource
 import com.saayu.collection.data.Customer
+import com.saayu.collection.data.CustomerAddress
+import com.saayu.collection.domain.shippedTo
 import com.saayu.collection.data.OrderItem
 import com.saayu.collection.data.OrderStatus
 import com.saayu.collection.data.PayMethod
@@ -98,23 +100,36 @@ object DemoData {
             }
         }
 
-        fun customer(name: String, mobile: String, address: String, city: String, taluka: String, district: String, pincode: String) =
-            Customer(name = name, mobile = mobile, address = address, city = city, taluka = taluka, district = district, state = "Maharashtra", pincode = pincode)
-        val priya = c.customers.insert(customer("Priya Deshmukh", DEMO_NUMBER, "Flat 12, Shivaji Nagar", "Pune", "Pune City", "Pune", "411005"))
-        val anita = c.customers.insert(customer("Anita Kulkarni", DEMO_NUMBER, "34 Gangapur Road", "Nashik", "Nashik", "Nashik", "422013"))
-        val sunita = c.customers.insert(customer("Sunita Patil", DEMO_NUMBER, "At Post Kagal, Near Bus Stand", "Kagal", "Kagal", "Kolhapur", "416216"))
-        val meera = c.customers.insert(customer("Meera Joshi", DEMO_NUMBER, "B-702, Lotus Heights, Andheri East", "Mumbai", "Andheri", "Mumbai Suburban", "400069"))
-        val kavita = c.customers.insert(customer("Kavita Shinde", DEMO_NUMBER, "Plot 8, Karanje Naka", "Satara", "Satara", "Satara", "415002"))
+        val homes = mutableMapOf<Long, CustomerAddress>()
+        suspend fun customer(name: String, mobile: String, address: String, city: String, taluka: String, district: String, pincode: String): Long {
+            val id = c.customers.insert(Customer(name = name, mobile = mobile))
+            val home = CustomerAddress(
+                customerId = id, label = "Home", receiverName = name, receiverMobile = mobile, address = address, city = city, taluka = taluka,
+                district = district, state = "Maharashtra", pincode = pincode, isDefault = true,
+            )
+            homes[id] = home.copy(id = c.addresses.insert(home))
+            return id
+        }
+        val priya = customer("Priya Deshmukh", DEMO_NUMBER, "Flat 12, Shivaji Nagar", "Pune", "Pune City", "Pune", "411005")
+        val anita = customer("Anita Kulkarni", DEMO_NUMBER, "34 Gangapur Road", "Nashik", "Nashik", "Nashik", "422013")
+        val sunita = customer("Sunita Patil", DEMO_NUMBER, "At Post Kagal, Near Bus Stand", "Kagal", "Kagal", "Kolhapur", "416216")
+        val meera = customer("Meera Joshi", DEMO_NUMBER, "B-702, Lotus Heights, Andheri East", "Mumbai", "Andheri", "Mumbai Suburban", "400069")
+        val kavita = customer("Kavita Shinde", DEMO_NUMBER, "Plot 8, Karanje Naka", "Satara", "Satara", "Satara", "415002")
+        // Meera also has an office, with its own receiver.
+        val meeraOffice = CustomerAddress(
+            customerId = meera, label = "Office", receiverName = "Rohan Joshi", receiverMobile = DEMO_NUMBER, address = "Office 4, Business Park, Bandra Kurla Complex",
+            city = "Mumbai", taluka = "Bandra", district = "Mumbai Suburban", state = "Maharashtra", pincode = "400051",
+        ).let { it.copy(id = c.addresses.insert(it)) }
 
         data class Line(val saree: Int, val color: String, val qty: Int = 1)
-        suspend fun order(customer: Long, lines: List<Line>, status: OrderStatus, paid: Int, orderedDaysAgo: Int, build: (SareeOrder) -> SareeOrder = { it }): Long {
+        suspend fun order(customer: Long, lines: List<Line>, status: OrderStatus, paid: Int, orderedDaysAgo: Int, to: CustomerAddress? = null, build: (SareeOrder) -> SareeOrder = { it }): Long {
             val total = lines.sumOf { (specs[it.saree].wholesale + specs[it.saree].margin) * it.qty }
             val wholesaleTotal = lines.sumOf { specs[it.saree].wholesale * it.qty }
             val orderedAt = now - orderedDaysAgo * DAY
             val base = SareeOrder(
                 customerId = customer, sareeId = sareeIds[lines.first().saree], colorName = lines.first().color,
                 sellingPrice = total, wholesalePrice = wholesaleTotal, status = status, orderedAt = orderedAt,
-            )
+            ).shippedTo(to ?: homes.getValue(customer), null)
             val id = c.orders.insert(build(base))
             lines.forEach {
                 c.orderItems.insert(
@@ -133,6 +148,8 @@ object DemoData {
 
         // Every order is paid in full in advance. This one is ready to send to the wholesaler.
         order(priya, listOf(Line(0, "Purple")), OrderStatus.PLACED, 800, 0)
+        // Same customer, a second address: a separate order, tracked on its own.
+        order(meera, listOf(Line(0, "Purple")), OrderStatus.PLACED, 800, 0, meeraOffice)
         // Confirmed by the wholesaler: next, pay the wholesaler.
         order(anita, listOf(Line(1, "Maroon")), OrderStatus.CONFIRMED, 1100, 2) {
             it.copy(sentToWholesalerAt = now - 1 * DAY)

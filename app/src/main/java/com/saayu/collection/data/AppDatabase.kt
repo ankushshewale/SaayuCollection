@@ -15,12 +15,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Customer::class,
         SareeOrder::class,
         CartItem::class,
+        CustomerAddress::class,
         OrderItem::class,
         Payment::class,
         MessageTemplate::class,
         AppText::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,11 +34,56 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun customerDao(): CustomerDao
     abstract fun orderDao(): OrderDao
     abstract fun cartDao(): CartDao
+    abstract fun addressDao(): AddressDao
     abstract fun orderItemDao(): OrderItemDao
     abstract fun paymentDao(): PaymentDao
     abstract fun appTextDao(): AppTextDao
 
     companion object {
+        /**
+         * A customer can have several delivery addresses, and each order is for one of them. Every customer's
+         * saved address becomes their first (default) address, and their orders point to it.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `customer_address` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `customerId` INTEGER NOT NULL, " +
+                        "`label` TEXT NOT NULL, `receiverName` TEXT NOT NULL, `receiverMobile` TEXT NOT NULL, `address` TEXT NOT NULL, `city` TEXT NOT NULL, " +
+                        "`pincode` TEXT NOT NULL, `taluka` TEXT NOT NULL, `district` TEXT NOT NULL, `state` TEXT NOT NULL, `isDefault` INTEGER NOT NULL, " +
+                        "`hidden` INTEGER NOT NULL, FOREIGN KEY(`customerId`) REFERENCES `customer`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_customer_address_customerId` ON `customer_address` (`customerId`)")
+                db.execSQL("ALTER TABLE orders ADD COLUMN addressId INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE orders ADD COLUMN shipLabel TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE orders ADD COLUMN shipName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE orders ADD COLUMN shipMobile TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE orders ADD COLUMN shipAddress TEXT NOT NULL DEFAULT ''")
+                val customers = mutableListOf<Array<String>>()
+                db.query("SELECT id, name, mobile, address, city, pincode, taluka, district, state FROM customer").use { c ->
+                    while (c.moveToNext()) customers += Array(9) { c.getString(it) ?: "" }
+                }
+                for (r in customers) {
+                    val id = r[0]; val name = r[1]; val mobile = r[2]; val address = r[3]; val city = r[4]
+                    val pincode = r[5]; val taluka = r[6]; val district = r[7]; val state = r[8]
+                    val text = com.saayu.collection.domain.OrderRules.address(address, city, pincode, taluka, district, state)
+                    var addressId = 0L
+                    if (text.isNotBlank()) {
+                        val v = android.content.ContentValues().apply {
+                            put("customerId", id.toLong()); put("label", "Home"); put("receiverName", name); put("receiverMobile", mobile)
+                            put("address", address); put("city", city); put("pincode", pincode); put("taluka", taluka); put("district", district)
+                            put("state", state); put("isDefault", 1); put("hidden", 0)
+                        }
+                        addressId = db.insert("customer_address", android.database.sqlite.SQLiteDatabase.CONFLICT_NONE, v)
+                    }
+                    val o = android.content.ContentValues().apply {
+                        put("addressId", addressId); put("shipLabel", if (addressId != 0L) "Home" else ""); put("shipName", name)
+                        put("shipMobile", mobile); put("shipAddress", text)
+                    }
+                    db.update("orders", android.database.sqlite.SQLiteDatabase.CONFLICT_NONE, o, "customerId = ?", arrayOf(id))
+                }
+            }
+        }
+
         /** The cart is kept on the phone. */
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {

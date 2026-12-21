@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saayu.collection.data.OrderStatus
 import com.saayu.collection.domain.OrderRules
+import com.saayu.collection.domain.delivery
 import com.saayu.collection.domain.OrderState
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
@@ -272,6 +273,7 @@ fun OrderDetailScreen(
     var confirmCancel by remember { mutableStateOf(false) }
     var reportIssue by remember { mutableStateOf(false) }
     var showCards by remember { mutableStateOf(false) }
+    var pickAddress by remember { mutableStateOf(false) }
     val d = detail
     if (showCards && d != null) {
         OrderCardsSheet(
@@ -364,10 +366,49 @@ fun OrderDetailScreen(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(d.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        listOfNotNull(d.customer?.mobile?.ifBlank { null }, d.customer?.city?.ifBlank { null }, d.wholesaler?.name).joinToString(" \u00B7 "),
+                        listOfNotNull(d.customer?.mobile?.ifBlank { null }, d.wholesaler?.name).joinToString(" \u00B7 "),
                         color = Muted, fontSize = 13.sp,
                     )
                 }
+            }
+            val delivery = d.order.delivery(d.customer)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(if (delivery.label.isBlank()) "Deliver to" else "Deliver to \u00B7 ${delivery.label}", color = Muted, fontSize = 13.sp)
+                        Text(listOf(delivery.name, delivery.mobile).filter { it.isNotBlank() }.joinToString(" \u00B7 "), fontWeight = FontWeight.SemiBold)
+                        Text(delivery.address.ifBlank { "No address on this order" })
+                        if (!OrderRules.canChangeAddress(d.order)) Text("Locked: the order has shipped", color = Muted, fontSize = 12.sp)
+                    }
+                    if (OrderRules.canChangeAddress(d.order)) {
+                        Text("Change", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { pickAddress = true })
+                    }
+                }
+            }
+            if (pickAddress) {
+                val options by vm.addresses.collectAsStateWithLifecycle()
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { pickAddress = false },
+                    title = { Text("Deliver this order to") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (options.isEmpty()) Text("This customer has no saved address. Add one on the customer page.", color = Muted)
+                            options.forEach { a ->
+                                Column(Modifier.fillMaxWidth().clickable { vm.changeAddress(a); pickAddress = false }.padding(vertical = 4.dp)) {
+                                    Text(a.label + if (a.id == d.order.addressId) "  (current)" else "", fontWeight = FontWeight.SemiBold)
+                                    Text(a.text, color = Muted, fontSize = 13.sp)
+                                }
+                            }
+                            if (d.order.status != OrderStatus.PLACED) Text("If you already sent this order to the wholesaler, tell them about the new address.", color = Muted, fontSize = 12.sp)
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = { TextButton(onClick = { pickAddress = false }) { Text("Close") } },
+                )
             }
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

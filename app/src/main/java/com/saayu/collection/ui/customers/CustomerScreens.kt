@@ -127,7 +127,11 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(r.customer.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(
-                                listOfNotNull(r.customer.mobile.ifBlank { null }, r.lastOrderAt?.let { "last ${formatDay(it)}" }).joinToString(" \u00B7 "),
+                                listOfNotNull(
+                                    r.customer.mobile.ifBlank { null },
+                                    if (r.addressCount == 1) "1 address" else "${r.addressCount} addresses",
+                                    r.lastOrderAt?.let { "last ${formatDay(it)}" },
+                                ).joinToString(" \u00B7 "),
                                 color = Muted, fontSize = 13.sp,
                             )
                         }
@@ -148,6 +152,7 @@ fun CustomerDetailScreen(
     customerId: Long,
     onBack: () -> Unit,
     onEdit: (Long) -> Unit,
+    onEditAddress: (Long, Long) -> Unit = { _, _ -> },
     onOpenOrder: (Long) -> Unit,
     onNewOrder: (Long) -> Unit,
 ) {
@@ -157,6 +162,7 @@ fun CustomerDetailScreen(
     val d = detail
     var confirmDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var cannotDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var deleteAddress by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.saayu.collection.data.CustomerAddress?>(null) }
 
     Scaffold(
         topBar = { BackTopBar("Customer", onBack) },
@@ -204,15 +210,35 @@ fun CustomerDetailScreen(
                     modifier = Modifier.weight(1f).height(48.dp),
                 ) { Text("WhatsApp") }
             }
-            val address = OrderRules.address(c.address, c.city, c.pincode, c.taluka, c.district, c.state)
-            if (address.isNotBlank()) {
-                Text("Delivery address", color = Muted, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Delivery addresses", color = Muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onEditAddress(c.id, 0L) }) { Text("+ Add address", color = Plum, fontWeight = FontWeight.Bold) }
+            }
+            if (d.addresses.isEmpty()) Text("No address saved yet. Add one to place orders.", color = Muted)
+            d.addresses.forEach { a ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(address, Modifier.padding(16.dp)) }
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(a.label, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            if (a.isDefault) StatusPill("Default", Blush, PlumDark)
+                        }
+                        val who = listOf(a.receiverName, a.receiverMobile).filter { it.isNotBlank() }.joinToString(" \u00B7 ")
+                        if (who.isNotBlank()) Text(who, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(a.text)
+                        val orders = d.orders.count { it.order.addressId == a.id && it.order.status != com.saayu.collection.data.OrderStatus.CANCELLED }
+                        Text(if (orders == 1) "1 order" else "$orders orders", color = Muted, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { onEditAddress(c.id, a.id) }) { Text("Edit") }
+                            if (!a.isDefault) TextButton(onClick = { vm.makeDefault(a) }) { Text("Make default") }
+                            TextButton(onClick = { deleteAddress = a }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
             }
             if (c.notes.isNotBlank()) {
                 Text("Notes", color = Muted, fontWeight = FontWeight.SemiBold)
@@ -236,7 +262,7 @@ fun CustomerDetailScreen(
                         OrderThumb(r.cover, r.saree?.name ?: "?", 48)
                         Column(Modifier.weight(1f)) {
                             Text(r.saree?.name.orEmpty(), fontWeight = FontWeight.SemiBold)
-                            Text("${Pricing.rupees(r.order.sellingPrice)} \u00B7 ${formatDay(r.order.orderedAt)}", color = Muted, fontSize = 13.sp)
+                            Text(listOfNotNull(Pricing.rupees(r.order.sellingPrice), formatDay(r.order.orderedAt), r.order.shipLabel.ifBlank { null }).joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp)
                         }
                         OrderStatePill(r.state)
                     }
@@ -250,6 +276,15 @@ fun CustomerDetailScreen(
                 Text("Delete customer", color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+    deleteAddress?.let { a ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleteAddress = null },
+            title = { Text("Delete ${a.label}?") },
+            text = { Text("It will no longer be offered for new orders. Orders already placed keep their delivery address.") },
+            confirmButton = { TextButton(onClick = { vm.deleteAddress(a); deleteAddress = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleteAddress = null }) { Text("Cancel") } },
+        )
     }
     if (confirmDelete) {
         androidx.compose.material3.AlertDialog(
@@ -300,6 +335,8 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
             }
             Field("Name", form.name, { v -> vm.change { it.copy(name = v) } })
             Field("Mobile", form.mobile, { v -> vm.change { it.copy(mobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
+            if (customerId == 0L) {
+                Text("Delivery address", color = Muted, fontWeight = FontWeight.SemiBold)
             Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 3)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field("City / Village", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))
@@ -310,6 +347,9 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
                 Field("State", form.state, { v -> vm.change { it.copy(state = v) } }, Modifier.weight(1f))
             }
             Field("Pincode", form.pincode, { v -> vm.change { it.copy(pincode = digitsOnly(v)) } }, Modifier.fillMaxWidth(), KeyboardType.Number)
+            } else {
+                Text("Delivery addresses are on the customer page.", color = Muted, fontSize = 13.sp)
+            }
             Field("Notes", form.notes, { v -> vm.change { it.copy(notes = v) } }, singleLine = false, minLines = 3)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         }

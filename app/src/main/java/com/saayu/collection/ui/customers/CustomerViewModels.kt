@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
 import com.saayu.collection.data.Customer
+import com.saayu.collection.data.CustomerAddress
 import com.saayu.collection.data.OrderStatus
 import com.saayu.collection.data.PaymentDirection
 import com.saayu.collection.domain.OrderRules
@@ -20,7 +21,7 @@ import kotlinx.coroutines.launch
 
 enum class CustomerFilter(val label: String) { ALL("All"), REPEAT("Repeat"), OWES("Owes payment") }
 
-data class CustomerRow(val customer: Customer, val orderCount: Int, val lastOrderAt: Long?, val owes: Boolean) {
+data class CustomerRow(val customer: Customer, val orderCount: Int, val lastOrderAt: Long?, val owes: Boolean, val addressCount: Int = 0) {
     val isRepeat: Boolean get() = orderCount >= 2
 }
 
@@ -33,8 +34,9 @@ class CustomersViewModel(c: AppContainer) : ViewModel() {
     fun setFilter(f: CustomerFilter) { _filter.value = f }
 
     private val rows: StateFlow<List<CustomerRow>> = combine(
-        c.customers.observeAll(), c.orders.observeAll(), c.payments.observeAll(),
-    ) { customers, orders, payments ->
+        c.customers.observeAll(), c.orders.observeAll(), c.payments.observeAll(), c.addresses.observeAll(),
+    ) { customers, orders, payments, addresses ->
+        val addressCounts = addresses.filter { !it.hidden }.groupingBy { it.customerId }.eachCount()
         val now = System.currentTimeMillis()
         val received = payments.filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
         customers.map { cu ->
@@ -42,7 +44,7 @@ class CustomersViewModel(c: AppContainer) : ViewModel() {
             val owes = mine.any {
                 OrderRules.state(it, received[it.id] ?: 0, now) == OrderState.BALANCE_DUE
             }
-            CustomerRow(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes)
+            CustomerRow(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes, addressCounts[cu.id] ?: 0)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -63,12 +65,12 @@ class CustomersViewModel(c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }
 
-data class CustomerDetail(val customer: Customer, val orders: List<OrderRow>, val spent: Int) {
+data class CustomerDetail(val customer: Customer, val orders: List<OrderRow>, val spent: Int, val addresses: List<com.saayu.collection.data.CustomerAddress> = emptyList()) {
     val orderCount: Int get() = orders.count { it.order.status != OrderStatus.CANCELLED }
 }
 
 class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
-    val detail: StateFlow<CustomerDetail?> = combine(
+    private val base: kotlinx.coroutines.flow.Flow<CustomerDetail?> = combine(
         c.customers.observe(id), c.orders.observeAll(), c.sarees.observe(0), c.sareePhotos.observeAll(), c.payments.observeAll(),
     ) { customer, orders, sarees, photos, payments ->
         if (customer == null) return@combine null
@@ -79,7 +81,26 @@ class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
             OrderRow(o, customer, sarees.firstOrNull { it.id == o.sareeId }, covers[o.sareeId], r, OrderRules.state(o, r, now))
         }
         CustomerDetail(customer, rows, rows.filter { it.order.status != OrderStatus.CANCELLED }.sumOf { it.order.sellingPrice })
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }
+
+    val detail: StateFlow<CustomerDetail?> = combine(base, c.addresses.observeFor(id)) { d, addresses -> d?.copy(addresses = addresses) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val addressDao = c.addresses
+
+    /** Hides the address from the lists. Old orders keep their own copy. If it was the default, another one becomes the default. */
+    fun deleteAddress(a: com.saayu.collection.data.CustomerAddress) {
+        viewModelScope.launch {
+            addressDao.update(a.copy(hidden = true, isDefault = false))
+            if (a.isDefault) addressDao.listFor(a.customerId).firstOrNull()?.let { addressDao.update(it.copy(isDefault = true)) }
+        }
+    }
+
+    fun makeDefault(a: com.saayu.collection.data.CustomerAddress) {
+        viewModelScope.launch {
+            addressDao.clearDefault(a.customerId)
+            addressDao.update(a.copy(isDefault = true))
+        }
+    }
 
     private val customers = c.customers
     private val orderDao = c.orders
@@ -110,7 +131,7 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
 
     init {
         if (id != 0L) viewModelScope.launch {
-            c.customers.get(id)?.let { _form.value = Form(it.name, it.mobile, it.address, it.city, it.pincode, it.notes, it.taluka, it.district, it.state) }
+            c.customers.get(id)?.let { _form.value = Form(name = it.name, mobile = it.mobile, notes = it.notes) }
         }
     }
 
@@ -144,15 +165,19 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
             return
         }
         viewModelScope.launch {
-            val mobile = f.mobile.trim()
-            val same = if (mobile.isEmpty()) null else c.customers.findByMobile(mobile, id)
-            if (same != null) {
-                _error.value = "${same.name} is already saved with this number"
-                return@launch
+            if (id == 0L) {
+                val customer = Customer(name = f.name.trim(), mobile = f.mobile.trim(), notes = f.notes.trim())
+                val newId = c.customers.insert(customer)
+                val address = CustomerAddress(
+                    customerId = newId, receiverName = f.name.trim(), receiverMobile = f.mobile.trim(), address = f.address.trim(), city = f.city.trim(),
+                    pincode = f.pincode.trim(), taluka = f.taluka.trim(), district = f.district.trim(), state = f.state.trim(), isDefault = true,
+                )
+                if (address.text.isNotBlank()) c.addresses.insert(address)
+                onDone(newId)
+            } else {
+                c.customers.get(id)?.let { c.customers.update(it.copy(name = f.name.trim(), mobile = f.mobile.trim(), notes = f.notes.trim())) }
+                onDone(id)
             }
-            val customer = Customer(id = id, name = f.name.trim(), mobile = f.mobile.trim(), address = f.address.trim(), city = f.city.trim(), pincode = f.pincode.trim(), notes = f.notes.trim(),
-                taluka = f.taluka.trim(), district = f.district.trim(), state = f.state.trim())
-            onDone(if (id == 0L) c.customers.insert(customer) else { c.customers.update(customer); id })
         }
     }
 }
