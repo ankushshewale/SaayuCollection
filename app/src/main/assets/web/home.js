@@ -1,0 +1,38 @@
+'use strict';
+/* Home: what needs attention, quick actions and the business overview. */
+
+const home = { period: 'MONTH' };
+
+page('home', {
+  title: 'Home', crumb: '',
+  async render(el) {
+    const whs = await wholesalers(true);
+    if (store.wholesaler && !whs.some(w => w.id === store.wholesaler)) store.wholesaler = 0;
+    const opts = ['<option value="0">All wholesalers</option>'].concat(whs.map(w => `<option value="${w.id}"${w.id === store.wholesaler ? ' selected' : ''}>${esc(w.name)}</option>`)).join('');
+    const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+    setTop({ crumb: esc(today), title: 'Hello, Saayu!', actions: `<select class="pill" id="wsel" aria-label="Wholesaler">${opts}</select>` });
+    document.getElementById('wsel').onchange = e => { store.wholesaler = Number(e.target.value); draw(); };
+    let n = null;
+    const load = async () => { n = await api(`/api/home?wholesaler=${store.wholesaler}&period=${home.period}`); };
+    const go = (filter) => { ol.filter = filter; location.hash = '#/orders'; };
+    const draw = async () => {
+      try { await load(); } catch (e) { toast(e.message, true); return; }
+      const row = (label, count, filter, urgent) => `<div class="orow" data-go="${filter}" style="grid-template-columns:minmax(0,1fr) 60px;cursor:pointer"><div style="font-weight:600">${label}</div><div style="text-align:right;font-size:20px;font-weight:700;color:${count ? (urgent ? 'var(--bad)' : 'var(--plum)') : 'var(--mut)'}">${count}</div></div>`;
+      const stat = (label, value, hl, href) => `<${href ? 'a href="' + href + '"' : 'div'} class="card" style="padding:16px 18px;text-decoration:none;color:inherit;${hl ? 'background:var(--blush);border-color:#E9C9DA' : ''}"><div class="mut" style="font-size:13px">${label}</div><div style="font-size:24px;font-weight:700;${hl ? 'color:var(--plumd)' : ''}">${value}</div></${href ? 'a' : 'div'}>`;
+      const el2 = document.getElementById('homeBody');
+      el2.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)"><div class="stack">
+        <section class="card"><h2 class="h3">Needs attention</h2>${row('Delayed orders', n.delayed, 'DELAYED', true)}${row('Orders to send', n.toSend, 'TO_SEND')}${row('Awaiting shipment', n.awaitingShipment, 'READY')}${n.allCaughtUp ? '<div style="color:var(--ok,#1E6B45);font-weight:600;font-size:14px;margin-top:10px">All caught up!</div>' : ''}</section>
+        <section class="card"><h2 class="h3">Quick actions</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn" href="#/cart">${icon('cart', 18)}${n.cartCount ? `Open cart (${n.cartCount})` : 'Open cart'}</a><a class="btn2" href="#/sarees/new">${PLUS}Add saree</a><a class="btn2" href="#/sarees">Choose a saree for an order</a></div></section></div>
+        <div class="stack"><section class="card" style="padding-bottom:20px"><div style="display:flex;align-items:center;margin-bottom:14px"><h2 class="h3" style="margin:0;flex:1">Business overview</h2><div style="display:flex;gap:6px">${[['MONTH', 'This month'], ['TODAY', 'Today']].map(([k, l]) => `<button class="chip${home.period === k ? '' : ' off'}" data-p="${k}" style="${home.period === k ? 'background:var(--plum);color:#fff' : ''}">${l}</button>`).join('')}</div></div>
+          <div style="background:var(--plum);color:#fff;border-radius:16px;padding:18px 22px"><div style="font-size:13px;opacity:.85">Delivered gross profit</div><div style="font-size:36px;font-weight:700">${rupees(n.deliveredProfit)}</div></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">${stat('Orders placed', n.ordersPlaced)}${stat('Received', rupees(n.received))}${stat('Paid out', rupees(n.paidOut))}${stat('Owed to wholesalers', rupees(n.owed), true, '#/wholesalers')}</div>
+          <p class="mut" style="font-size:12px;margin:12px 0 0">Total owed counts all dates. Profit counts orders delivered in the period.</p></section></div></div>`;
+      el2.querySelectorAll('[data-go]').forEach(r => r.onclick = () => go(r.dataset.go));
+      el2.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { home.period = b.dataset.p; draw(); });
+    };
+    el.innerHTML = '<div id="homeBody"></div>';
+    pages.home.refresh = draw;
+    await draw();
+  },
+  async refresh() {},
+});

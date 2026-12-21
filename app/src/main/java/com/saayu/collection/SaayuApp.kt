@@ -46,6 +46,7 @@ class AppContainer(context: Context) {
     val orderService = com.saayu.collection.data.OrderService(database, cart) { settings.ownerMobile.value }
     val wholesalerService = com.saayu.collection.data.WholesalerService(database)
     val settingsService = com.saayu.collection.data.SettingsService(database, settings, photos, videos, { cleanableSarees() }, { cleanOldPhotos() })
+    val homeService = com.saayu.collection.data.HomeService(database)
     val customerService = com.saayu.collection.data.CustomerService(database)
     val sareeService = com.saayu.collection.data.SareeService(database, photos, videos, com.saayu.collection.data.WebUploads(context))
 
