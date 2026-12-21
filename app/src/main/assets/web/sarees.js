@@ -240,9 +240,7 @@ async function formPage(el, id) {
     <section class="card"><h2 class="h3">Details for customers</h2><div style="display:flex;gap:6px;margin-bottom:8px" id="tools">
       <button class="tb" data-a="bold" title="Bold"><b>B</b></button><button class="tb" data-a="italic" title="Italic"><i>I</i></button><button class="tb" data-a="strike" title="Strikethrough"><s>S</s></button><button class="tb" data-a="mono" title="Monospace" style="font-family:monospace">M</button><button class="tb" data-a="bullet" title="Bulleted list">&bull;</button><button class="tb" data-a="number" title="Numbered list">1.</button><button class="tb" data-a="quote" title="Quote">&ldquo;</button></div>
       <textarea class="inp" id="notes" style="height:110px" placeholder="Fabric, work, blouse... Shown to customers. Lines with a price are left out of the Status caption."></textarea></section></div>
-    <div class="stack"><section class="card" style="background:var(--blush);border-color:#E9C9DA"><div style="display:flex;align-items:center;margin-bottom:10px"><h2 class="h3" style="margin:0;flex:1;color:var(--plumd)">Quick fill from WhatsApp</h2></div>
-      <textarea class="inp" id="paste" style="height:92px;font-size:14px" placeholder="Paste the wholesaler's WhatsApp message here"></textarea>
-      <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button class="btn2" id="read" style="height:40px;font-size:14px">Read message</button><span id="readNote" class="mut" style="font-size:13px"></span></div></section>
+    <div class="stack">
     <section class="card"><h2 class="h3">Details</h2><div style="display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:14px"><div><label class="lbl">Saree name</label><input class="inp" id="name"></div><div><label class="lbl">Code</label><input class="inp" id="code"></div></div>
       <label class="lbl" style="margin-top:14px">Status</label><div style="display:flex;gap:8px" id="status"></div></section>
     <section class="card"><h2 class="h3">Price</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><label class="lbl">Wholesale price &#8377;</label><input class="inp" id="price" inputmode="numeric"></div><div><label class="lbl">Your margin &#8377;</label><input class="inp" id="margin" inputmode="numeric"></div></div>
@@ -392,21 +390,6 @@ async function formPage(el, id) {
       } catch (e) { toast(e.message, true); }
     };
   });
-  $('#read').onclick = async () => {
-    const text = $('#paste').value.trim();
-    if (!text) { toast('Paste the WhatsApp message first', true); return; }
-    try {
-      const r = await api('/api/parse', { method: 'POST', json: { text } });
-      if (r.name) { f.name = r.name; $('#name').value = r.name; }
-      if (r.code) { f.code = r.code; $('#code').value = r.code; }
-      if (r.price !== null) { f.price = String(r.price); $('#price').value = f.price; }
-      if (r.notes) { f.notes = r.notes; $('#notes').value = r.notes; }
-      if (r.inStock === false) { f.status = 'SOLD_OUT'; drawStatus(); }
-      markDirty(); drawSell(); drawReady();
-      $('#readNote').textContent = 'Filled from the message. Please check the details.';
-    } catch (e) { toast(e.message, true); }
-  };
-
   const bindTop = () => {
     const fw = document.getElementById('fw');
     if (fw) fw.onchange = e => {
@@ -438,7 +421,7 @@ async function formPage(el, id) {
     Object.assign(f, { name: '', code: '', price: '', notes: '', status: 'NOT_POSTED', photos: [], videos: [], colors: [], sugg: {} });
     f.news = new Set(); f.newVideos = new Set(); shot = 0; saveError = ''; marginTouched = false;
     f.margin = String((whs.find(w => w.id === f.wholesalerId) || {}).defaultMargin ?? 200);
-    $('#name').value = ''; $('#code').value = ''; $('#price').value = ''; $('#margin').value = f.margin; $('#notes').value = ''; $('#paste').value = ''; $('#readNote').textContent = '';
+    $('#name').value = ''; $('#code').value = ''; $('#price').value = ''; $('#margin').value = f.margin; $('#notes').value = '';
     drawAll(); $('#name').focus(); leaveGuard = guard;
   }
 
@@ -458,7 +441,7 @@ async function formPage(el, id) {
   if (id) for (const p of f.photos) if (!chosenFor(p).length) {
     api('/api/photo-colors?p=' + encodeURIComponent(p)).then(r => { setSugg(p, r.colors); drawColors(); drawReady(); }).catch(() => {});
   }
-  if (!id) $('#paste').focus();
+  if (!id) $('#name').focus();
 
   // If the saree changes elsewhere while this form is open, say so instead of overwriting later.
   pages.sarees.refresh = async () => {
