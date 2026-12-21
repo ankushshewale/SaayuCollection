@@ -255,6 +255,8 @@ fun StorageScreen(
             Text("Messages for all wholesalers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             OutlinedButton(onClick = { onTerms(0L) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Terms & Conditions") }
             OutlinedButton(onClick = onTemplate, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Customer message") }
+            Text("Laptop", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            LaptopViewCard()
             Text("Backup", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             Card(
                 onClick = onBackup,

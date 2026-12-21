@@ -12,6 +12,9 @@ object WebRev {
     private val counter = AtomicLong(1)
     val value: Long get() = counter.get()
     fun bump() { counter.incrementAndGet() }
+
+    /** Every table the pages show; a change to any of them bumps the counter. */
+    val TABLES = arrayOf("wholesaler", "saree", "saree_photo", "saree_video", "saree_color", "app_text", "customer", "customer_address", "orders", "cart_item", "order_item", "payment", "message_template")
 }
 
 /** What the web server answers: the page files and the API. Every request passes [WebGuard] first. */
