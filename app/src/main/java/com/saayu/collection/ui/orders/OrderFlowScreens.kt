@@ -282,13 +282,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                 Text("Message (you can edit it)", color = Muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (edited != generated) Text("Reset", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { edited = generated })
             }
-            OutlinedTextField(
-                value = edited,
-                onValueChange = { edited = it },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 6,
-                shape = RoundedCornerShape(16.dp),
-            )
+            com.saayu.collection.ui.sarees.NotesEditor(edited, label = "", minLines = 6) { edited = it }
             com.saayu.collection.ui.sarees.CardFieldsPicker(cardFields, showCustomer = true, onChange = setCardFields)
             if (photos.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

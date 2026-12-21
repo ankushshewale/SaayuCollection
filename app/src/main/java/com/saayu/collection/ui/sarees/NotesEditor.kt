@@ -62,7 +62,7 @@ fun NotesEditor(notes: String, label: String = "Details", minLines: Int = 5, onC
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, fontWeight = FontWeight.SemiBold)
+        if (label.isNotBlank()) Text(label, fontWeight = FontWeight.SemiBold)
         FormatToolbar(value) { apply(it) }
         OutlinedTextField(
             value = value,
