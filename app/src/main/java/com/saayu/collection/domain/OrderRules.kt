@@ -102,31 +102,28 @@ object OrderRules {
         else -> "${names.size} sarees (${names.joinToString(", ")})"
     }
 
-    /** One saree of quantity 1 keeps the short layout the wholesaler already knows; more lines are numbered. */
+    /** The order message for the wholesaler, styled with WhatsApp markup (*bold*) so it reads cleanly in the chat. */
     fun wholesalerMessage(lines: List<Line>, customerName: String, mobile: String, address: String): String = buildString {
-        appendLine("New order from Saayu's Collection")
-        appendLine()
-        val single = lines.singleOrNull()?.takeIf { it.quantity == 1 }
-        if (single != null) {
-            appendLine("Saree: ${single.name}")
-            if (single.code.isNotBlank()) appendLine("Code: ${single.code}")
-            if (single.color.isNotBlank()) appendLine("Color: ${single.color}")
-            appendLine("Price: ${Pricing.rupees(single.unitWholesalePrice)}")
-        } else {
-            lines.forEachIndexed { i, l ->
-                appendLine("${i + 1}. ${l.name}")
-                if (l.code.isNotBlank()) appendLine("   Code: ${l.code}")
-                if (l.color.isNotBlank()) appendLine("   Color: ${l.color}")
-                appendLine("   Quantity: ${l.quantity}")
-                appendLine("   Price: ${Pricing.rupees(l.unitWholesalePrice)}" + if (l.quantity > 1) " each" else "")
-            }
+        appendLine("*New order* | Saayu's Collection")
+        lines.forEachIndexed { i, l ->
             appendLine()
-            appendLine("Total: ${Pricing.rupees(lines.sumOf { it.unitWholesalePrice * it.quantity })}")
+            appendLine(if (lines.size > 1) "*${i + 1}. ${l.name}*" else "*${l.name}*")
+            if (l.code.isNotBlank()) appendLine("Code: ${l.code}")
+            if (l.color.isNotBlank()) appendLine("Color: ${l.color}")
+            appendLine(
+                if (l.quantity > 1) "Qty: ${l.quantity} x ${Pricing.rupees(l.unitWholesalePrice)} = ${Pricing.rupees(l.unitWholesalePrice * l.quantity)}"
+                else "Qty: 1 | Price: ${Pricing.rupees(l.unitWholesalePrice)}",
+            )
+        }
+        if (lines.size > 1) {
+            appendLine()
+            appendLine("*Total: ${Pricing.rupees(lines.sumOf { it.unitWholesalePrice * it.quantity })}*")
         }
         appendLine()
-        appendLine("Customer: $customerName")
-        if (mobile.isNotBlank()) appendLine("Mobile: $mobile")
-        if (address.isNotBlank()) appendLine("Address: $address")
+        appendLine("*Deliver to*")
+        appendLine(customerName)
+        if (mobile.isNotBlank()) appendLine(mobile)
+        if (address.isNotBlank()) appendLine(address)
     }.trim()
 
     fun shippedMessage(customerName: String, items: String, courier: String, tracking: String, expected: String): String =

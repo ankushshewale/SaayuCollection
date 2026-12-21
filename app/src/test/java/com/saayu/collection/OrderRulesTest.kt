@@ -113,8 +113,8 @@ class OrderRulesTest {
     @Test fun wholesalerMessageSkipsEmptyLines() {
         val m = OrderRules.wholesalerMessage(listOf(OrderRules.Line("Georgette Handwork", "VK4498", "", 1, 799)), "Meena Jadhav", "98765 43210", "Pune")
         assertEquals(
-            "New order from Saayu's Collection\n\nSaree: Georgette Handwork\nCode: VK4498\nPrice: \u20B9799\n\n" +
-                "Customer: Meena Jadhav\nMobile: 98765 43210\nAddress: Pune",
+            "*New order* | Saayu's Collection\n\n*Georgette Handwork*\nCode: VK4498\nQty: 1 | Price: \u20B9799\n\n" +
+                "*Deliver to*\nMeena Jadhav\n98765 43210\nPune",
             m,
         )
     }
@@ -130,8 +130,8 @@ class OrderRulesTest {
             "Meena", "", "",
         )
         assertEquals(
-            "New order from Saayu's Collection\n\n1. Silk\n   Code: S1\n   Color: Red\n   Quantity: 2\n   Price: \u20B9500 each\n" +
-                "2. Cotton\n   Color: Blue\n   Quantity: 1\n   Price: \u20B9300\n\nTotal: \u20B91,300\n\nCustomer: Meena",
+            "*New order* | Saayu's Collection\n\n*1. Silk*\nCode: S1\nColor: Red\nQty: 2 x \u20B9500 = \u20B91,000\n\n" +
+                "*2. Cotton*\nColor: Blue\nQty: 1 | Price: \u20B9300\n\n*Total: \u20B91,300*\n\n*Deliver to*\nMeena",
             m,
         )
     }
