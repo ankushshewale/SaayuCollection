@@ -95,7 +95,7 @@ internal fun CustomerDialog(
     customers: List<Customer>,
     onDismiss: () -> Unit,
     onPick: (Customer) -> Unit,
-    onCreate: (String, String, String, String, String, String, String, String) -> Unit,
+    onCreate: (String, String, String, String, String, String, String, String, String) -> Unit,
 ) {
     var adding by remember { mutableStateOf(customers.isEmpty()) }
     var name by remember { mutableStateOf("") }
@@ -106,6 +106,7 @@ internal fun CustomerDialog(
     var taluka by remember { mutableStateOf("") }
     var district by remember { mutableStateOf("") }
     var state by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -122,6 +123,7 @@ internal fun CustomerDialog(
                     }
                     Field("Name", name, { name = it })
                     Field("Mobile", mobile, { mobile = digitsOnly(it) }, keyboardType = KeyboardType.Phone)
+                    Field("Name of this address", label, { label = it }, supportingText = "For example Home or Office. Empty means Home.")
                     Field("Address", address, { address = it }, singleLine = false, minLines = 2)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Field("City / Village", city, { city = it }, Modifier.weight(1f))
@@ -148,7 +150,7 @@ internal fun CustomerDialog(
             }
         },
         confirmButton = {
-            if (adding) TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name, mobile, address, city, pincode, taluka, district, state) }) { Text("Save customer") }
+            if (adding) TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name, mobile, address, city, pincode, taluka, district, state, label) }) { Text("Save customer") }
             else TextButton(onClick = { adding = true }) { Text("New customer") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

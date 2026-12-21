@@ -122,7 +122,7 @@ class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
 
 class CustomerEditViewModel(private val c: AppContainer, private val id: Long) : ViewModel() {
     data class Form(val name: String = "", val mobile: String = "", val address: String = "", val city: String = "", val pincode: String = "", val notes: String = "",
-        val taluka: String = "", val district: String = "", val state: String = "")
+        val taluka: String = "", val district: String = "", val state: String = "", val label: String = "")
 
     private val _form = MutableStateFlow(Form())
     val form: StateFlow<Form> = _form.asStateFlow()
@@ -169,7 +169,7 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
                 val customer = Customer(name = f.name.trim(), mobile = f.mobile.trim(), notes = f.notes.trim())
                 val newId = c.customers.insert(customer)
                 val address = CustomerAddress(
-                    customerId = newId, receiverName = f.name.trim(), receiverMobile = f.mobile.trim(), address = f.address.trim(), city = f.city.trim(),
+                    customerId = newId, label = f.label.trim().ifBlank { "Home" }, receiverName = f.name.trim(), receiverMobile = f.mobile.trim(), address = f.address.trim(), city = f.city.trim(),
                     pincode = f.pincode.trim(), taluka = f.taluka.trim(), district = f.district.trim(), state = f.state.trim(), isDefault = true,
                 )
                 if (address.text.isNotBlank()) c.addresses.insert(address)

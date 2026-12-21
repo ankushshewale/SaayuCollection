@@ -337,6 +337,7 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
             Field("Mobile", form.mobile, { v -> vm.change { it.copy(mobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
             if (customerId == 0L) {
                 Text("Delivery address", color = Muted, fontWeight = FontWeight.SemiBold)
+                Field("Name of this address", form.label, { v -> vm.change { it.copy(label = v) } }, supportingText = "For example Home or Office. Empty means Home.")
             Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 3)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field("City / Village", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))

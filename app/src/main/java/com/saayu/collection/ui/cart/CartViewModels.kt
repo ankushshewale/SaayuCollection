@@ -179,13 +179,13 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
         _error.value = null
     }
 
-    fun createCustomer(name: String, mobile: String, address: String, city: String, pincode: String, taluka: String = "", district: String = "", state: String = "") {
+    fun createCustomer(name: String, mobile: String, address: String, city: String, pincode: String, taluka: String = "", district: String = "", state: String = "", label: String = "") {
         if (name.isBlank()) return
         viewModelScope.launch {
             val customer = Customer(name = name.trim(), mobile = mobile.trim())
             val saved = customer.copy(id = c.customers.insert(customer))
             val first = com.saayu.collection.data.CustomerAddress(
-                customerId = saved.id, receiverName = saved.name, receiverMobile = saved.mobile, address = address.trim(), city = city.trim(),
+                customerId = saved.id, label = label.trim().ifBlank { "Home" }, receiverName = saved.name, receiverMobile = saved.mobile, address = address.trim(), city = city.trim(),
                 pincode = pincode.trim(), taluka = taluka.trim(), district = district.trim(), state = state.trim(), isDefault = true,
             )
             if (first.text.isNotBlank()) c.addresses.insert(first)

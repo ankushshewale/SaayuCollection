@@ -355,5 +355,5 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
         )
     }
     if (pickCustomer) CustomerDialog(customers, onDismiss = { pickCustomer = false }, onPick = { vm.pickCustomer(it); pickCustomer = false },
-        onCreate = { n, m, a, ci, p, t, d, st -> vm.createCustomer(n, m, a, ci, p, t, d, st); pickCustomer = false })
+        onCreate = { n, m, a, ci, p, t, d, st, l -> vm.createCustomer(n, m, a, ci, p, t, d, st, l); pickCustomer = false })
 }
