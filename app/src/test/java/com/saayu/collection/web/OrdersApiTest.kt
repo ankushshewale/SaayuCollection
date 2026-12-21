@@ -1,0 +1,235 @@
+package com.saayu.collection.web
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.saayu.collection.data.AppDatabase
+import com.saayu.collection.data.CartStore
+import com.saayu.collection.data.Customer
+import com.saayu.collection.data.CustomerAddress
+import com.saayu.collection.data.InMemoryDatabaseTest
+import com.saayu.collection.data.OrderService
+import com.saayu.collection.data.PhotoStore
+import com.saayu.collection.data.Saree
+import com.saayu.collection.data.Wholesaler
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class OrdersApiTest {
+    private lateinit var db: AppDatabase
+    private lateinit var app: WebApp
+    private var w1 = 0L
+    private var w2 = 0L
+    private var s1 = 0L
+    private var s2 = 0L
+    private var other = 0L
+    private var customer = 0L
+    private var home = 0L
+    private var office = 0L
+
+    @Before fun setUp() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = InMemoryDatabaseTest.newDb()
+        val service = OrderService(db, CartStore(db.cartDao(), db.sareeDao())) { "9000000000" }
+        app = WebApp({ null }, handlers = listOf(OrdersApi(service, PhotoStore(context))))
+        w1 = db.wholesalerDao().insert(Wholesaler(name = "Mauli", whatsappNumber = "9811111111", deliveryDays = 5))
+        w2 = db.wholesalerDao().insert(Wholesaler(name = "Rani"))
+        s1 = db.sareeDao().insert(Saree(wholesalerId = w1, name = "Silk", code = "S1", wholesalePrice = 500, margin = 100))
+        s2 = db.sareeDao().insert(Saree(wholesalerId = w1, name = "Cotton", code = "C1", wholesalePrice = 300, margin = 100))
+        other = db.sareeDao().insert(Saree(wholesalerId = w2, name = "Other", wholesalePrice = 200, margin = 50))
+        customer = db.customerDao().insert(Customer(name = "Asha Patil", mobile = "9822000000"))
+        home = db.addressDao().insert(CustomerAddress(customerId = customer, label = "Home", address = "Main road", city = "Pune", isDefault = true))
+        office = db.addressDao().insert(CustomerAddress(customerId = customer, label = "Office", address = "Plot 4", city = "Nashik"))
+    }
+
+    @After fun tearDown() = db.close()
+
+    private fun call(method: String, path: String, body: String = "", query: Map<String, String> = emptyMap()): HttpResponse = runBlocking {
+        val headers = mutableMapOf("host" to "192.168.1.5:8080")
+        if (method != "GET") headers["x-saayu-web"] = "1"
+        app.handle(HttpRequest(method, path, query, headers, body.toByteArray(), "192.168.1.8"))
+    }
+
+    private fun obj(r: HttpResponse) = JSONObject(String(r.body))
+    private fun add(saree: Long, color: String = "", qty: Int = 1, startNew: Boolean = false) =
+        call("POST", "/api/cart/add", """{"sareeId":$saree,"color":"$color","quantity":$qty,"startNew":$startNew}""")
+
+    private fun place(address: Long = home, confirmed: Boolean = true, lineAddress: String = "{}") =
+        call("POST", "/api/checkout", """{"customerId":$customer,"addressId":$address,"paidConfirmed":$confirmed,"method":"UPI","lineAddress":$lineAddress}""")
+
+    private fun placeOne(): Long {
+        assertEquals(200, add(s1, "Red", 2).status)
+        val r = place()
+        assertEquals(String(r.body), 200, r.status)
+        return obj(r).getJSONArray("ids").getLong(0)
+    }
+
+    private fun post(id: Long, action: String, body: String = "{}") = call("POST", "/api/orders/$id/$action", body)
+
+    @Test fun cartMergesQuantitiesEditsPricesAndKeepsOneWholesaler() {
+        assertEquals(200, add(s1, "Red").status)
+        assertEquals(200, add(s1, "Red", 2).status)
+        assertEquals(200, add(s2, "Blue").status)
+        var cart = obj(call("GET", "/api/cart"))
+        assertEquals(2, cart.getJSONArray("lines").length())
+        assertEquals("Mauli", cart.getString("wholesalerName"))
+        assertEquals(3 * 600 + 400, cart.getInt("total"))
+        // a second wholesaler is refused unless the cart is restarted
+        val conflict = add(other)
+        assertEquals(409, conflict.status)
+        assertTrue(obj(conflict).getBoolean("otherWholesaler"))
+        assertEquals(200, add(other, startNew = true).status)
+        cart = obj(call("GET", "/api/cart"))
+        assertEquals(1, cart.getJSONArray("lines").length())
+        assertEquals("Rani", cart.getString("wholesalerName"))
+        val line = cart.getJSONArray("lines").getJSONObject(0).getLong("id")
+        assertEquals(200, call("PUT", "/api/cart/lines/$line", """{"quantity":500,"price":300}""").status)
+        val edited = obj(call("GET", "/api/cart")).getJSONArray("lines").getJSONObject(0)
+        assertEquals(99, edited.getInt("quantity")) // capped
+        assertEquals(300, edited.getInt("unitPrice"))
+        assertEquals(400, call("PUT", "/api/cart/lines/$line", """{"price":0}""").status)
+        assertEquals(200, call("DELETE", "/api/cart/lines/$line").status)
+        assertEquals(0, obj(call("GET", "/api/cart")).getJSONArray("lines").length())
+        assertEquals(404, add(9999).status)
+    }
+
+    @Test fun checkoutChecksEverythingBeforePlacing() {
+        assertEquals("Your cart is empty", obj(place()).getString("error"))
+        add(s1, "Red")
+        assertEquals("Confirm that you received the full payment", obj(place(confirmed = false)).getString("error"))
+        assertEquals("Choose the delivery address", obj(place(address = 0)).getString("error"))
+        assertEquals(400, call("POST", "/api/checkout", """{"customerId":999,"addressId":$home,"paidConfirmed":true}""").status)
+        // nothing was placed and the cart is still full
+        assertEquals(0, obj(call("GET", "/api/orders")).getJSONArray("orders").length())
+        assertEquals(1, obj(call("GET", "/api/cart")).getJSONArray("lines").length())
+        // the second press of the button (or the phone) finds an empty cart
+        assertEquals(200, place().status)
+        assertEquals(400, place().status)
+        assertEquals(1, obj(call("GET", "/api/orders")).getJSONArray("orders").length())
+    }
+
+    @Test fun linesToDifferentAddressesBecomeSeparateOrders() {
+        add(s1, "Red"); add(s2, "Blue")
+        val lineId = obj(call("GET", "/api/cart")).getJSONArray("lines").getJSONObject(1).getLong("id")
+        val r = obj(place(lineAddress = """{"$lineId":$office}"""))
+        assertEquals(2, r.getJSONArray("ids").length())
+        val orders = obj(call("GET", "/api/orders")).getJSONArray("orders")
+        assertEquals(2, orders.length())
+        // each is paid in full and ready to send
+        for (i in 0 until 2) assertEquals("TO_SEND", orders.getJSONObject(i).getString("state"))
+        assertEquals(0, obj(call("GET", "/api/cart")).getJSONArray("lines").length())
+    }
+
+    @Test fun orderGoesThroughEveryStep() {
+        val id = placeOne()
+        var d = obj(call("GET", "/api/orders/$id"))
+        assertEquals("TO_SEND", d.getString("state"))
+        assertEquals(1200, d.getInt("price"))
+        assertEquals(1000, d.getInt("wholesalePrice"))
+        assertEquals(1200, d.getInt("received"))
+        assertTrue(d.getString("wholesalerMessage").contains("Silk"))
+        assertTrue(d.getString("wholesalerMessage").contains("Color: Red"))
+        assertTrue(d.getString("wholesalerMessage").contains("Qty: 2"))
+        assertTrue(d.getString("wholesalerLink").startsWith("https://wa.me/919811111111"))
+        assertTrue(d.getString("customerMessage").contains("Silk"))
+        assertTrue(d.getBoolean("canSend"))
+        // too early
+        assertEquals(409, post(id, "delivered").status)
+        assertEquals(409, post(id, "confirm").status)
+        assertEquals(409, post(id, "ship", """{"courier":"DTDC","tracking":"X1"}""").status)
+        assertEquals(409, post(id, "pay-wholesaler").status)
+        // send
+        assertEquals(200, post(id, "sent").status)
+        assertEquals("SENT", obj(call("GET", "/api/orders/$id")).getString("state"))
+        assertEquals(409, post(id, "sent").status)
+        // the wholesaler raises its price; confirm with new prices
+        val item = obj(call("GET", "/api/orders/$id")).getJSONArray("items").getJSONObject(0).getLong("id")
+        assertEquals(400, post(id, "prices", """{"lines":[{"itemId":$item,"wholesale":0,"customer":null}],"confirm":true}""").status)
+        assertEquals(200, post(id, "prices", """{"lines":[{"itemId":$item,"wholesale":550,"customer":null}],"changeCustomer":false,"confirm":true}""").status)
+        d = obj(call("GET", "/api/orders/$id"))
+        assertEquals("CONFIRMED", d.getString("state"))
+        assertEquals(1100, d.getInt("wholesalePrice"))
+        assertEquals(1200, d.getInt("price")) // the customer keeps her price
+        assertEquals(1100, d.getInt("wholesalerDue"))
+        // pay the wholesaler, then ship
+        assertEquals(409, post(id, "ship", """{"courier":"DTDC","tracking":"X1"}""").status)
+        assertEquals(200, post(id, "pay-wholesaler", """{"method":"UPI","note":"ref1"}""").status)
+        assertEquals(409, post(id, "pay-wholesaler").status)
+        assertEquals("READY_TO_SHIP", obj(call("GET", "/api/orders/$id")).getString("state"))
+        assertEquals(400, post(id, "ship", """{"courier":"","tracking":"X1"}""").status)
+        assertEquals(400, post(id, "ship", """{"courier":"DTDC","tracking":" "}""").status)
+        assertEquals(200, post(id, "ship", """{"courier":"DTDC","tracking":"X1"}""").status)
+        d = obj(call("GET", "/api/orders/$id"))
+        assertEquals("SHIPPED", d.getString("state"))
+        assertFalse(d.isNull("expectedAt"))
+        assertEquals("X1", d.getString("tracking"))
+        assertFalse(d.getBoolean("canEditPrices"))
+        assertEquals(409, post(id, "cancel").status)
+        // deliver, report a problem, resolve it
+        assertEquals(200, post(id, "delivered").status)
+        assertEquals("DELIVERED", obj(call("GET", "/api/orders/$id")).getString("state"))
+        assertEquals(400, post(id, "issue", """{"note":"  "}""").status)
+        assertEquals(200, post(id, "issue", """{"note":"Torn border"}""").status)
+        d = obj(call("GET", "/api/orders/$id"))
+        assertEquals("ISSUE", d.getString("state"))
+        assertTrue(d.getString("claimMessage").contains("Torn border"))
+        assertEquals(200, post(id, "resolve").status)
+        assertEquals("DELIVERED", obj(call("GET", "/api/orders/$id")).getString("state"))
+    }
+
+    @Test fun raisedPriceLeavesABalanceThatMustBePaidBeforeSending() {
+        val id = placeOne()
+        val item = obj(call("GET", "/api/orders/$id")).getJSONArray("items").getJSONObject(0).getLong("id")
+        assertEquals(200, post(id, "prices", """{"lines":[{"itemId":$item,"wholesale":null,"customer":700}],"changeCustomer":true}""").status)
+        var d = obj(call("GET", "/api/orders/$id"))
+        assertEquals("BALANCE_DUE", d.getString("state"))
+        assertEquals(200, d.getInt("remaining"))
+        assertFalse(d.getBoolean("canSend"))
+        assertEquals(409, post(id, "sent").status)
+        assertTrue(!d.isNull("reminderLink"))
+        assertEquals(400, post(id, "payment", """{"amount":0}""").status)
+        assertEquals(400, post(id, "payment", """{"amount":500}""").status)
+        assertEquals(200, post(id, "payment", """{"amount":200,"method":"CASH","note":"hand"}""").status)
+        d = obj(call("GET", "/api/orders/$id"))
+        assertEquals("TO_SEND", d.getString("state"))
+        assertEquals(2, d.getJSONArray("payments").length())
+        assertEquals(400, post(id, "payment", """{"amount":1}""").status)
+    }
+
+    @Test fun cancelAddressChangeAndMissingOrders() {
+        val id = placeOne()
+        assertEquals(200, post(id, "address", """{"addressId":$office}""").status)
+        assertEquals("Office", obj(call("GET", "/api/orders/$id")).getJSONObject("delivery").getString("label"))
+        assertEquals(400, post(id, "address", """{"addressId":9999}""").status)
+        assertEquals(200, post(id, "cancel").status)
+        val d = obj(call("GET", "/api/orders/$id"))
+        assertEquals("CANCELLED", d.getString("state"))
+        assertEquals(409, post(id, "address", """{"addressId":$home}""").status)
+        assertEquals(409, post(id, "cancel").status)
+        assertEquals(404, call("GET", "/api/orders/999").status)
+        assertEquals(404, post(999, "sent").status)
+        val row = obj(call("GET", "/api/orders")).getJSONArray("orders").getJSONObject(0)
+        assertTrue(row.getBoolean("cancelled"))
+        assertEquals("Asha Patil", row.getString("customerName"))
+    }
+
+    @Test fun shippedMessageAndPhotoZip() {
+        val id = placeOne()
+        val m = obj(call("GET", "/api/orders/$id/shipped-message", query = mapOf("courier" to "DTDC", "tracking" to "T9")))
+        assertTrue(m.getString("text").contains("DTDC"))
+        assertTrue(m.getString("text").contains("T9"))
+        val z = call("GET", "/api/orders/$id/photos-zip")
+        assertEquals(200, z.status)
+        assertEquals("application/zip", z.contentType)
+    }
+}

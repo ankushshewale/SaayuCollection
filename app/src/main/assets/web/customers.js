@@ -54,7 +54,7 @@ async function customerDetail(el, id) {
   }
   const draw = () => {
     setTop({ crumb: `<a href="#/customers" style="text-decoration:none">Customers</a> / ${esc(c.name)}`, title: c.name,
-      actions: `<a class="btn2" href="#/customers/${id}/edit">Edit customer</a><button class="btnq" id="del" style="color:var(--bad)">Delete</button>` });
+      actions: `<button class="btn" id="newOrder">New order for ${esc(c.name.split(' ')[0])}</button><a class="btn2" href="#/customers/${id}/edit">Edit customer</a><button class="btnq" id="del" style="color:var(--bad)">Delete</button>` });
     el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 420px"><div class="stack">
       <section class="card"><h2 class="h3">Orders</h2>${c.orders.length ? c.orders.map(o => `<div class="orow" data-o="${o.id}"><div style="width:48px;height:60px;border-radius:8px;overflow:hidden;background:#EFE5EA">${o.cover ? `<img src="${photoUrl(o.cover, 120)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>
           <div style="min-width:0"><div style="font-weight:700">${esc(o.sareeName)}</div><div class="mut" style="font-size:12px">${o.colorName ? esc(o.colorName) + ' &middot; ' : ''}${dateText(o.orderedAt)}</div></div>
@@ -73,6 +73,7 @@ async function customerDetail(el, id) {
       if (!await confirmBox('Remove this address?', 'It will no longer be offered for new orders. Orders already placed keep their delivery address.', 'Remove', true)) return;
       try { await api(`/api/customers/${id}/addresses/${a.dataset.hide}`, { method: 'DELETE' }); await load(); draw(); } catch (x) { toast(x.message, true); }
     });
+    document.getElementById('newOrder').onclick = () => { localStorage.setItem('saayu.cartCustomer', String(id)); toast(`Add sarees to the cart, then check out for ${c.name}`); location.hash = '#/sarees'; };
     document.getElementById('del').onclick = async () => {
       if (!await confirmBox('Delete this customer?', `${c.name} and any cancelled orders will be removed. This cannot be undone.`, 'Delete', true)) return;
       try { await api('/api/customers/' + id, { method: 'DELETE' }); toast('Customer deleted'); location.hash = '#/customers'; }

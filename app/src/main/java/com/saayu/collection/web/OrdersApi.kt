@@ -1,0 +1,210 @@
+package com.saayu.collection.web
+
+import com.saayu.collection.data.AddResult
+import com.saayu.collection.data.OrderFull
+import com.saayu.collection.data.OrderResult
+import com.saayu.collection.data.OrderService
+import com.saayu.collection.data.OrderStatus
+import com.saayu.collection.data.PayMethod
+import com.saayu.collection.data.PhotoStore
+import com.saayu.collection.data.PlaceRequest
+import com.saayu.collection.data.PriceEdit
+import com.saayu.collection.domain.OrderRules
+import com.saayu.collection.domain.delivery
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/** The cart, checkout and order pages' API. Every step calls [OrderService], the same code the phone uses. */
+class OrdersApi(private val service: OrderService, private val photos: PhotoStore) : ApiHandler {
+
+    override suspend fun handle(request: HttpRequest): HttpResponse? {
+        val p = request.path
+        val m = request.method
+        return when {
+            m == "GET" && p == "/api/cart" -> cart()
+            m == "POST" && p == "/api/cart/add" -> addToCart(request)
+            m == "POST" && p == "/api/cart/clear" -> { service.clearCart(); ok() }
+            p.startsWith("/api/cart/lines/") -> cartLine(request)
+            m == "POST" && p == "/api/checkout" -> checkout(request)
+            m == "GET" && p == "/api/orders" -> list()
+            p.startsWith("/api/orders/") -> one(request)
+            else -> null
+        }
+    }
+
+    // ----- cart -----
+    private suspend fun cart(): HttpResponse {
+        val c = service.cartData()
+        val arr = JSONArray()
+        c.lines.forEach {
+            arr.put(JSONObject().put("id", it.item.id).put("sareeId", it.item.sareeId).put("name", it.saree?.name ?: "Saree removed").put("code", it.saree?.code.orEmpty())
+                .put("color", it.item.colorName).put("quantity", it.item.quantity).put("unitPrice", it.item.unitPrice)
+                .put("wholesalePrice", it.saree?.wholesalePrice ?: 0).put("photo", it.photo ?: JSONObject.NULL).put("total", it.total))
+        }
+        return json(JSONObject().put("lines", arr).put("total", c.total).put("count", c.count).put("wholesalerName", c.wholesalerName))
+    }
+
+    private suspend fun addToCart(request: HttpRequest): HttpResponse {
+        val b = body(request)
+        val r = service.addToCart(b.optLong("sareeId"), b.optString("color", ""), b.optInt("quantity", 1), b.optBoolean("startNew", false))
+            ?: return err(404, "Saree not found")
+        return if (r == AddResult.ADDED) ok() else HttpResponse.json(409, JSONObject().put("error", "Your cart has another wholesaler's sarees.").put("otherWholesaler", true).toString())
+    }
+
+    private suspend fun cartLine(request: HttpRequest): HttpResponse? {
+        val id = request.path.removePrefix("/api/cart/lines/").toLongOrNull() ?: return null
+        return when (request.method) {
+            "PUT" -> {
+                val b = body(request)
+                if (b.has("quantity")) service.setCartQuantity(id, b.getInt("quantity"))
+                if (b.has("price")) { val price = b.getInt("price"); if (price <= 0) return err(400, "Enter a price above zero"); service.setCartPrice(id, price) }
+                ok()
+            }
+            "DELETE" -> { service.removeCartLine(id); ok() }
+            else -> null
+        }
+    }
+
+    private suspend fun checkout(request: HttpRequest): HttpResponse {
+        val b = body(request)
+        val lineAddress = HashMap<Long, Long>()
+        b.optJSONObject("lineAddress")?.let { o -> o.keys().forEach { k -> k.toLongOrNull()?.let { lineAddress[it] = o.getLong(k) } } }
+        val method = runCatching { PayMethod.valueOf(b.optString("method", "UPI")) }.getOrDefault(PayMethod.UPI)
+        return result(service.place(PlaceRequest(b.optLong("customerId"), b.optLong("addressId"), lineAddress, b.optBoolean("paidConfirmed", false), method))) { r ->
+            JSONObject().put("ids", JSONArray(r.ids))
+        }
+    }
+
+    // ----- orders -----
+    private suspend fun list(): HttpResponse {
+        val arr = JSONArray()
+        service.list().forEach {
+            val o = it.order
+            arr.put(JSONObject().put("id", o.id).put("customerId", o.customerId).put("customerName", it.customerName).put("sareeName", it.sareeName).put("extraItems", it.extraItems)
+                .put("cover", it.cover ?: JSONObject.NULL).put("price", o.sellingPrice).put("wholesalePrice", o.wholesalePrice).put("received", it.received)
+                .put("state", it.state.name).put("stateLabel", it.state.label).put("cancelled", o.status == OrderStatus.CANCELLED)
+                .put("orderedAt", o.orderedAt).put("wholesalerId", it.wholesalerId))
+        }
+        return json(JSONObject().put("orders", arr))
+    }
+
+    private suspend fun one(request: HttpRequest): HttpResponse? {
+        val parts = request.path.removePrefix("/api/orders/").split('/')
+        val id = parts[0].toLongOrNull() ?: return null
+        val m = request.method
+        if (parts.size == 1) return if (m == "GET") detail(id) else null
+        val action = parts[1]
+        if (m == "GET") return when (action) {
+            "photos-zip" -> photosZip(id)
+            "shipped-message" -> shippedMessage(id, request)
+            else -> null
+        }
+        if (m != "POST") return null
+        val b = body(request)
+        fun method() = runCatching { PayMethod.valueOf(b.optString("method", "UPI")) }.getOrDefault(PayMethod.UPI)
+        return when (action) {
+            "payment" -> result(service.recordPayment(id, b.optInt("amount", 0), method(), b.optString("note", "")))
+            "sent" -> result(service.markSent(id))
+            "confirm" -> result(service.confirm(id))
+            "cancel" -> result(service.cancel(id))
+            "delivered" -> result(service.markDelivered(id))
+            "issue" -> result(service.reportIssue(id, b.optString("note", "")))
+            "resolve" -> result(service.resolveIssue(id))
+            "ship" -> result(service.ship(id, b.optString("courier", ""), b.optString("tracking", "")))
+            "pay-wholesaler" -> result(service.payWholesaler(id, method(), b.optString("note", "")))
+            "address" -> result(service.changeAddress(id, b.optLong("addressId")))
+            "prices" -> {
+                val edits = b.optJSONArray("lines")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { l ->
+                    PriceEdit(l.getLong("itemId"), if (l.isNull("wholesale")) null else l.getInt("wholesale"), if (l.isNull("customer")) null else l.getInt("customer")) } } }.orEmpty()
+                result(service.editPrices(id, edits, b.optBoolean("changeCustomer", false), b.optBoolean("confirm", false)))
+            }
+            else -> null
+        }
+    }
+
+    private fun day(ms: Long) = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(ms))
+
+    private suspend fun detail(id: Long): HttpResponse {
+        val d = service.full(id) ?: return err(404, "Order not found")
+        val o = d.order
+        val items = JSONArray()
+        d.items.forEach {
+            items.put(JSONObject().put("id", it.item.id).put("sareeId", it.item.sareeId).put("name", it.saree?.name ?: "Saree removed").put("code", it.saree?.code.orEmpty())
+                .put("color", it.item.colorName).put("quantity", it.item.quantity).put("unitPrice", it.item.unitPrice).put("unitWholesalePrice", it.item.unitWholesalePrice)
+                .put("photo", it.photo ?: JSONObject.NULL))
+        }
+        val pays = JSONArray()
+        d.payments.forEach { pays.put(JSONObject().put("id", it.id).put("direction", it.direction.name).put("amount", it.amount).put("method", it.method.name).put("note", it.note).put("paidAt", it.paidAt)) }
+        val cu = d.customer
+        val delivery = o.delivery(cu)
+        val wholesalerPhone = d.wholesaler?.whatsappNumber.orEmpty()
+        val customerPhone = cu?.mobile.orEmpty()
+        val customerMessage = service.customerMessage(d)
+        val wholesalerMessage = service.wholesalerMessage(d)
+        val out = JSONObject().put("id", o.id).put("status", o.status.name).put("state", d.state.name).put("stateLabel", d.state.label)
+            .put("customerId", o.customerId).put("customerName", cu?.name.orEmpty()).put("customerMobile", customerPhone)
+            .put("wholesalerId", d.wholesaler?.id ?: 0).put("wholesalerName", d.wholesaler?.name.orEmpty()).put("wholesalerPhone", wholesalerPhone)
+            .put("price", o.sellingPrice).put("wholesalePrice", o.wholesalePrice).put("received", d.received).put("paidOut", d.paidOut)
+            .put("remaining", OrderRules.remaining(o.sellingPrice, d.received)).put("wholesalerDue", OrderRules.wholesalerDue(o, d.paidOut))
+            .put("orderedAt", o.orderedAt).put("sentAt", o.sentToWholesalerAt ?: JSONObject.NULL).put("shippedAt", o.shippedAt ?: JSONObject.NULL)
+            .put("deliveredAt", o.deliveredAt ?: JSONObject.NULL).put("expectedAt", o.expectedAt ?: JSONObject.NULL)
+            .put("courier", o.courier).put("tracking", o.trackingNumber).put("issueNote", o.issueNote)
+            .put("deliveryDays", d.wholesaler?.deliveryDays ?: 6)
+            .put("items", items).put("payments", pays)
+            .put("delivery", JSONObject().put("label", delivery.label).put("name", delivery.name).put("mobile", delivery.mobile).put("address", delivery.address))
+            .put("canEditPrices", OrderRules.canEditPrices(o)).put("canEditWholesalerPrice", OrderRules.canEditWholesalerPrice(o, d.paidOut))
+            .put("canChangeAddress", OrderRules.canChangeAddress(o)).put("canConfirm", OrderRules.canConfirm(o))
+            .put("canShip", OrderRules.canShip(o, d.paidOut)).put("canPayWholesaler", OrderRules.canPayWholesaler(o, d.paidOut))
+            .put("canSend", OrderRules.canSendToWholesaler(o, d.received))
+            .put("customerMessage", customerMessage).put("wholesalerMessage", wholesalerMessage)
+            .put("wholesalerReminder", service.wholesalerReminder(d, sentOn = o.sentToWholesalerAt?.let { day(it) }))
+            .put("paymentReminder", service.paymentReminder(d)).put("claimMessage", service.claimMessage(d))
+            .put("wholesalerWa", OrderRules.whatsappNumber(wholesalerPhone)).put("customerWa", OrderRules.whatsappNumber(customerPhone))
+            .put("wholesalerLink", if (wholesalerPhone.isBlank()) JSONObject.NULL else OrderRules.waLink(wholesalerPhone, wholesalerMessage))
+            .put("reminderLink", if (customerPhone.isBlank()) JSONObject.NULL else OrderRules.waLink(customerPhone, service.paymentReminder(d)))
+            .put("claimLink", if (wholesalerPhone.isBlank()) JSONObject.NULL else OrderRules.waLink(wholesalerPhone, service.claimMessage(d)))
+            .put("customerLink", if (customerPhone.isBlank()) JSONObject.NULL else OrderRules.waLink(customerPhone, customerMessage))
+        return json(out)
+    }
+
+    private suspend fun shippedMessage(id: Long, request: HttpRequest): HttpResponse {
+        val d = service.full(id) ?: return err(404, "Order not found")
+        val days = d.wholesaler?.deliveryDays ?: 6
+        val expected = day(d.order.expectedAt ?: OrderRules.expectedAt(System.currentTimeMillis(), days))
+        val text = service.shippedMessage(d, request.query["courier"].orEmpty(), request.query["tracking"].orEmpty(), expected)
+        val phone = d.customer?.mobile.orEmpty()
+        return json(JSONObject().put("text", text).put("expected", expected).put("link", if (phone.isBlank()) JSONObject.NULL else OrderRules.waLink(phone, text)))
+    }
+
+    /** One photo per saree line, the color's own photo, named in order so the wholesaler's chat shows what to send. */
+    private suspend fun photosZip(id: Long): HttpResponse {
+        val d = service.full(id) ?: return err(404, "Order not found")
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            d.items.forEachIndexed { i, r ->
+                val path = r.photo ?: return@forEachIndexed
+                if (!photos.isStored(path)) return@forEachIndexed
+                val f = photos.file(path).takeIf { it.exists() } ?: return@forEachIndexed
+                val name = "${i + 1}-${(r.saree?.code?.ifBlank { null } ?: r.saree?.name ?: "saree")}-${r.item.colorName.ifBlank { "photo" }}.jpg".replace(Regex("[^A-Za-z0-9._-]"), "_")
+                zip.putNextEntry(ZipEntry(name)); zip.write(f.readBytes()); zip.closeEntry()
+            }
+        }
+        return HttpResponse(200, "application/zip", out.toByteArray(), mapOf("Content-Disposition" to "attachment; filename=\"order-$id-photos.zip\""))
+    }
+
+    private fun result(r: OrderResult, extra: (OrderResult.Ok) -> JSONObject = { JSONObject().put("ok", true) }): HttpResponse = when (r) {
+        is OrderResult.Ok -> json(extra(r))
+        is OrderResult.Invalid -> err(if (r.message == "Order not found") 404 else if (r.message.startsWith("This order has changed")) 409 else 400, r.message)
+    }
+
+    private fun body(request: HttpRequest): JSONObject = JSONObject(String(request.body, Charsets.UTF_8).ifBlank { "{}" })
+    private fun json(o: JSONObject) = HttpResponse.json(200, o.toString())
+    private fun ok() = HttpResponse.json(200, """{"ok":true}""")
+    private fun err(status: Int, message: String) = HttpResponse.json(status, JSONObject().put("error", message).toString())
+}

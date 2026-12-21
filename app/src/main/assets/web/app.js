@@ -5,12 +5,13 @@ const ICONS = {
   home: '<path d="M4 11l8-7 8 7v9H4z"/>',
   sarees: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
   orders: '<path d="M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9"/>',
+  cart: '<path d="M3 4h2.5l2 11h10l2-8H6.5"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/>',
   customers: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
   wholesalers: '<path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M10 20v-6h4v6"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
 };
 const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-const NAV = [['home', 'Home'], ['sarees', 'Sarees'], ['orders', 'Orders'], ['customers', 'Customers'], ['wholesalers', 'Wholesalers'], ['settings', 'Settings']];
+const NAV = [['home', 'Home'], ['sarees', 'Sarees'], ['orders', 'Orders'], ['cart', 'Cart'], ['customers', 'Customers'], ['wholesalers', 'Wholesalers'], ['settings', 'Settings']];
 
 /** Escapes text for use inside HTML. Every value from the phone goes through this. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,9 +43,15 @@ let current = null;
 /** A page is { title, crumb, actions(), render(el), refresh() }. refresh runs when the phone's data changed. */
 function page(name, def) { pages[name] = def; }
 
+let cartCount = 0, activeNav = 'home';
 function drawNav(active) {
+  activeNav = active;
   document.getElementById('nav').innerHTML = NAV.map(([k, label]) =>
-    `<a class="si${k === active ? ' on' : ''}" href="#/${k}">${icon(k)}${label}</a>`).join('');
+    `<a class="si${k === active ? ' on' : ''}" href="#/${k}">${icon(k)}${label}${k === 'cart' && cartCount ? `<span class="badge">${cartCount}</span>` : ''}</a>`).join('');
+}
+/** The little number beside Cart: how many sarees are waiting. The cart is shared with the phone. */
+async function refreshCartBadge() {
+  try { const c = await api('/api/cart'); if (c.count !== cartCount) { cartCount = c.count; drawNav(activeNav); } } catch (e) { /* the connection note shows the problem */ }
 }
 
 /** Sets the sticky top bar: a small breadcrumb, the title and any buttons (html). */
@@ -138,6 +145,7 @@ async function watch() {
     failures = 0;
     conn.className = 'conn ok';
     text.innerHTML = 'Phone connected<br><span class="sub">Changes appear on the phone right away.</span>';
+    if (lastRev !== null && v.rev !== lastRev) refreshCartBadge();
     if (lastRev !== null && v.rev !== lastRev && current && current.refresh) { try { await current.refresh(); } catch (e) { /* the next check retries */ } }
     lastRev = v.rev;
   } catch (e) {
@@ -165,4 +173,4 @@ for (const [k, label] of NAV.slice(1)) {
 }
 
 window.addEventListener('hashchange', route);
-document.addEventListener('DOMContentLoaded', () => { route(); watch(); });
+document.addEventListener('DOMContentLoaded', () => { route(); watch(); refreshCartBadge(); });

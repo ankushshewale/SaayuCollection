@@ -201,43 +201,13 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
     /** Places one order for each delivery address in the cart. [onDone] gets the order id, or 0 when there are several orders. */
     fun place(onDone: (orderId: Long, paidInFull: Boolean) -> Unit) {
         val f = _form.value
-        val customer = f.customer
         viewModelScope.launch {
-            val items = c.cart.items()
-            val sarees = items.associate { it.sareeId to c.sarees.get(it.sareeId) }
-            val total = items.sumOf { it.unitPrice * it.quantity }
-            val addresses = c.addresses.listFor(customer?.id ?: 0L).associateBy { it.id }
-            val addressOf = items.associate { it.id to (f.lineAddress[it.id] ?: f.addressId) }
-            when {
-                items.isEmpty() -> _error.value = "Your cart is empty"
-                customer == null -> _error.value = "Choose the customer"
-                addresses.isEmpty() -> _error.value = "This customer has no delivery address. Add one first."
-                addressOf.values.any { it !in addresses } -> _error.value = "Choose the delivery address"
-                items.any { it.unitPrice <= 0 } -> _error.value = "Enter the selling price of every saree"
-                sarees.values.any { it == null } -> _error.value = "A saree in your cart was deleted. Remove it and try again."
-                !f.paidConfirmed -> _error.value = "Confirm that you received the full payment"
-                else -> {
-                    val ids = mutableListOf<Long>()
-                    items.groupBy { addressOf.getValue(it.id) }.forEach { (addressId, group) ->
-                        val first = group.first()
-                        val groupTotal = group.sumOf { it.unitPrice * it.quantity }
-                        val order = SareeOrder(
-                            customerId = customer.id, sareeId = first.sareeId, colorName = first.colorName, sellingPrice = groupTotal,
-                            wholesalePrice = group.sumOf { (sarees[it.sareeId]?.wholesalePrice ?: 0) * it.quantity },
-                        ).shippedTo(addresses.getValue(addressId), customer)
-                        val id = c.orders.insert(order)
-                        group.forEach { i ->
-                            c.orderItems.insert(
-                                OrderItem(orderId = id, sareeId = i.sareeId, colorName = i.colorName, quantity = i.quantity,
-                                    unitPrice = i.unitPrice, unitWholesalePrice = sarees[i.sareeId]?.wholesalePrice ?: 0),
-                            )
-                        }
-                        c.payments.insert(Payment(orderId = id, direction = PaymentDirection.IN, amount = groupTotal, method = f.method))
-                        ids += id
-                    }
-                    c.cart.clear()
+            val r = c.orderService.place(com.saayu.collection.data.PlaceRequest(f.customer?.id ?: 0L, f.addressId, f.lineAddress, f.paidConfirmed, f.method))
+            when (r) {
+                is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
+                is com.saayu.collection.data.OrderResult.Ok -> {
                     c.cartCustomerId = 0L
-                    onDone(if (ids.size == 1) ids.first() else 0L, true)
+                    onDone(if (r.ids.size == 1) r.ids.first() else 0L, true)
                 }
             }
         }

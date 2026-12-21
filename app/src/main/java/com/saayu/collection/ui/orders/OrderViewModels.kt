@@ -164,9 +164,7 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private fun update(f: (SareeOrder) -> SareeOrder) {
-        viewModelScope.launch { c.orders.get(orderId)?.let { c.orders.update(f(it)) } }
-    }
+    private val service = c.orderService
 
     /** The message of each saree in the order, followed by the terms once, for the customer who has decided to order. */
     suspend fun messageWithTerms(d: OrderDetail, fields: com.saayu.collection.domain.CardFields = com.saayu.collection.domain.CardFields()): String {
@@ -199,24 +197,19 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun changeAddress(a: com.saayu.collection.data.CustomerAddress) {
-        viewModelScope.launch {
-            val order = c.orders.get(orderId) ?: return@launch
-            if (OrderRules.canChangeAddress(order)) c.orders.update(order.shippedTo(a, c.customers.get(order.customerId)))
-        }
+        viewModelScope.launch { service.changeAddress(orderId, a.id) }
     }
 
     /** The wholesaler said it can ship at the current price. */
-    fun confirm() = update { if (OrderRules.canConfirm(it)) it.copy(status = OrderStatus.CONFIRMED) else it }
+    fun confirm() { viewModelScope.launch { service.confirm(orderId) } }
 
-    fun cancel() = update { it.copy(status = OrderStatus.CANCELLED) }
+    fun cancel() { viewModelScope.launch { service.cancel(orderId) } }
 
-    fun markDelivered() = update { it.copy(status = OrderStatus.DELIVERED, deliveredAt = System.currentTimeMillis()) }
+    fun markDelivered() { viewModelScope.launch { service.markDelivered(orderId) } }
 
-    fun reportIssue(note: String) {
-        if (note.isNotBlank()) update { it.copy(issueNote = note.trim()) }
-    }
+    fun reportIssue(note: String) { viewModelScope.launch { service.reportIssue(orderId, note) } }
 
-    fun resolveIssue() = update { it.copy(issueNote = "") }
+    fun resolveIssue() { viewModelScope.launch { service.resolveIssue(orderId) } }
 }
 
 class RecordPaymentViewModel(private val c: AppContainer, private val orderId: Long) : ViewModel() {
@@ -246,15 +239,9 @@ class RecordPaymentViewModel(private val c: AppContainer, private val orderId: L
     fun save(onDone: () -> Unit) {
         val amount = _amount.value.toIntOrNull() ?: 0
         viewModelScope.launch {
-            val order = c.orders.get(orderId) ?: return@launch
-            val remaining = OrderRules.remaining(order.sellingPrice, c.payments.totalReceived(orderId))
-            when {
-                amount <= 0 -> _error.value = "Enter the amount received"
-                amount > remaining -> _error.value = "That is more than the remaining ${com.saayu.collection.domain.Pricing.rupees(remaining)}"
-                else -> {
-                    c.payments.insert(Payment(orderId = orderId, direction = PaymentDirection.IN, amount = amount, method = _method.value, note = _ref.value.trim()))
-                    onDone()
-                }
+            when (val r = c.orderService.recordPayment(orderId, amount, _method.value, _ref.value)) {
+                is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
+                else -> onDone()
             }
         }
     }
@@ -282,12 +269,7 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
 
     /** Marks the order as sent. Refused unless the customer has paid in full. */
     fun markSent(onDone: () -> Unit) {
-        viewModelScope.launch {
-            val order = c.orders.get(orderId) ?: return@launch
-            if (!OrderRules.canSendToWholesaler(order, c.payments.totalReceived(orderId))) return@launch
-            c.orders.update(order.copy(status = OrderStatus.SENT_TO_WHOLESALER, sentToWholesalerAt = System.currentTimeMillis(), expectedAt = null))
-            onDone()
-        }
+        viewModelScope.launch { if (c.orderService.markSent(orderId) is com.saayu.collection.data.OrderResult.Ok) onDone() }
     }
 }
 
@@ -313,17 +295,11 @@ class ShippingViewModel(private val c: AppContainer, private val orderId: Long) 
     fun save(onDone: (courier: String, tracking: String) -> Unit) {
         val courier = _courier.value.trim()
         val tracking = _tracking.value.trim()
-        OrderRules.shippingError(courier, tracking)?.let {
-            _error.value = it
-            return
-        }
         viewModelScope.launch {
-            val order = c.orders.get(orderId) ?: return@launch
-            if (!OrderRules.canShip(order, c.payments.totalPaidOut(orderId))) return@launch
-            val days = c.sarees.get(order.sareeId)?.let { c.wholesalers.get(it.wholesalerId) }?.deliveryDays ?: 6
-            val now = System.currentTimeMillis()
-            c.orders.update(order.copy(status = OrderStatus.SHIPPED, courier = courier, trackingNumber = tracking, shippedAt = now, expectedAt = OrderRules.expectedAt(now, days)))
-            onDone(courier, tracking)
+            when (val r = c.orderService.ship(orderId, courier, tracking)) {
+                is com.saayu.collection.data.OrderResult.Invalid -> if (r.message.startsWith("Choose") || r.message.startsWith("Enter")) _error.value = r.message
+                else -> onDone(courier, tracking)
+            }
         }
     }
 }
@@ -368,34 +344,11 @@ class EditPricesViewModel(private val c: AppContainer, private val orderId: Long
     fun save(onDone: () -> Unit) {
         val lines = _lines.value
         viewModelScope.launch {
-            val order = c.orders.get(orderId) ?: return@launch
-            val paidOut = c.payments.totalPaidOut(orderId)
-            if (!OrderRules.canEditPrices(order)) {
-                _error.value = "This order can no longer be edited"
-                return@launch
+            val edits = lines.map { com.saayu.collection.data.PriceEdit(it.itemId, it.wholesale.toIntOrNull() ?: 0, it.customer.toIntOrNull() ?: 0) }
+            when (val r = c.orderService.editPrices(orderId, edits, _changeCustomer.value, confirm)) {
+                is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
+                else -> onDone()
             }
-            val editWholesale = OrderRules.canEditWholesalerPrice(order, paidOut)
-            val editCustomer = _changeCustomer.value
-            if (lines.any { (editWholesale && (it.wholesale.toIntOrNull() ?: 0) <= 0) || (editCustomer && (it.customer.toIntOrNull() ?: 0) <= 0) }) {
-                _error.value = "Enter a price for every saree"
-                return@launch
-            }
-            val stored = c.orderItems.getForOrder(orderId)
-            val updated = stored.map { i ->
-                val line = lines.firstOrNull { it.itemId == i.id } ?: return@map i
-                i.copy(
-                    unitWholesalePrice = if (editWholesale) line.wholesale.toInt() else i.unitWholesalePrice,
-                    unitPrice = if (editCustomer) line.customer.toInt() else i.unitPrice,
-                )
-            }
-            updated.forEach { c.orderItems.update(it) }
-            val changed = order.copy(
-                sellingPrice = updated.sumOf { it.unitPrice * it.quantity },
-                wholesalePrice = updated.sumOf { it.unitWholesalePrice * it.quantity },
-                status = if (confirm && OrderRules.canConfirm(order)) OrderStatus.CONFIRMED else order.status,
-            )
-            c.orders.update(changed)
-            onDone()
         }
     }
 }
@@ -418,11 +371,7 @@ class PayWholesalerOrderViewModel(private val c: AppContainer, private val order
 
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
-            val order = c.orders.get(orderId) ?: return@launch
-            val due = OrderRules.wholesalerDue(order, c.payments.totalPaidOut(orderId))
-            if (!OrderRules.canPayWholesaler(order, c.payments.totalPaidOut(orderId)) || due <= 0) return@launch
-            c.payments.insert(Payment(orderId = orderId, direction = PaymentDirection.OUT, amount = due, method = _method.value, note = _ref.value.trim()))
-            onDone()
+            if (c.orderService.payWholesaler(orderId, _method.value, _ref.value) is com.saayu.collection.data.OrderResult.Ok) onDone()
         }
     }
 }

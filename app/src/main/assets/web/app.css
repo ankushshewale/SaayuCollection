@@ -104,3 +104,27 @@ select.pill{padding-right:10px;cursor:pointer}
 .orow{display:grid;grid-template-columns:48px minmax(0,1fr) 110px 120px;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2);cursor:pointer}
 .orow:last-child{border-bottom:0}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+
+.badge{margin-left:auto;background:var(--plum);color:#fff;font-size:12px;font-weight:700;border-radius:10px;min-width:20px;height:20px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center}
+.si.on .badge{background:#fff;color:var(--plum)}
+.qty{display:inline-flex;align-items:center;border:1px solid #D9CBD2;border-radius:10px;background:#fff;overflow:hidden}
+.qty button{width:34px;height:36px;border:0;background:#fff;font-size:18px;cursor:pointer;color:var(--ink)}
+.qty button:hover{background:var(--blush)}.qty span{min-width:34px;text-align:center;font-weight:700}
+.cline{display:grid;grid-template-columns:76px minmax(0,1fr) 120px 150px 100px 34px;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line2)}
+.cline:last-child{border-bottom:0}
+.opt{border:1.5px solid #D9CBD2;border-radius:12px;padding:12px 16px;display:flex;gap:12px;align-items:flex-start;cursor:pointer;background:#fff}
+.opt.on{border-color:var(--plum);background:#FEFAFC}
+.opt input{margin-top:3px;accent-color:var(--plum)}
+.step{display:flex;gap:14px;padding:0 0 18px;position:relative}
+.step .dot{width:22px;height:22px;border-radius:11px;border:2px solid #D9CBD2;background:#fff;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;z-index:1}
+.step.done .dot{background:var(--ok);border-color:var(--ok)}.step.act .dot{border-color:var(--plum);background:var(--blush)}
+.step:not(:last-child)::before{content:'';position:absolute;left:10px;top:22px;bottom:0;width:2px;background:#E6DAE0}
+.step.done:not(:last-child)::before{background:var(--ok)}
+.sbn{border-radius:12px;padding:12px 16px;font-size:14px;line-height:1.5;font-weight:600}
+.dayh{display:flex;align-items:baseline;gap:10px;margin:8px 0 8px;font-size:14px}
+.orw{display:grid;grid-template-columns:56px minmax(0,1.5fr) 130px 120px 150px;gap:14px;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line2);cursor:pointer}
+.orw:last-child{border-bottom:0}.orw:hover{background:#FDF9FB}
+.acts{display:flex;flex-direction:column;gap:10px}
+.acts .btn,.acts .btn2{justify-content:center;width:100%}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+#content>*{flex-shrink:0}

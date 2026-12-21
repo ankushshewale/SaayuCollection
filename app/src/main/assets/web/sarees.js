@@ -114,7 +114,7 @@ async function detailPage(el, id) {
   const draw = async () => {
     setTop({
       crumb: `<a href="#/sarees" style="text-decoration:none">Sarees</a> / ${esc(s.code || s.name)}`, title: s.name,
-      actions: `<a class="btn2" href="#/sarees/${id}/edit">Edit saree</a><button class="btn2" id="copyTo">Copy to another wholesaler</button><button class="btnq" id="del" style="color:var(--bad)">Delete</button>`,
+      actions: `<button class="btn" id="addCart">Add to cart</button><a class="btn2" href="#/sarees/${id}/edit">Edit saree</a><button class="btn2" id="copyTo">Copy to another wholesaler</button><button class="btnq" id="del" style="color:var(--bad)">Delete</button>`,
     });
     const photoOf = c => s.photos.indexOf(c.photoPath);
     const names = i => [...new Set(s.colors.filter(c => c.photoPath === s.photos[i]).map(c => c.name))].join(', ');
@@ -150,6 +150,7 @@ async function detailPage(el, id) {
       try { await api('/api/sarees/' + id, { method: 'DELETE' }); toast('Saree deleted'); location.hash = '#/sarees'; } catch (e) { toast(e.message, true); }
     };
     document.getElementById('copyTo').onclick = () => copyDialog(s);
+    document.getElementById('addCart').onclick = () => addToCartDialog(s);
   };
   await draw();
   pages.sarees.refresh = async () => {

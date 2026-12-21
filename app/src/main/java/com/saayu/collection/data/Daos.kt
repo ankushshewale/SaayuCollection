@@ -276,6 +276,9 @@ interface OrderItemDao {
     @Query("SELECT * FROM order_item ORDER BY orderId, id")
     fun observeAll(): Flow<List<OrderItem>>
 
+    @Query("SELECT * FROM order_item ORDER BY orderId, id")
+    suspend fun getAll(): List<OrderItem>
+
     @Insert
     suspend fun insert(item: OrderItem): Long
 
@@ -293,6 +296,9 @@ interface PaymentDao {
 
     @Query("SELECT * FROM payment WHERE orderId = :orderId ORDER BY paidAt, id")
     fun observeForOrder(orderId: Long): Flow<List<Payment>>
+
+    @Query("SELECT * FROM payment WHERE orderId = :orderId ORDER BY paidAt, id")
+    suspend fun forOrder(orderId: Long): List<Payment>
 
     @Query("SELECT COALESCE(SUM(amount), 0) FROM payment WHERE orderId = :orderId AND direction = 'IN'")
     suspend fun totalReceived(orderId: Long): Int
