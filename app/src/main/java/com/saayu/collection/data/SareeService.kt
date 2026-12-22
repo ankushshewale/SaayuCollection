@@ -111,11 +111,18 @@ class SareeService(
         val existingRows = if (d.id == 0L) emptyList() else sareePhotos.get(d.id)
         val known = existingRows.map { it.filePath }.toSet()
         if (d.photoPaths.distinct().size != d.photoPaths.size) return SaveResult.Invalid("The same photo is listed twice")
+        // One file, one owner: a new path must not belong to another saree or to an inbox draft.
+        if (d.photoPaths.any { it !in known && (sareePhotos.countPath(it) > 0 || db.inboxDao().countPath(it) > 0) }) {
+            return SaveResult.Invalid("A photo already belongs to something else. Add it again.")
+        }
         if (d.photoPaths.any { it !in known && !photos.isStored(it) }) return SaveResult.Invalid("A photo is missing from the phone. Add it again.")
         if (d.videos != null) {
             val knownVideos = (if (d.id == 0L) emptyList() else sareeVideos.get(d.id)).map { it.filePath }.toSet()
             if (d.videos.map { it.path }.distinct().size != d.videos.size) return SaveResult.Invalid("The same video is listed twice")
             if (d.videos.any { it.path !in knownVideos && !videos.isStored(it.path) }) return SaveResult.Invalid("A video is missing from the phone. Add it again.")
+            if (d.videos.any { it.path !in knownVideos && (sareeVideos.countPath(it.path) > 0 || db.inboxDao().countPath(it.path) > 0) }) {
+                return SaveResult.Invalid("A video already belongs to something else. Add it again.")
+            }
         }
         if (d.colors.any { it.photoPath.isNotEmpty() && it.photoPath !in d.photoPaths }) return SaveResult.Invalid("A color points to a photo that is not on this saree")
 
@@ -194,7 +201,7 @@ class SareeService(
 
     /** Removes a photo that was uploaded but never saved onto a saree. Does nothing for a photo a saree uses. */
     suspend fun discardUpload(path: String) {
-        if (uploads?.isPending(path) != true) return
+        if (uploads?.isPending(path) != true || db.inboxDao().countPath(path) > 0) return
         if (path.startsWith(VideoStore.DIR + "/")) {
             if (sareeVideos.getAll().none { it.filePath == path } && videos.isStored(path)) videos.delete(path, path.replace(VideoStore.DIR + "/", VideoStore.THUMB_DIR + "/").substringBeforeLast('.') + ".jpg")
         } else if (sareePhotos.getAll().none { it.filePath == path }) photos.delete(path)

@@ -59,6 +59,9 @@ interface SareeDao {
     @Query("SELECT COUNT(*) FROM saree WHERE wholesalerId = :wholesalerId AND code != '' AND code = :code COLLATE NOCASE AND id != :excludeId")
     suspend fun countSameCode(wholesalerId: Long, code: String, excludeId: Long): Int
 
+    @Query("SELECT COUNT(*) FROM saree WHERE TRIM(name) = TRIM(:name) COLLATE NOCASE")
+    suspend fun countSameName(name: String): Int
+
     @Insert
     suspend fun insert(saree: Saree): Long
 
@@ -104,6 +107,9 @@ interface SareeVideoDao {
     @Query("DELETE FROM saree_video WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("SELECT COUNT(*) FROM saree_video WHERE filePath = :path")
+    suspend fun countPath(path: String): Int
+
     @Query("DELETE FROM saree_video WHERE sareeId = :sareeId")
     suspend fun deleteForSaree(sareeId: Long)
 }
@@ -125,6 +131,9 @@ interface SareePhotoDao {
 
     @Query("SELECT * FROM saree_photo")
     suspend fun getAll(): List<SareePhoto>
+
+    @Query("SELECT COUNT(*) FROM saree_photo WHERE filePath = :path")
+    suspend fun countPath(path: String): Int
 
     @Query("DELETE FROM saree_photo WHERE sareeId = :sareeId")
     suspend fun deleteForSaree(sareeId: Long)

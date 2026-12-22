@@ -43,6 +43,23 @@ class VideoStore(context: Context) {
         }
     }
 
+    /** A separate copy of a stored video and its thumbnail. */
+    suspend fun duplicate(path: String, thumbPath: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+        try {
+            val id = UUID.randomUUID().toString()
+            val name = "$DIR/$id.${path.substringAfterLast('.')}"
+            file(path).copyTo(file(name))
+            var thumb = ""
+            if (thumbPath.isNotEmpty() && file(thumbPath).isFile) {
+                thumb = "$THUMB_DIR/$id.jpg"
+                file(thumbPath).copyTo(file(thumb))
+            }
+            name to thumb
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Takes a video file that arrived in pieces (the laptop view). The source file is moved or copied, then removed. */
     suspend fun importFile(source: File, extension: String): Saved? = withContext(Dispatchers.IO) {
         val ext = extension.lowercase().takeIf { it in EXTENSIONS } ?: return@withContext null

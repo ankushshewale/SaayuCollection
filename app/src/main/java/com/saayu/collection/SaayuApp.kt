@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12)
         .build()
     val settings = SettingsStore(context)
     val wholesalers = database.wholesalerDao()
@@ -49,6 +49,8 @@ class AppContainer(context: Context) {
     val homeService = com.saayu.collection.data.HomeService(database)
     val customerService = com.saayu.collection.data.CustomerService(database)
     val sareeService = com.saayu.collection.data.SareeService(database, photos, videos, com.saayu.collection.data.WebUploads(context))
+    val inbox = com.saayu.collection.data.InboxService(database, photos, videos, sareeService)
+    val shareIntake by lazy { com.saayu.collection.data.ShareIntake(context.applicationContext, inbox) }
 
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */
     var pendingDraft: ParsedSaree? = null
@@ -56,6 +58,9 @@ class AppContainer(context: Context) {
     /** Photos and videos shared into the app (from WhatsApp), waiting for the add-saree screen to copy them. */
     var pendingSharedPhotos: List<android.net.Uri> = emptyList()
     var pendingSharedVideos: List<android.net.Uri> = emptyList()
+
+    /** "Add saree now" from a saved share: copies of its files, already in the app, for the add-saree screen. */
+    var pendingStagedShare: com.saayu.collection.data.StagedForSaree? = null
 
     /** Sold-out sarees (added over 30 days ago) that still have photos. */
     suspend fun cleanableSarees(now: Long = System.currentTimeMillis()): List<Saree> =

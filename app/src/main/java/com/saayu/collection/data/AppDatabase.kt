@@ -21,8 +21,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Payment::class,
         MessageTemplate::class,
         AppText::class,
+        InboxDraft::class,
+        InboxItem::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,8 +42,30 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun orderItemDao(): OrderItemDao
     abstract fun paymentDao(): PaymentDao
     abstract fun appTextDao(): AppTextDao
+    abstract fun inboxDao(): InboxDao
 
     companion object {
+        /** The Saree Inbox: two new tables. Nothing that already exists is touched. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `inbox_draft` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `state` TEXT NOT NULL, " +
+                        "`wholesalerId` INTEGER NOT NULL, `name` TEXT NOT NULL, `code` TEXT NOT NULL, `notes` TEXT NOT NULL, `wholesalePrice` INTEGER, " +
+                        "`margin` INTEGER, `rev` INTEGER NOT NULL, `missingCount` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                        "`sareeId` INTEGER, FOREIGN KEY(`sareeId`) REFERENCES `saree`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_inbox_draft_sareeId` ON `inbox_draft` (`sareeId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `inbox_item` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `draftId` INTEGER NOT NULL, " +
+                        "`type` TEXT NOT NULL, `text` TEXT NOT NULL, `filePath` TEXT NOT NULL, `thumbPath` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, " +
+                        "`sizeBytes` INTEGER NOT NULL, `hash` TEXT NOT NULL, `label` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`draftId`) REFERENCES `inbox_draft`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_inbox_item_draftId` ON `inbox_item` (`draftId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_inbox_item_hash` ON `inbox_item` (`hash`)")
+            }
+        }
+
         /** Orders keep the delivery address in parts too, so cards can label each part. */
         /** A log of when each saree was posted to WhatsApp Status. */
         val MIGRATION_10_11 = object : Migration(10, 11) {
