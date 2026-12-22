@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,11 +86,11 @@ import com.saayu.collection.ui.theme.Plum
 import com.saayu.collection.ui.theme.PlumDark
 
 private fun summary(card: DraftCard): String {
-    val photos = card.photos.size
+    val photos = card.photoCount
     val messages = card.items.count { it.type == InboxItemType.TEXT }
     val videos = card.videos.size
     return listOfNotNull(
-        "$photos ${if (photos == 1) "photo" else "photos"}",
+        if (card.added?.sareeDeleted == true) "Saree deleted" else "$photos ${if (photos == 1) "photo" else "photos"}",
         "$messages ${if (messages == 1) "message" else "messages"}".takeIf { messages > 0 },
         "$videos ${if (videos == 1) "video" else "videos"}".takeIf { videos > 0 },
     ).joinToString(" \u00B7 ")
@@ -127,7 +128,14 @@ private fun DraftRow(card: DraftCard, onClick: () -> Unit) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             val cover = card.cover
             val shape = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
-            if (cover != null) PhotoImage(cover, shape, maxSide = 200) else Box(shape.background(Blush))
+            // An added draft says why it has no picture instead of showing a blank box.
+            val why = card.added?.let { if (it.sareeDeleted) "Saree\ndeleted" else "Photos\nmoved to\ncatalogue" }
+            val blank: @Composable () -> Unit = {
+                Box(shape.background(Blush), contentAlignment = Alignment.Center) {
+                    if (why != null) Text(why, color = PlumDark, fontSize = 9.sp, lineHeight = 11.sp, textAlign = TextAlign.Center)
+                }
+            }
+            if (cover != null) PhotoImage(cover, shape, maxSide = 200, onMissing = blank) else blank()
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(card.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(summary(card), color = Muted, fontSize = 13.sp)
@@ -391,7 +399,15 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this draft?") },
-            text = { Text(if (added) "The saree in your catalogue stays. The saved messages are removed." else "Its messages and photos are removed from the app.") },
+            text = {
+                Text(
+                    when {
+                        !added -> "Its messages and photos are removed from the app."
+                        draft.sareeId == null -> "The saved messages are removed."
+                        else -> "The saree in your catalogue stays. The saved messages are removed."
+                    },
+                )
+            },
             confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )

@@ -20,14 +20,18 @@ fun PhotoImage(
     modifier: Modifier = Modifier,
     maxSide: Int = 600,
     contentScale: ContentScale = ContentScale.Crop,
+    /** Shown instead of the blank block when the file cannot be read. */
+    onMissing: (@Composable () -> Unit)? = null,
 ) {
     val app = LocalContext.current.applicationContext as SaayuApp
-    val bitmap by produceState<ImageBitmap?>(null, path, maxSide) {
-        value = app.container.photos.load(path, maxSide)
+    val loaded by produceState<Pair<String, ImageBitmap?>?>(null, path, maxSide) {
+        value = path to app.container.photos.load(path, maxSide)
     }
-    val b = bitmap
+    val b = loaded?.second
     if (b != null) {
         Image(b, contentDescription = null, modifier = modifier, contentScale = contentScale)
+    } else if (onMissing != null && loaded?.first == path) {
+        onMissing()
     } else {
         Box(modifier.background(Blush))
     }

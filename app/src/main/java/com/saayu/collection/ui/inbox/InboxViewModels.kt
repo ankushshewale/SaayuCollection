@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
 import com.saayu.collection.data.AddOutcome
+import com.saayu.collection.data.AddedPhotos
 import com.saayu.collection.data.InboxDraft
 import com.saayu.collection.data.InboxFields
 import com.saayu.collection.data.InboxItem
@@ -15,6 +16,7 @@ import com.saayu.collection.data.InboxItemType
 import com.saayu.collection.data.InboxResult
 import com.saayu.collection.data.InboxState
 import com.saayu.collection.data.InboxWarnings
+import com.saayu.collection.data.SareePhoto
 import com.saayu.collection.data.Wholesaler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,10 +27,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** A draft as the lists show it. */
-data class DraftCard(val draft: InboxDraft, val items: List<InboxItem>) {
+data class DraftCard(val draft: InboxDraft, val items: List<InboxItem>, val sareePhotos: List<SareePhoto> = emptyList()) {
     val photos get() = items.filter { it.type == InboxItemType.PHOTO }
     val videos get() = items.filter { it.type == InboxItemType.VIDEO }
-    val cover: String? get() = photos.firstOrNull { it.filePath.isNotEmpty() }?.filePath
+    /** Set for an added draft, whose photos now belong to its saree. */
+    val added: AddedPhotos? get() = if (draft.state == InboxState.ADDED) AddedPhotos.of(draft.sareeId, sareePhotos) else null
+    val photoCount: Int get() = added?.count ?: photos.size
+    val cover: String? get() = added?.let { it.cover } ?: photos.firstOrNull { it.filePath.isNotEmpty() }?.filePath
     val title: String
         get() = draft.name.ifBlank {
             items.firstOrNull { it.type == InboxItemType.TEXT }?.text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(50)
@@ -40,9 +45,12 @@ data class DraftCard(val draft: InboxDraft, val items: List<InboxItem>) {
 class InboxViewModel(private val c: AppContainer) : ViewModel() {
     private val dao = c.database.inboxDao()
 
-    val cards: StateFlow<List<DraftCard>?> = combine(dao.observeDrafts(), dao.observeItems()) { drafts, items ->
+    private val sareePhotos = c.database.sareePhotoDao().observeAll()
+
+    val cards: StateFlow<List<DraftCard>?> = combine(dao.observeDrafts(), dao.observeItems(), sareePhotos) { drafts, items, photos ->
         val byDraft = items.groupBy { it.draftId }
-        drafts.map { DraftCard(it, byDraft[it.id].orEmpty()) }
+        val bySaree = photos.groupBy { it.sareeId }
+        drafts.map { d -> DraftCard(d, byDraft[d.id].orEmpty(), d.sareeId?.let { bySaree[it] }.orEmpty()) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val busy = c.shareIntake.busy

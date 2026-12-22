@@ -101,4 +101,25 @@ class MigrationAndBackupTest {
         assertEquals("Red", after.inboxDao().items(id).single().label)
         assertTrue(photo.isFile)
     }
+
+    @Test fun aBackupKeepsAnAddedDraftLinkedToItsSaree() = runBlocking {
+        val first = openApp()
+        val path = "photos/${UUID.randomUUID()}.jpg"
+        val photo = File(context.filesDir, path).apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(9)) }
+        val wholesaler = first.wholesalerDao().insert(Wholesaler(name = "Mauli"))
+        val saree = first.sareeDao().insert(Saree(wholesalerId = wholesaler, name = "Added", wholesalePrice = 500, margin = 0))
+        first.sareePhotoDao().insert(SareePhoto(sareeId = saree, filePath = path))
+        val id = first.inboxDao().insert(InboxDraft(state = InboxState.ADDED, sareeId = saree))
+        first.inboxDao().insert(InboxItem(draftId = id, type = InboxItemType.PHOTO))
+        val manager = BackupManager(context, first, SettingsStore(context))
+        val zip = File(context.cacheDir, "added.zip")
+        assertNull(manager.backupToFile(zip))
+        photo.delete()
+
+        assertNull(manager.restoreFile(zip))
+        val after = openApp()
+        val draft = after.inboxDao().draft(id)!!
+        assertEquals(AddedPhotos(path, 1, false), AddedPhotos.of(draft.sareeId, after.sareePhotoDao().get(saree)))
+        assertTrue(photo.isFile)
+    }
 }

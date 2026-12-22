@@ -61,6 +61,7 @@ select.pill{padding-right:10px;cursor:pointer}
 .scard.sel{border:2px solid var(--plum)}
 .scard .ph{position:relative;height:230px;background:#EFE5EA}
 .scard .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.scard .ph .moved{height:100%;padding:0 16px;text-align:center}
 .scard .tick{position:absolute;left:10px;top:10px;width:24px;height:24px;border-radius:7px;border:2px solid #C9B8C1;background:rgba(255,255,255,.9);display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer}
 .scard.sel .tick{background:var(--plum);border-color:var(--plum)}
 .scard .cnt{position:absolute;right:10px;top:10px;background:rgba(40,20,30,.75);color:#fff;font-size:12px;font-weight:600;border-radius:12px;padding:3px 10px}

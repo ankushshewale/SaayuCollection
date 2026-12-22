@@ -66,6 +66,18 @@ data class InboxItem(
     val sortOrder: Int = 0,
 )
 
+/**
+ * The photos an ADDED draft shows. It owns none any more, so they are read from the saree it became: [cover]
+ * and [count] are what that saree has now. Nothing is copied and nothing is written.
+ */
+data class AddedPhotos(val cover: String?, val count: Int, val sareeDeleted: Boolean) {
+    companion object {
+        /** [photos] are the linked saree's, cover first. A null [sareeId] means that saree was deleted. */
+        fun of(sareeId: Long?, photos: List<SareePhoto>) =
+            if (sareeId == null) AddedPhotos(null, 0, true) else AddedPhotos(photos.firstOrNull()?.filePath, photos.size, false)
+    }
+}
+
 @Dao
 interface InboxDao {
     @Query("SELECT * FROM inbox_draft ORDER BY updatedAt DESC, id DESC")
