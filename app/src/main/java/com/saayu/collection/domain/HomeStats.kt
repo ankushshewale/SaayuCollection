@@ -20,6 +20,9 @@ data class HomeNumbers(
     val received: Int = 0,
     val paidOut: Int = 0,
     val owed: Int = 0,
+    /** Profit on orders not delivered yet (and not cancelled), for all dates. */
+    val unrealisedProfit: Int = 0,
+    val undeliveredOrders: Int = 0,
 ) {
     val allCaughtUp: Boolean get() = delayed == 0 && toSend == 0 && awaitingShipment == 0
 }
@@ -68,6 +71,7 @@ object HomeStats {
         val r = range(period, now, zone)
 
         val states = mine.associate { it.id to OrderRules.state(it, receivedByOrder[it.id] ?: 0, now, paidByOrder[it.id] ?: 0) }
+        val undelivered = mine.filter { it.status != OrderStatus.DELIVERED && it.status != OrderStatus.CANCELLED }
         return HomeNumbers(
             delayed = states.values.count { it == OrderState.DELAYED },
             toSend = states.values.count { it == OrderState.TO_SEND },
@@ -79,6 +83,8 @@ object HomeStats {
             received = inPay.filter { it.paidAt in r }.sumOf { it.amount },
             paidOut = outPay.filter { it.paidAt in r }.sumOf { it.amount },
             owed = mine.sumOf { Ledger.owed(it, paidByOrder[it.id] ?: 0) },
+            unrealisedProfit = undelivered.sumOf { profit(it, itemsByOrder[it.id].orEmpty()) },
+            undeliveredOrders = undelivered.size,
         )
     }
 }

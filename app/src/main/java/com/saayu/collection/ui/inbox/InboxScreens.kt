@@ -290,7 +290,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
     val form = vm.form
 
     Scaffold(
-        topBar = { BackTopBar("Inbox draft") { vm.save(onBack) } },
+        topBar = { BackTopBar("Inbox draft", onBack = { vm.save(onBack) }) },
         bottomBar = {
             if (!added) {
                 Row(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

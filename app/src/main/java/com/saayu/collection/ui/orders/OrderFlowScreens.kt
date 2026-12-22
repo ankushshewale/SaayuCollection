@@ -1,5 +1,9 @@
 package com.saayu.collection.ui.orders
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +52,6 @@ import com.saayu.collection.data.Saree
 import com.saayu.collection.domain.OrderRules
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
-import com.saayu.collection.ui.ContactImportButton
 import com.saayu.collection.ui.Field
 import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.digitsOnly
@@ -88,73 +90,6 @@ internal fun PickerCard(title: String, subtitle: String, empty: String, onChange
             Text(if (title.isBlank()) "Choose" else "Change", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onChange))
         }
     }
-}
-
-@Composable
-internal fun CustomerDialog(
-    customers: List<Customer>,
-    onDismiss: () -> Unit,
-    onPick: (Customer) -> Unit,
-    onCreate: (String, String, String, String, String, String, String, String, String) -> Unit,
-) {
-    var adding by remember { mutableStateOf(customers.isEmpty()) }
-    var name by remember { mutableStateOf("") }
-    var mobile by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf("") }
-    var pincode by remember { mutableStateOf("") }
-    var taluka by remember { mutableStateOf("") }
-    var district by remember { mutableStateOf("") }
-    var state by remember { mutableStateOf("") }
-    var label by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (adding) "New customer" else "Choose customer") },
-        text = {
-            if (adding) {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ContactImportButton { info, number ->
-                        name = info.name
-                        mobile = number
-                        if (info.address.isNotBlank()) address = info.address
-                        if (info.city.isNotBlank()) city = info.city
-                        if (info.pincode.isNotBlank()) pincode = info.pincode
-                    }
-                    Field("Name", name, { name = it })
-                    Field("Mobile", mobile, { mobile = digitsOnly(it) }, keyboardType = KeyboardType.Phone)
-                    Field("Name of this address", label, { label = it }, supportingText = "For example Home or Office. Empty means Home.")
-                    Field("Address", address, { address = it }, singleLine = false, minLines = 2)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Field("City / Village", city, { city = it }, Modifier.weight(1f))
-                        Field("Taluka", taluka, { taluka = it }, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Field("District", district, { district = it }, Modifier.weight(1f))
-                        Field("State", state, { state = it }, Modifier.weight(1f))
-                    }
-                    Field("Pincode", pincode, { pincode = digitsOnly(it) }, Modifier.fillMaxWidth(), KeyboardType.Number)
-                }
-            } else {
-                Column {
-                    Field("Search", query, { query = it })
-                    LazyColumn(Modifier.height(280.dp)) {
-                        items(customers.filter { it.name.contains(query, true) || it.mobile.contains(query) }, key = { it.id }) { cu ->
-                            Column(Modifier.fillMaxWidth().clickable { onPick(cu) }.padding(vertical = 10.dp)) {
-                                Text(cu.name, fontWeight = FontWeight.SemiBold)
-                                Text(listOf(cu.mobile, cu.city).filter { it.isNotBlank() }.joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (adding) TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name, mobile, address, city, pincode, taluka, district, state, label) }) { Text("Save customer") }
-            else TextButton(onClick = { adding = true }) { Text("New customer") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -304,17 +239,17 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit) {
+fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit, onOpenSaree: (Long) -> Unit = {}) {
     val vm = appViewModel(key = "ship-$orderId") { ShippingViewModel(it, orderId) }
     val d by vm.detail.collectAsStateWithLifecycle()
     val courier by vm.courier.collectAsStateWithLifecycle()
     val tracking by vm.tracking.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var tell by remember { mutableStateOf(true) }
-    var otherCourier by remember { mutableStateOf(false) }
+    var tell by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var otherCourier by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val detail = d
-    val couriers = listOf("DTDC", "India Post", "Delhivery")
+    val couriers = listOf("India Post", "Shree Anjani Courier")
     val expected = (detail?.order?.expectedAt ?: detail?.let { OrderRules.expectedAt(System.currentTimeMillis(), it.wholesaler?.deliveryDays ?: 6) })?.let { formatDay(it) } ?: "-"
     val customerMessage = detail?.let {
         OrderRules.shippedMessage(it.customer?.name.orEmpty(), it.itemsPhrase, courier.ifBlank { "the courier" }, tracking.ifBlank { "..." }, expected)
@@ -338,26 +273,22 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit) {
     ) { padding ->
         if (detail == null) return@Scaffold
         Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(detail.customer?.name.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("${detail.itemsShort} \u00B7 Order #$orderId" + (detail.order.sentToWholesalerAt?.let { " \u00B7 Sent ${formatDay(it)}" } ?: ""), color = Muted, fontSize = 13.sp)
+            ParcelCard(detail, orderId, onOpenSaree)
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Courier", color = Plum, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        couriers.forEach { name ->
+                            CourierChoice(name, courier == name && !otherCourier) { otherCourier = false; vm.setCourier(name) }
+                        }
+                        CourierChoice("Other", otherCourier) { otherCourier = true; vm.setCourier("") }
+                    }
+                    if (otherCourier) Field("Courier name", courier, vm::setCourier)
+                    Field("Tracking number", tracking, vm::setTracking)
+                    Text("Expected by $expected (${detail.wholesaler?.deliveryDays ?: 6} days from shipping). You get an alert if it passes.", color = Muted, fontSize = 13.sp)
                 }
             }
-            Text("Courier", color = Muted, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                couriers.forEach { name ->
-                    FilterChip(courier == name && !otherCourier, { otherCourier = false; vm.setCourier(name) }, { Text(name) })
-                }
-                FilterChip(otherCourier, { otherCourier = true; vm.setCourier("") }, { Text("Other") })
-            }
-            if (otherCourier) Field("Courier name", courier, vm::setCourier)
-            Field("Tracking number", tracking, vm::setTracking)
-            Text("Expected by $expected (${detail.wholesaler?.deliveryDays ?: 6} days from shipping). You get an alert if it passes.", color = Muted, fontSize = 13.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Tell the customer on WhatsApp", fontWeight = FontWeight.Bold)
@@ -372,5 +303,66 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit) {
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         }
+    }
+}
+
+/** Who the parcel goes to and what is in it, one row per saree and color. */
+@Composable
+private fun ParcelCard(detail: OrderDetail, orderId: Long, onOpenSaree: (Long) -> Unit) {
+    // An order saved without lines still shows its saree.
+    val rows = detail.items.map { Triple(it.saree, it.item.colorName, it.cover to it.item.quantity) }
+        .ifEmpty { listOf(Triple(detail.saree, "", detail.cover to 1)) }
+    val total = rows.sumOf { it.third.second }
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Ship to", color = Muted, fontSize = 12.sp)
+                        Text(detail.customer?.name.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
+                    Text(
+                        "Order #$orderId", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(999.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+                detail.order.sentToWholesalerAt?.let { Text("Sent to wholesaler on ${formatDay(it)}", color = Muted, fontSize = 12.sp) }
+            }
+            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text("$total ${if (total == 1) "saree" else "sarees"} in this parcel", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            rows.forEach { (saree, color, photoAndCount) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = saree != null, onClickLabel = "Open saree") { saree?.let { onOpenSaree(it.id) } },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OrderThumb(photoAndCount.first, saree?.name ?: "?", 52)
+                    Column(Modifier.weight(1f)) {
+                        Text(saree?.name ?: "Saree", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        val sub = listOfNotNull(color.ifBlank { null }, saree?.code?.takeIf { it.isNotBlank() }?.let { "Code $it" }).joinToString(" \u00B7 ")
+                        if (sub.isNotEmpty()) Text(sub, color = Muted, fontSize = 12.sp)
+                    }
+                    Text("\u00D7${photoAndCount.second}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    if (saree != null) androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted,
+                        modifier = Modifier.width(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CourierChoice(name: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) Plum else MaterialTheme.colorScheme.surface,
+        contentColor = if (selected) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, if (selected) Plum else MaterialTheme.colorScheme.outline),
+    ) {
+        Text(name, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp))
     }
 }

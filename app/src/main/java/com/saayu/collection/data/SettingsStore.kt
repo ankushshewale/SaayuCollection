@@ -73,6 +73,11 @@ class SettingsStore(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_ASKED_NOTIF, value).apply()
 
     /** The details chosen for a kind of shared card (for example "order_customer"), or [default] if never chosen. */
+    /** Columns of the color photo grids: 2 or 3, as last chosen. */
+    var colorColumns: Int
+        get() = prefs.getInt("color_columns", 3)
+        set(value) = prefs.edit().putInt("color_columns", value).apply()
+
     fun cardFields(key: String, default: com.saayu.collection.domain.CardFields): com.saayu.collection.domain.CardFields =
         if (prefs.contains("card_fields2_$key")) com.saayu.collection.domain.CardFields.fromBits(prefs.getInt("card_fields2_$key", 0)) else default
 

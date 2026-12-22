@@ -55,6 +55,9 @@ class AppContainer(context: Context) {
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */
     var pendingDraft: ParsedSaree? = null
 
+    /** Set by the Catalogue's + button: the wholesaler the next new saree starts with. 0 means the app-wide one. */
+    var addSareeWholesaler: Long = 0L
+
     /** "Add saree now" from a saved share: copies of its files, already in the app, for the add-saree screen. */
     var pendingStagedShare: com.saayu.collection.data.StagedForSaree? = null
 

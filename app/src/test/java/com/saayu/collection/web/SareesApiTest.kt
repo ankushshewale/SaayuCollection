@@ -69,6 +69,20 @@ class SareesApiTest {
         return obj(r).getLong("id")
     }
 
+    @Test fun theListCarriesWhatTheCatalogueFiltersBy() {
+        create(name = "Paithani Silk", code = "VK1", colors = """[{"name":"Rani Pink 2","hex":"#8C002B","source":"MANUAL","photoPath":""}]""")
+        create(name = "Party wear", code = "VK2", w = w2)
+        val r = obj(call("GET", "/api/sarees"))
+        val byCode = r.getJSONArray("sarees").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.associateBy { it.getString("code") } }
+        fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
+        assertEquals(listOf("Paithani", "Silk"), strings(byCode.getValue("VK1").getJSONArray("types")))
+        assertEquals(listOf("Pink", "Rani Pink"), strings(byCode.getValue("VK1").getJSONArray("colorKeys")))
+        assertEquals(listOf("Other"), strings(byCode.getValue("VK2").getJSONArray("types")))
+        assertEquals(listOf("No color saved"), strings(byCode.getValue("VK2").getJSONArray("colorKeys")))
+        assertTrue("Pink" in strings(r.getJSONArray("basicColors")))
+        assertTrue("Paithani" in strings(r.getJSONArray("allTypes")))
+    }
+
     @Test fun createReadUpdateDelete() {
         val p = photoFile()
         val id = create(photos = listOf(p), colors = """[{"name":"Teal","hex":"#0F6B73","source":"SUGGESTED","photoPath":"$p"}]""")

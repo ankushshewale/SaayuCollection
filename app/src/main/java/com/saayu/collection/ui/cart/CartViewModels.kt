@@ -14,14 +14,16 @@ import com.saayu.collection.data.Saree
 import com.saayu.collection.data.SareeOrder
 import com.saayu.collection.domain.CartRules
 import com.saayu.collection.domain.shippedTo
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
+import com.saayu.collection.ui.ColorTile
+import com.saayu.collection.ui.colorTiles
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -48,14 +50,12 @@ class CartBarViewModel(c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0 to 0)
 }
 
-/** A color of a saree with the photo that shows it (its own photo, else the saree's cover photo). */
-data class ColorOption(val name: String, val photo: String?)
 
-class AddToCartViewModel(private val c: AppContainer, private val sareeId: Long) : ViewModel() {
+class AddToCartViewModel(private val c: AppContainer, private val sareeId: Long, startColor: String = "") : ViewModel() {
     private val _saree = MutableStateFlow<Saree?>(null)
     val saree: StateFlow<Saree?> = _saree.asStateFlow()
-    private val _colors = MutableStateFlow<List<ColorOption>>(emptyList())
-    val colors: StateFlow<List<ColorOption>> = _colors.asStateFlow()
+    private val _colors = MutableStateFlow<List<ColorTile>>(emptyList())
+    val colors: StateFlow<List<ColorTile>> = _colors.asStateFlow()
     private val _color = MutableStateFlow("")
     val color: StateFlow<String> = _color.asStateFlow()
     private val _quantity = MutableStateFlow(1)
@@ -69,15 +69,15 @@ class AddToCartViewModel(private val c: AppContainer, private val sareeId: Long)
         viewModelScope.launch {
             _saree.value = c.sarees.get(sareeId)
             val cover = c.sareePhotos.get(sareeId).firstOrNull()?.filePath
-            val options = c.sareeColors.get(sareeId).groupBy { it.colorName }.map { (name, rows) ->
-                ColorOption(name, rows.firstOrNull { it.photoPath.isNotBlank() }?.photoPath ?: cover)
-            }
+            val options = colorTiles(c.sareeColors.get(sareeId), cover)
             _colors.value = options
-            _color.value = options.firstOrNull()?.name.orEmpty()
+            _color.value = (options.firstOrNull { it.name == startColor } ?: options.firstOrNull())?.name.orEmpty()
         }
     }
 
     fun setColor(name: String) {
+        // A quantity chosen for one color must not carry over to another.
+        if (name != _color.value) _quantity.value = 1
         _color.value = name
     }
 
@@ -179,17 +179,13 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
         _error.value = null
     }
 
-    fun createCustomer(name: String, mobile: String, address: String, city: String, pincode: String, taluka: String = "", district: String = "", state: String = "", label: String = "") {
-        if (name.isBlank()) return
+    /** The shared customer rules refuse a number another customer already has. */
+    fun createCustomer(draft: com.saayu.collection.data.CustomerDraft) {
         viewModelScope.launch {
-            val customer = Customer(name = name.trim(), mobile = mobile.trim())
-            val saved = customer.copy(id = c.customers.insert(customer))
-            val first = com.saayu.collection.data.CustomerAddress(
-                customerId = saved.id, label = label.trim().ifBlank { "Home" }, receiverName = saved.name, receiverMobile = saved.mobile, address = address.trim(), city = city.trim(),
-                pincode = pincode.trim(), taluka = taluka.trim(), district = district.trim(), state = state.trim(), isDefault = true,
-            )
-            if (first.text.isNotBlank()) c.addresses.insert(first)
-            pickCustomer(saved)
+            when (val r = c.customerService.save(draft)) {
+                is com.saayu.collection.data.CustomerResult.Invalid -> _error.value = r.message
+                is com.saayu.collection.data.CustomerResult.Saved -> c.customers.get(r.id)?.let { pickCustomer(it) }
+            }
         }
     }
 

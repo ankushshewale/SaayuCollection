@@ -1,5 +1,8 @@
 package com.saayu.collection.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
@@ -8,17 +11,16 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
 import android.util.Log
-import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.saayu.collection.domain.ContactInfo
 import com.saayu.collection.domain.ContactParsing
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +117,7 @@ private suspend fun readPickedNumber(context: Context, row: Uri): ContactInfo? =
  * and address of the chosen contact. If the contact has several numbers, asks which one to use.
  */
 @Composable
-fun ContactImportButton(modifier: Modifier = Modifier, onImported: (ContactInfo, mobile: String) -> Unit) {
+fun ContactImportButton(modifier: Modifier = Modifier, label: String = "Import from contacts", onImported: (ContactInfo, mobile: String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf<ContactInfo?>(null) }
@@ -146,30 +149,10 @@ fun ContactImportButton(modifier: Modifier = Modifier, onImported: (ContactInfo,
             else askPermission.launch(Manifest.permission.READ_CONTACTS)
         }, modifier = modifier.fillMaxWidth().height(48.dp),
     ) {
-        Icon(Icons.Filled.Contacts, contentDescription = null)
-        Text("  Import from contacts")
+        Text(label, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
     }
 
-    choosing?.let { info ->
-        AlertDialog(
-            onDismissRequest = { choosing = null },
-            title = { Text("Which number for ${info.name}?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    info.phones.forEach { number ->
-                        TextButton(onClick = { choosing = null; onImported(info, number) }, modifier = Modifier.fillMaxWidth()) {
-                            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                                Text(number)
-                                Text(info.labels[number].orEmpty(), fontSize = 12.sp, color = com.saayu.collection.ui.theme.Muted)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { choosing = null }) { Text("Cancel") } },
-        )
-    }
+    choosing?.let { info -> NumberSheet(info, onDismiss = { choosing = null }) { choosing = null; onImported(info, it) } }
     if (failed) {
         AlertDialog(
             onDismissRequest = { failed = false },
@@ -177,5 +160,36 @@ fun ContactImportButton(modifier: Modifier = Modifier, onImported: (ContactInfo,
             text = { Text("Pick another contact, or type the details yourself.") },
             confirmButton = { TextButton(onClick = { failed = false }) { Text("OK") } },
         )
+    }
+}
+
+/** "Which number?" as a sheet: tick one, then use it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun NumberSheet(info: ContactInfo, onDismiss: () -> Unit, onUse: (String) -> Unit) {
+    var chosen by remember(info) { mutableStateOf(info.phones.first()) }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+    ) {
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Which number for ${info.name}?", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 18.sp)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                info.phones.forEach { number ->
+                    androidx.compose.foundation.layout.Row(
+                        Modifier.fillMaxWidth().selectable(selected = chosen == number) { chosen = number }.padding(vertical = 6.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = chosen == number, onClick = null)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(number, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Text(info.labels[number].orEmpty(), fontSize = 12.sp, color = com.saayu.collection.ui.theme.Muted)
+                        }
+                    }
+                }
+            }
+            androidx.compose.material3.Button(onClick = { onUse(chosen) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Use this number") }
+        }
     }
 }

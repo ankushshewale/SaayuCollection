@@ -13,6 +13,7 @@ import com.saayu.collection.data.WholesalerDao
 import com.saayu.collection.data.VideoDraft
 import com.saayu.collection.data.VideoStore
 import com.saayu.collection.data.WebUploads
+import com.saayu.collection.domain.CatalogueFilter
 import com.saayu.collection.domain.ColorChoice
 import com.saayu.collection.domain.SareeColors
 import com.saayu.collection.domain.WhatsAppParser
@@ -98,13 +99,15 @@ class SareesApi(
         val w = request.query["w"]?.toLongOrNull() ?: 0L
         val arr = JSONArray()
         service.cards(w).forEach { arr.put(card(it)) }
-        return json(JSONObject().put("sarees", arr))
+        return json(JSONObject().put("sarees", arr).put("basicColors", JSONArray(CatalogueFilter.basicColors)).put("allTypes", JSONArray(CatalogueFilter.allTypes)))
     }
 
     private fun card(c: SareeCard): JSONObject = sareeJson(c.saree)
         .put("cover", c.coverPath ?: JSONObject.NULL)
         .put("photoCount", c.photoCount)
         .put("colors", JSONArray(c.colorNames))
+        .put("types", JSONArray(CatalogueFilter.types(c.saree.name)))
+        .put("colorKeys", JSONArray(CatalogueFilter.colorKeys(c.colorNames)))
 
     private suspend fun postsJson(id: Long): JSONArray = JSONArray().also { arr -> service.posts(id).forEach { arr.put(JSONObject().put("id", it.id).put("at", it.postedAt)) } }
 

@@ -30,6 +30,9 @@ import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
 import com.saayu.collection.ui.appViewModel
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -120,32 +123,39 @@ fun HomeScreen(
     onNewOrder: () -> Unit,
     onOpenCart: () -> Unit,
     onOpenOrders: (OrderFilter) -> Unit,
-    onOpenDues: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val vm = appViewModel { HomeViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val n = state.numbers
-    val today = SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date())
+    val today = SimpleDateFormat("EEE d MMM yyyy", Locale.ENGLISH).format(Date())
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize()) {
+    // The header stays put while the page scrolls under it.
+    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.zIndex(1f)) {
+        // The gear button has 12dp of its own around the icon, so 8dp here lines the icon up with the cards.
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(today, color = Muted, fontSize = 13.sp)
-                Text("Hello, Saayu!", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(today, color = Muted, fontSize = 13.sp, maxLines = 1)
+                Text("Hello, Saayu!", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
             WholesalerChip(state.wholesalerName, onSwitchWholesaler)
             androidx.compose.material3.IconButton(onClick = onOpenSettings) {
                 Icon(Icons.Filled.Settings, contentDescription = "Wholesalers and storage")
             }
         }
+    }
 
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .weight(1f)
+            .verticalScroll(scroll)
+            .padding(horizontal = 16.dp)
+            .padding(top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         Section("Needs attention") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -184,12 +194,16 @@ fun HomeScreen(
                 StatCard("Orders placed", "${n.ordersPlaced}", Modifier.weight(1f))
                 StatCard("Received", Pricing.rupees(n.received), Modifier.weight(1f))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Paid out", Pricing.rupees(n.paidOut), Modifier.weight(1f))
-                StatCard("Owed to wholesalers", Pricing.rupees(n.owed), Modifier.weight(1f), highlight = true, onClick = onOpenDues)
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Paid out", Pricing.rupees(n.paidOut), Modifier.weight(1f).fillMaxHeight())
+                StatCard(
+                    "Unrealised profit", Pricing.rupees(n.unrealisedProfit), Modifier.weight(1f).fillMaxHeight(), highlight = true,
+                    note = "${n.undeliveredOrders} ${if (n.undeliveredOrders == 1) "order" else "orders"} not delivered",
+                )
             }
-            Text("Total owed counts all dates. Profit counts orders delivered in the period.", color = Muted, fontSize = 11.sp)
+            Text("Unrealised profit counts all dates. Delivered profit counts orders delivered in the period.", color = Muted, fontSize = 11.sp)
         }
+    }
     }
 }
 
@@ -256,16 +270,15 @@ private fun PeriodSelector(selected: HomePeriod, onSelect: (HomePeriod) -> Unit)
 }
 
 @Composable
-private fun StatCard(label: String, value: String, modifier: Modifier, highlight: Boolean = false, onClick: (() -> Unit)? = null) {
+private fun StatCard(label: String, value: String, modifier: Modifier, highlight: Boolean = false, note: String? = null) {
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     val border = BorderStroke(1.dp, if (highlight) Plum else MaterialTheme.colorScheme.outlineVariant)
     val shape = RoundedCornerShape(16.dp)
-    val inner: @Composable () -> Unit = {
+    Card(modifier = modifier, colors = colors, border = border, shape = shape) {
         Column(Modifier.padding(16.dp)) {
             Text(label, color = Muted, fontSize = 13.sp)
             Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (note != null) Text(note, color = Muted, fontSize = 11.sp)
         }
     }
-    if (onClick != null) Card(onClick = onClick, modifier = modifier, colors = colors, border = border, shape = shape) { inner() }
-    else Card(modifier = modifier, colors = colors, border = border, shape = shape) { inner() }
 }

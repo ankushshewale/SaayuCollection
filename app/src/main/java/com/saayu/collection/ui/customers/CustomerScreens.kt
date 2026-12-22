@@ -1,5 +1,9 @@
 package com.saayu.collection.ui.customers
 
+import com.saayu.collection.ui.SectionTitle
+import com.saayu.collection.ui.FillFromRow
+import com.saayu.collection.ui.ConfirmSheet
+import com.saayu.collection.ui.FormSheet
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -51,7 +55,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saayu.collection.domain.OrderRules
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
-import com.saayu.collection.ui.ContactImportButton
 import com.saayu.collection.ui.Field
 import com.saayu.collection.ui.StatusPill
 import com.saayu.collection.ui.appViewModel
@@ -86,19 +89,37 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () ->
     val filter by vm.filter.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
 
+    // Search works like the Catalogue's: hidden behind its icon, and closing it clears the text.
+    var searchOpened by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val searchOpen = searchOpened || query.isNotEmpty()
+    var focusSearch by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    fun closeSearch() {
+        searchOpened = false
+        focusManager.clearFocus()
+        vm.setQuery("")
+    }
+    androidx.activity.compose.BackHandler(enabled = searchOpen) { closeSearch() }
+
     // The tab bar scaffold already pads for the system bars.
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { padding ->
         Column(Modifier.padding(padding)) {
         // Title, search and filters stay put while the customers scroll under them.
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             run {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Customers", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Customers", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    com.saayu.collection.ui.SearchIcon(searchOpen) {
+                        if (searchOpen) closeSearch() else { searchOpened = true; focusSearch = true }
+                    }
                     com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
                     FilledIconButton(onClick = onAdd) { Icon(Icons.Filled.Add, contentDescription = "Add customer") }
                 }
             }
-            run { Field("Search name or phone", query, vm::setQuery) }
+            com.saayu.collection.ui.SearchBox(
+                visible = searchOpen, value = query, placeholder = "Search name or phone",
+                onChange = vm::setQuery, onClose = ::closeSearch, focus = focusSearch, onFocused = { focusSearch = false },
+            )
             run {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(CustomerFilter.entries.toList()) { f ->
@@ -109,7 +130,7 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () ->
         }
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (customers.isEmpty()) {
@@ -284,30 +305,20 @@ fun CustomerDetailScreen(
         }
     }
     deleteAddress?.let { a ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { deleteAddress = null },
-            title = { Text("Delete ${a.label}?") },
-            text = { Text("It will no longer be offered for new orders. Orders already placed keep their delivery address.") },
-            confirmButton = { TextButton(onClick = { vm.deleteAddress(a); deleteAddress = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleteAddress = null }) { Text("Cancel") } },
+        ConfirmSheet(
+            "Delete ${a.label}?", "It will no longer be offered for new orders. Orders already placed keep their delivery address.",
+            onDismiss = { deleteAddress = null }, confirm = "Delete", onConfirm = { vm.deleteAddress(a); deleteAddress = null },
         )
     }
     if (confirmDelete) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this customer?") },
-            text = { Text(if (d?.orders?.isNotEmpty() == true) "Their cancelled orders and payment records will be deleted too. This cannot be undone." else "This cannot be undone.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(onBack) { cannotDelete = true } }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        ConfirmSheet(
+            "Delete this customer?",
+            if (d?.orders?.isNotEmpty() == true) "Their cancelled orders and payment records will be deleted too. This cannot be undone." else "This cannot be undone.",
+            onDismiss = { confirmDelete = false }, confirm = "Delete", onConfirm = { confirmDelete = false; vm.delete(onBack) { cannotDelete = true } },
         )
     }
     if (cannotDelete) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { cannotDelete = false },
-            title = { Text("Cannot delete") },
-            text = { Text("This customer has an order that is not cancelled. Cancel it first, then you can delete the customer.") },
-            confirmButton = { TextButton(onClick = { cannotDelete = false }) { Text("OK") } },
-        )
+        ConfirmSheet("Cannot delete", "This customer has an order that is not cancelled. Cancel it first, then you can delete the customer.", onDismiss = { cannotDelete = false })
     }
 }
 
@@ -318,48 +329,44 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
     val error by vm.error.collectAsStateWithLifecycle()
     val imported by vm.imported.collectAsStateWithLifecycle()
 
-    Scaffold(
-        topBar = { BackTopBar(if (customerId == 0L) "New customer" else "Edit customer", onBack) },
-        bottomBar = {
-            Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                Button(onClick = { vm.save(onSaved) }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Save customer", fontWeight = FontWeight.SemiBold) }
-            }
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ContactImportButton { info, mobile -> vm.importContact(info, mobile) }
-            if (customerId == 0L) PasteDetailsButton { vm.paste(it) }
-            if (imported) {
-                Text(
-                    "Filled from your contacts. Please check the details.",
-                    color = PlumDark,
-                    fontSize = 13.sp,
-                    modifier = Modifier.fillMaxWidth().background(Blush, RoundedCornerShape(12.dp)).padding(12.dp),
-                )
-            }
-            Field("Name", form.name, { v -> vm.change { it.copy(name = v) } })
-            Field("Mobile", form.mobile, { v -> vm.change { it.copy(mobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
-            if (customerId == 0L) {
-                Text("Delivery address", color = Muted, fontWeight = FontWeight.SemiBold)
-                Field("Name of this address", form.label, { v -> vm.change { it.copy(label = v) } }, supportingText = "For example Home or Office. Empty means Home.")
-            Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 3)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FormSheet(
+        title = if (customerId == 0L) "New customer" else "Edit customer",
+        button = "Save customer",
+        onButton = { vm.save(onSaved) },
+        onDismiss = onBack,
+    ) {
+        FillFromRow(
+            onContact = { info, mobile -> vm.importContact(info, mobile) },
+            onPaste = if (customerId == 0L) ({ vm.paste(it) }) else null,
+        )
+        if (imported) {
+            Text(
+                "Filled from your contacts. Please check the details.",
+                color = PlumDark,
+                fontSize = 13.sp,
+                modifier = Modifier.fillMaxWidth().background(Blush, RoundedCornerShape(12.dp)).padding(12.dp),
+            )
+        }
+        if (customerId == 0L) SectionTitle("Person")
+        Field("Name", form.name, { v -> vm.change { it.copy(name = v) } })
+        Field("Mobile", form.mobile, { v -> vm.change { it.copy(mobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
+        // The reason a save is refused is about the name or the number, so it shows under them.
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        if (customerId == 0L) {
+            SectionTitle("Address")
+            Field("Name of this address", form.label, { v -> vm.change { it.copy(label = v) } }, supportingText = "For example Home or Office. Empty means Home.")
+            Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 2)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field("City / Village", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))
                 Field("Taluka", form.taluka, { v -> vm.change { it.copy(taluka = v) } }, Modifier.weight(1f))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field("District", form.district, { v -> vm.change { it.copy(district = v) } }, Modifier.weight(1f))
                 Field("State", form.state, { v -> vm.change { it.copy(state = v) } }, Modifier.weight(1f))
             }
             Field("Pincode", form.pincode, { v -> vm.change { it.copy(pincode = digitsOnly(v)) } }, Modifier.fillMaxWidth(), KeyboardType.Number)
-            } else {
-                Text("Delivery addresses are on the customer page.", color = Muted, fontSize = 13.sp)
-            }
-            Field("Notes", form.notes, { v -> vm.change { it.copy(notes = v) } }, singleLine = false, minLines = 3)
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         }
+        Field("Notes", form.notes, { v -> vm.change { it.copy(notes = v) } }, singleLine = false, minLines = 2)
+        if (customerId != 0L) Text("Delivery addresses are on the customer page.", color = Muted, fontSize = 13.sp)
     }
 }
