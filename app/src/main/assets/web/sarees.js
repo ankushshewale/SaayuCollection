@@ -24,6 +24,13 @@ async function markupHtml(text) {
 function swatch(hex) { return hex ? `<span class="sw" style="background:${esc(hex)}"></span>` : ''; }
 
 /* =========================== LIST =========================== */
+// The day the saree was first added, in the laptop's time zone. Editing never changes it.
+function addedOn(ms) {
+  if (!(ms > 0)) return 'Not available';
+  const d = new Date(ms);
+  return `${d.getDate()} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][d.getMonth()]} ${d.getFullYear()}`;
+}
+
 const list = { all: [], q: '', filter: 'ALL', view: localStorage.getItem('saayu.view') || 'grid', sel: new Set(), wh: [] };
 
 function listCard(s) {
@@ -34,6 +41,7 @@ function listCard(s) {
       ${s.photoCount ? `<span class="cnt">${s.photoCount} photo${s.photoCount > 1 ? 's' : ''}</span>` : ''}</div>
     <div class="b"><div style="font-weight:700;font-size:16px">${esc(s.name)}</div>
       <div class="mut" style="font-size:13px">${s.code ? 'Code ' + esc(s.code) : 'No code'}</div>
+      <div class="mut" style="font-size:12px">Added on ${addedOn(s.createdAt)}</div>
       <div style="margin:8px 0 10px"><b style="color:var(--plum);font-size:19px">${rupees(s.price)}</b> <span class="mut" style="font-size:13px">cost ${rupees(s.wholesalePrice)}</span></div>
       ${statusPill(s.status)}</div></div>`;
 }
@@ -41,7 +49,7 @@ function listCard(s) {
 function listRow(s) {
   const on = list.sel.has(s.id);
   return `<div class="srow" data-id="${s.id}"><div style="position:relative;width:56px;height:70px;border-radius:8px;overflow:hidden;background:#EFE5EA">${s.cover ? `<img loading="lazy" src="${photoUrl(s.cover, 160)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>
-    <div><div style="font-weight:700">${esc(s.name)}</div><div class="mut" style="font-size:13px">${s.code ? 'Code ' + esc(s.code) : 'No code'} &middot; ${s.photoCount} photo${s.photoCount === 1 ? '' : 's'}</div></div>
+    <div><div style="font-weight:700">${esc(s.name)}</div><div class="mut" style="font-size:13px">${s.code ? 'Code ' + esc(s.code) : 'No code'} &middot; ${s.photoCount} photo${s.photoCount === 1 ? '' : 's'}</div><div class="mut" style="font-size:12px">Added on ${addedOn(s.createdAt)}</div></div>
     <div><b style="color:var(--plum)">${rupees(s.price)}</b><div class="mut" style="font-size:12px">cost ${rupees(s.wholesalePrice)}</div></div>
     <div>${statusPill(s.status)}</div>
     <div style="text-align:right"><span class="tick" data-tick="${s.id}" style="display:inline-flex;width:24px;height:24px;border-radius:7px;border:2px solid ${on ? 'var(--plum)' : '#C9B8C1'};background:${on ? 'var(--plum)' : '#fff'};color:#fff;align-items:center;justify-content:center">${on ? TICK : ''}</span></div></div>`;
@@ -118,8 +126,27 @@ function postBoxHtml(posts, ask, hist) {
   return head + q + hs + list;
 }
 
+/**
+ * The color chips of a saree: one per exact color name, in the order of the photos, each with its photos.
+ * Photos without a color name share one chip, so every photo stays reachable. Colors without a photo are
+ * returned apart.
+ */
+function colorGroups(photos, colors) {
+  const groups = [];
+  photos.forEach((path, i) => {
+    const mine = colors.filter(c => c.photoPath === path);
+    (mine.length ? mine : [{ name: '', hex: '' }]).forEach(c => {
+      let g = groups.find(x => x.name === c.name);
+      if (!g) { g = { name: c.name, hex: c.hex, shots: [] }; groups.push(g); }
+      if (!g.shots.includes(i)) g.shots.push(i);
+    });
+  });
+  const shown = new Set(groups.map(g => g.name));
+  return { groups, loose: [...new Set(colors.filter(c => !shown.has(c.name)).map(c => c.name))] };
+}
+
 async function detailPage(el, id) {
-  let s, shot = 0, askPosted = false, showHist = false;
+  let s, shot = 0, askPosted = false, showHist = false, pick = null, rowAt = 0;
   const load = async () => { s = await api('/api/sarees/' + id); };
   try { await load(); } catch (e) { el.innerHTML = `<div class="card"><h2 class="h3">Saree not found</h2><p class="mut" style="margin:0 0 14px">It may have been deleted on the phone.</p><a class="btn2" href="#/sarees">Back to sarees</a></div>`; setTop({ crumb: '<a href="#/sarees" style="text-decoration:none">Sarees</a>', title: 'Saree' }); return; }
 
@@ -133,17 +160,30 @@ async function detailPage(el, id) {
     const uniqueColors = []; s.colors.forEach(c => { if (!uniqueColors.some(u => u.name === c.name && u.photoPath === c.photoPath)) uniqueColors.push(c); });
     const notesHtml = await markupHtml(s.notes);
     const msgHtml = await markupHtml(s.message);
-    el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 400px"><div class="stack">
-      <section class="card"><div class="gallery"><div class="gal-big">${s.photos.length ? `<img src="${photoUrl(s.photos[shot], 900)}" alt="">` : noPhoto('')}</div>
-        <div style="display:flex;flex-direction:column;gap:10px">${s.photos.map((p, i) => `<div style="width:84px"><div class="thumb${i === shot ? ' on' : ''}" data-shot="${i}" style="width:80px;height:100px"><img src="${photoUrl(p, 200)}" alt=""></div><div style="font-size:11px;font-weight:600;text-align:center;color:var(--mut);margin-top:2px">${esc(names(i))}</div></div>`).join('')}</div>
-        <div style="flex:1;min-width:0"><h2 class="h3">Colors</h2><div class="mut" style="font-size:13px;margin-bottom:10px">${uniqueColors.length ? 'Click a color to see its photo.' : 'No colors yet.'}</div>
-          <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-start">${uniqueColors.map(c => `<button class="chip" data-color="${esc(c.photoPath)}">${swatch(c.hex)}${esc(c.name)}</button>`).join('')}</div>
-          <h2 class="h3" style="margin-top:22px">Details</h2><div class="mk" style="font-size:14px;line-height:1.6">${notesHtml || '<span class="mut">No details.</span>'}</div>
-          ${(s.videos || []).length ? `<h2 class="h3" style="margin-top:22px">Videos</h2><div style="display:flex;flex-direction:column;gap:12px">${s.videos.map(v => `<video controls preload="metadata" poster="/video-thumb?p=${encodeURIComponent(v.thumbPath)}" src="/video?p=${encodeURIComponent(v.path)}" style="width:100%;max-width:420px;border-radius:12px;background:#000"></video>`).join('')}</div>` : ''}</div></div></section></div>
+    const { groups, loose } = colorGroups(s.photos, s.colors);
+    // The chosen chip follows the shown photo (after zoom, or after a change on the phone).
+    const chosen = () => groups.find(g => g.name === pick && g.shots.includes(shot)) || groups.find(g => g.shots.includes(shot));
+    pick = chosen()?.name ?? null;
+    const label = g => g.name || 'No color name';
+    // What is being redrawn over: keep the row where it was, and the keyboard where it was.
+    const oldRow = el.querySelector('.crow'); if (oldRow) rowAt = oldRow.scrollLeft;
+    const hadFocus = !!document.activeElement?.closest?.('.crow');
+    // Colors in one row above the photo, information on the right: the number of colors cannot move it.
+    el.innerHTML = `<div class="sdetail"><div class="stack">
+      <section class="card">
+        <div class="crowhead"><h2 class="h3" style="flex:1;margin:0">Colors${groups.length ? ` (${groups.length})` : ''}</h2>
+          <button class="carrow" data-go="-1" aria-label="Scroll colors left" hidden>&#8249;</button><button class="carrow" data-go="1" aria-label="Scroll colors right" hidden>&#8250;</button></div>
+        ${groups.length ? `<div class="crow" role="group" aria-label="Colors">${groups.map((g, i) => `<button class="cchip" data-chip="${i}" aria-pressed="${g.name === pick}">${swatch(g.hex)}<span>${esc(label(g))}</span></button>`).join('')}</div>` : '<div class="mut" style="font-size:13px">No photos yet.</div>'}
+        <div class="gal-big">${s.photos.length ? `<img src="${photoUrl(s.photos[shot], 900)}" alt="">` : noPhoto('')}</div>
+        <div class="csel" aria-live="polite"></div>
+        <div class="gal-thumbs"></div>
+        ${loose.length ? `<div class="mut" style="font-size:13px;margin-top:12px">Also listed, with no photo of its own: ${loose.map(esc).join(', ')}</div>` : ''}
+        ${(s.videos || []).length ? `<h2 class="h3" style="margin-top:22px">Videos</h2><div style="display:flex;flex-direction:column;gap:12px">${s.videos.map(v => `<video controls preload="metadata" poster="/video-thumb?p=${encodeURIComponent(v.thumbPath)}" src="/video?p=${encodeURIComponent(v.path)}" style="width:100%;max-width:420px;border-radius:12px;background:#000"></video>`).join('')}</div>` : ''}</section></div>
       <div class="stack">
       <section class="card"><div style="display:flex;align-items:center;margin-bottom:6px"><span style="font-size:34px;font-weight:700;color:var(--plum);flex:1">${rupees(s.price)}</span>${statusPill(s.status)}</div>
-        <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:6px"><div class="kv"><span>Wholesale price</span><span>${rupees(s.wholesalePrice)}</span></div><div class="kv"><span>Your margin</span><span>${rupees(s.margin)}</span></div><div class="kv"><span>Product code</span><span>${esc(s.code || '-')}</span></div><div class="kv"><span>Wholesaler</span><span>${esc(s.wholesalerName)}</span></div></div>
+        <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:6px"><div class="kv"><span>Wholesale price</span><span>${rupees(s.wholesalePrice)}</span></div><div class="kv"><span>Your margin</span><span>${rupees(s.margin)}</span></div><div class="kv"><span>Product code</span><span>${esc(s.code || '-')}</span></div><div class="kv"><span>Wholesaler</span><span>${esc(s.wholesalerName)}</span></div><div class="kv"><span>Added on</span><span>${addedOn(s.createdAt)}</span></div></div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${['AVAILABLE', 'SOLD_OUT', 'NOT_POSTED'].map(k => `<button class="chip${s.status === k ? '' : ' off'}" data-status="${k}" style="height:34px;font-size:13px">${STATUS[k][0]}</button>`).join('')}</div></section>
+      <section class="card"><h2 class="h3">Details</h2><div class="mk" style="font-size:14px;line-height:1.6;overflow-wrap:anywhere">${notesHtml || '<span class="mut">No details.</span>'}</div></section>
       <section class="card"><h2 class="h3">Share to Status</h2><div class="mut" style="font-size:13px;line-height:1.5;margin-bottom:12px">Photos plus a caption with the name, code and details. Never the price. Download the photos and copy the caption, then post them in WhatsApp.</div>
         <div style="display:flex;gap:10px"><a class="btn" id="dlPhotos" href="/api/status-zip?ids=${id}" download style="flex:1;justify-content:center">Download photos</a><button class="btn2" id="capCopy" style="flex:1;justify-content:center">Copy caption</button></div>
         <div id="postBox" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">${postBoxHtml(s.posts, askPosted, showHist)}</div></section>
@@ -180,6 +220,45 @@ async function detailPage(el, id) {
       window.addEventListener('mouseup', () => { drag = null; if (ov.isConnected) apply(); });
       show(i);
     };
+    const row = el.querySelector('.crow'), chips = [...el.querySelectorAll('[data-chip]')], arrows = [...el.querySelectorAll('[data-go]')];
+    // Changing the color or photo updates in place, so the row does not jump and focus is not lost.
+    const paint = () => {
+      const g = chosen();
+      chips.forEach(b => b.setAttribute('aria-pressed', String(groups[b.dataset.chip] === g)));
+      if (!g) return;
+      const img = el.querySelector('.gal-big img');
+      img.src = photoUrl(s.photos[shot], 900); img.alt = label(g);
+      el.querySelector('.csel').innerHTML = `<b>${esc(label(g))}</b> <span class="mut">${groups.indexOf(g) + 1} of ${groups.length}</span>`;
+      const box = el.querySelector('.gal-thumbs');
+      box.innerHTML = g.shots.length > 1 ? g.shots.map((i, n) => `<button class="thumb${i === shot ? ' on' : ''}" data-shot="${i}" aria-pressed="${i === shot}" aria-label="${esc(label(g))}, photo ${n + 1} of ${g.shots.length}"><img src="${photoUrl(s.photos[i], 200)}" alt=""></button>`).join('') : '';
+      box.querySelectorAll('[data-shot]').forEach(t => t.onclick = () => { shot = Number(t.dataset.shot); paint(); box.querySelector(`[data-shot="${shot}"]`).focus(); });
+    };
+    const reveal = b => {
+      const c = b.getBoundingClientRect(), r = row.getBoundingClientRect();
+      if (c.left < r.left || c.right > r.right) row.scrollLeft += c.left - r.left - (r.width - c.width) / 2;
+    };
+    const choose = i => { const g = groups[i]; pick = g.name; shot = g.shots[0]; paint(); reveal(chips[i]); };
+    chips.forEach((b, i) => {
+      b.onclick = () => choose(i);
+      b.onkeydown = e => {
+        const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: chips.length - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        const n = Math.max(0, Math.min(chips.length - 1, to));
+        chips[n].focus({ preventScroll: true }); choose(n);
+      };
+    });
+    if (row) {
+      // The arrow buttons appear only when the row does not fit.
+      const fit = () => arrows.forEach(a => { a.hidden = row.scrollWidth <= row.clientWidth + 1; });
+      arrows.forEach(a => a.onclick = () => row.scrollBy({ left: Number(a.dataset.go) * row.clientWidth * 0.8, behavior: 'smooth' }));
+      new ResizeObserver(fit).observe(row);
+      fit();
+      row.scrollLeft = rowAt;
+      const on = chips.find(b => b.getAttribute('aria-pressed') === 'true');
+      if (on) { reveal(on); if (hadFocus) on.focus({ preventScroll: true }); }
+      paint();
+    }
     const big = el.querySelector('.gal-big'); if (big && s.photos.length) { big.style.cursor = 'zoom-in'; big.title = 'Click to open full screen'; big.onclick = openZoom; }
     const redrawPost = () => { el.querySelector('#postBox').innerHTML = postBoxHtml(s.posts, askPosted, showHist); bindPost(); };
     const bindPost = () => {
@@ -194,8 +273,6 @@ async function detailPage(el, id) {
     // WhatsApp cannot tell us whether it was posted, so ask after the photos or caption were taken.
     const askNow = () => { if (!askPosted) { askPosted = true; redrawPost(); } };
     el.querySelector('#dlPhotos').addEventListener('click', () => setTimeout(askNow, 600));
-    el.querySelectorAll('[data-shot]').forEach(t => t.onclick = () => { shot = Number(t.dataset.shot); draw(); });
-    el.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { const i = s.photos.indexOf(b.dataset.color); if (i >= 0) { shot = i; draw(); } });
     el.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => { try { await api(`/api/sarees/${id}/status`, { method: 'POST', json: { status: b.dataset.status } }); await load(); await draw(); } catch (e) { toast(e.message, true); } });
     const cp = async (t, msg) => toast(await copyText(t) ? msg : 'Could not copy. Select the text and copy it by hand.', false);
     el.querySelector('#capCopy').onclick = () => { cp(s.caption, 'Caption copied'); askNow(); };

@@ -4,6 +4,7 @@
 const ICONS = {
   home: '<path d="M4 11l8-7 8 7v9H4z"/>',
   sarees: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+  inbox: '<path d="M4 13l3-8h10l3 8v6H4zM4 13h5l1.5 2.5h3L15 13h5"/>',
   orders: '<path d="M4 8l8-4 8 4v9l-8 4-8-4zM4 8l8 4 8-4M12 12v9"/>',
   cart: '<path d="M3 4h2.5l2 11h10l2-8H6.5"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/>',
   customers: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
@@ -11,7 +12,7 @@ const ICONS = {
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
 };
 const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-const NAV = [['home', 'Home'], ['sarees', 'Sarees'], ['orders', 'Orders'], ['cart', 'Cart'], ['customers', 'Customers'], ['wholesalers', 'Wholesalers'], ['settings', 'Settings']];
+const NAV = [['home', 'Home'], ['sarees', 'Sarees'], ['inbox', 'Saree Inbox'], ['orders', 'Orders'], ['cart', 'Cart'], ['customers', 'Customers'], ['wholesalers', 'Wholesalers'], ['settings', 'Settings']];
 
 /** Escapes text for use inside HTML. Every value from the phone goes through this. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

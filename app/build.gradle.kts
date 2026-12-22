@@ -48,6 +48,11 @@ android {
     }
 }
 
+// Room writes each schema version here, so migrations can be tested against the real old tables.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

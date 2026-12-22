@@ -187,6 +187,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var createdAt: Long = System.currentTimeMillis()
+    private var stagedShareId = 0L
 
     init {
         viewModelScope.launch { load() }
@@ -220,7 +221,9 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
             val list = c.wholesalers.getActive()
             val current = c.settings.currentWholesalerId.value
             val wholesaler = list.firstOrNull { it.id == current } ?: list.firstOrNull()
-            val draft = c.pendingDraft
+            val staged = c.pendingStagedShare
+            c.pendingStagedShare = null
+            val draft = staged?.text?.takeIf { it.isNotBlank() }?.let { WhatsAppParser.parse(it) } ?: c.pendingDraft
             c.pendingDraft = null
             _readFromMessage.value = draft != null
             _form.value = Form(
@@ -232,13 +235,14 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                 status = if (draft?.inStock == false) SareeStatus.SOLD_OUT else SareeStatus.NOT_POSTED,
                 wholesalerId = wholesaler?.id ?: 0,
             )
-            // Photos and videos shared from WhatsApp are copied in like picked ones.
-            val sharedPhotos = c.pendingSharedPhotos
-            val sharedVideos = c.pendingSharedVideos
-            c.pendingSharedPhotos = emptyList()
-            c.pendingSharedVideos = emptyList()
-            addPhotos(sharedPhotos)
-            addVideos(sharedVideos)
+            // Photos and videos shared from WhatsApp: the form gets its own copies, and the saved share
+            // stays until the saree is saved, so nothing is lost if the form is closed or the app is killed.
+            if (staged != null) {
+                stagedShareId = staged.draftId
+                _videos.value = staged.videos.map { VideoItem(0, it.path, it.thumbPath, it.durationMs, it.sizeBytes) }
+                _photos.value = staged.photoPaths.map { PhotoItem(0, it) }
+                staged.photoPaths.forEach { addDetected(it, c.photos.colorShares(it)) }
+            }
         }
     }
 
@@ -353,6 +357,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                     removedPhotos.clear()
                     removedVideos.clear()
                     saved = true
+                    if (stagedShareId != 0L) c.inbox.delete(stagedShareId)
                     onDone(r.id)
                 }
             }

@@ -38,7 +38,6 @@ import androidx.navigation.navArgument
 import com.saayu.collection.AppContainer
 import com.saayu.collection.SaayuApp
 import com.saayu.collection.SharedContent
-import com.saayu.collection.domain.WhatsAppParser
 import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.home.HomeScreen
 import com.saayu.collection.ui.onboarding.WelcomeScreen
@@ -66,6 +65,9 @@ import com.saayu.collection.ui.orders.PayWholesalerOrderScreen
 import com.saayu.collection.ui.orders.SendWholesalerScreen
 import com.saayu.collection.ui.orders.ShippingScreen
 import com.saayu.collection.ui.sarees.SareesScreen
+import com.saayu.collection.ui.inbox.InboxDraftScreen
+import com.saayu.collection.ui.inbox.InboxScreen
+import com.saayu.collection.ui.inbox.ShareChooser
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.wholesalers.EditWholesalerScreen
 import com.saayu.collection.ui.wholesalers.OnboardDoneScreen
@@ -88,6 +90,8 @@ object Routes {
     const val ONBOARD_DONE = "onboardDone"
     const val WHOLESALER_EDIT = "wholesalerEdit/{id}/{onboarding}"
     const val TERMS = "terms/{id}/{onboarding}"
+    const val INBOX = "inbox"
+    const val INBOX_DRAFT = "inboxDraft/{id}"
     const val SAREE_EDIT = "sareeEdit/{id}"
     const val SAREE_COPY = "sareeCopy/{id}"
     const val SAREE_DETAIL = "sareeDetail/{id}"
@@ -111,6 +115,7 @@ object Routes {
 
     fun wholesalerEdit(id: Long, onboarding: Boolean = false) = "wholesalerEdit/$id/$onboarding"
     fun terms(id: Long, onboarding: Boolean = false) = "terms/$id/$onboarding"
+    fun inboxDraft(id: Long) = "inboxDraft/$id"
     fun sareeEdit(id: Long) = "sareeEdit/$id"
     fun sareeCopy(id: Long) = "sareeCopy/$id"
     fun sareeDetail(id: Long) = "sareeDetail/$id"
@@ -163,17 +168,23 @@ fun AppNav(
             onOrderOpened()
         }
     }
-    // Something was shared from WhatsApp: open a new saree with its photos, videos and message.
+    // Something was shared from WhatsApp: save it first, then ask where it goes. Nothing on screen is closed.
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val container = (appContext as SaayuApp).container
     androidx.compose.runtime.LaunchedEffect(shared) {
         val s = shared ?: return@LaunchedEffect
         onSharedHandled()
-        if (!known) return@LaunchedEffect // no wholesaler yet: finish set-up first
-        val c = (appContext as SaayuApp).container
-        c.pendingDraft = if (s.text.isNotBlank()) WhatsAppParser.parse(s.text) else null
-        c.pendingSharedPhotos = s.photos
-        c.pendingSharedVideos = s.videos
-        nav.navigate(Routes.sareeEdit(0)) { popUpTo(Routes.HOME) }
+        container.shareIntake.accept(s.text, s.photos, s.videos)
+    }
+    if (known) {
+        ShareChooser(
+            onOpenDraft = { id ->
+                val entry = nav.currentBackStackEntry
+                val there = entry?.destination?.route == Routes.INBOX_DRAFT && entry.arguments?.getLong("id") == id
+                if (!there) nav.navigate(Routes.inboxDraft(id))
+            },
+            onAddSareeNow = { nav.navigate(Routes.sareeEdit(0)) },
+        )
     }
     NavHost(navController = nav, startDestination = start) {
         composable(Routes.WELCOME) {
@@ -233,8 +244,19 @@ fun AppNav(
                     onAddSaree = { nav.navigate(Routes.PASTE) },
                     onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
                     onOpenCart = { nav.navigate(Routes.CART) },
+                    onOpenInbox = { nav.navigate(Routes.INBOX) },
                 )
             }
+        }
+        composable(Routes.INBOX) {
+            InboxScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.inboxDraft(it)) })
+        }
+        composable(Routes.INBOX_DRAFT, arguments = listOf(idArg)) { entry ->
+            InboxDraftScreen(
+                draftId = entry.arguments?.getLong("id") ?: 0L,
+                onBack = { nav.popBackStack() },
+                onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
+            )
         }
         composable(Routes.ORDERS) {
             TabScaffold(nav, Routes.ORDERS) { _ ->

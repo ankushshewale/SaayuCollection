@@ -53,6 +53,19 @@ class SareeServiceTest {
 
     private suspend fun saved(d: SareeDraft): Long = (service.save(d) as SaveResult.Saved).id
 
+    @Test fun editsNeverChangeTheAddedDate() = runBlocking {
+        val id = saved(draft())
+        val added = 1_600_000_000_000L
+        db.sareeDao().update(db.sareeDao().get(id)!!.copy(createdAt = added))
+        saved(draft(id = id, name = "Renamed", price = 900, paths = listOf(photoFile())))
+        service.setStatus(id, SareeStatus.NOT_POSTED)
+        service.logPosted(setOf(id))
+        service.setStatus(id, SareeStatus.SOLD_OUT)
+        val after = db.sareeDao().get(id)!!
+        assertEquals("Renamed", after.name)
+        assertEquals(added, after.createdAt)
+    }
+
     @Test fun refusesWhatIsMissing() = runBlocking {
         assertEquals(SaveResult.Invalid("Choose a wholesaler"), service.save(draft(w = 0)))
         assertEquals(SaveResult.Invalid("Choose a wholesaler"), service.save(draft(w = 999)))

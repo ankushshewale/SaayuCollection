@@ -1,0 +1,104 @@
+package com.saayu.collection.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.UUID
+
+/** Version 11 tables are built from the schema Room exported before the inbox, then opened by today's app. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class MigrationAndBackupTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private var db: AppDatabase? = null
+
+    @After fun close() { db?.close() }
+
+    private fun createVersion11(file: File) {
+        file.parentFile?.mkdirs()
+        val schema = JSONObject(File("schemas/com.saayu.collection.data.AppDatabase/11.json").readText()).getJSONObject("database")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val e = entities.getJSONObject(i)
+                val table = e.getString("tableName")
+                sql.execSQL(e.getString("createSql").replace("\${TABLE_NAME}", table))
+                val indices = e.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) sql.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) sql.execSQL(setup.getString(i))
+            sql.execSQL("INSERT INTO wholesaler (id, name, whatsappNumber, deliveryDays, defaultMargin, freeShipping, termsText, isArchived) VALUES (1, 'Mauli', '', 6, 200, 1, '', 0)")
+            sql.execSQL("INSERT INTO saree (id, wholesalerId, name, code, wholesalePrice, margin, status, notes, createdAt) VALUES (7, 1, 'Old saree', 'VK1', 799, 200, 'AVAILABLE', '', 1)")
+            sql.execSQL("INSERT INTO saree_photo (sareeId, filePath, originalUri, isCompressed, sortOrder) VALUES (7, 'photos/old.jpg', '', 1, 0)")
+            sql.version = 11
+        }
+    }
+
+    private fun openApp(): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, BackupManager.DB_NAME)
+        .addMigrations(AppDatabase.MIGRATION_11_12).allowMainThreadQueries().build().also { db = it }
+
+    @Test fun version11DataSurvivesAndTheInboxWorks() = runBlocking {
+        createVersion11(context.getDatabasePath(BackupManager.DB_NAME))
+        val db = openApp()
+        assertEquals("Old saree", db.sareeDao().get(7)?.name)
+        assertEquals("photos/old.jpg", db.sareePhotoDao().get(7).single().filePath)
+        val id = db.inboxDao().insert(InboxDraft())
+        assertNull(db.inboxDao().draft(id)?.wholesalePrice)
+    }
+
+    @Test fun aBackupFromBeforeTheInboxRestoresAndMigrates() = runBlocking {
+        val old = File(context.cacheDir, "old/saayu.db")
+        createVersion11(old)
+        val oldPhotos = File(context.cacheDir, "old/photos").apply { mkdirs() }
+        File(oldPhotos, "old.jpg").writeBytes(byteArrayOf(1))
+        val zip = File(context.cacheDir, "old.zip")
+        zip.outputStream().use { BackupZip.write(it, old, oldPhotos) }
+
+        assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(zip))
+        val after = openApp()
+        assertEquals("Old saree", after.sareeDao().get(7)?.name)
+        assertEquals(0, after.inboxDao().drafts().size)
+        assertTrue(File(context.filesDir, "photos/old.jpg").isFile)
+    }
+
+    @Test fun aSavedShareIsStillThereAfterTheAppIsKilled() = runBlocking {
+        val first = openApp()
+        val id = first.inboxDao().insert(InboxDraft(missingCount = 2))
+        first.inboxDao().insert(InboxItem(draftId = id, type = InboxItemType.TEXT, text = "New price 799"))
+        first.close()
+        val again = openApp()
+        assertEquals(InboxState.UNSORTED, again.inboxDao().draft(id)?.state)
+        assertEquals("New price 799", again.inboxDao().items(id).single().text)
+    }
+
+    @Test fun aBackupKeepsDraftsAndTheirPhotos() = runBlocking {
+        val first = openApp()
+        val path = "photos/${UUID.randomUUID()}.jpg"
+        val photo = File(context.filesDir, path).apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(9)) }
+        val id = first.inboxDao().insert(InboxDraft(state = InboxState.READY, name = "Kept", wholesalePrice = 500))
+        first.inboxDao().insert(InboxItem(draftId = id, type = InboxItemType.PHOTO, filePath = path, label = "Red"))
+        val manager = BackupManager(context, first, SettingsStore(context))
+        val zip = File(context.cacheDir, "new.zip")
+        assertNull(manager.backupToFile(zip))
+        photo.delete()
+
+        assertNull(manager.restoreFile(zip))
+        val after = openApp()
+        assertEquals("Kept", after.inboxDao().draft(id)?.name)
+        assertEquals("Red", after.inboxDao().items(id).single().label)
+        assertTrue(photo.isFile)
+    }
+}
