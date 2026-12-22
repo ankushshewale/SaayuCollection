@@ -65,6 +65,29 @@ class InboxApiTest {
 
     private fun markReady() = runBlocking { inbox.markReady(draft, null) }
 
+    @Test fun anUnsetMarginIsNotAZeroMargin() {
+        markReady()
+        val blank = obj(call("PUT", "/api/inbox/$draft", fields(detail().getInt("rev"), margin = "null")))
+        assertTrue(blank.isNull("margin"))
+        assertEquals(400, call("POST", "/api/inbox/$draft/convert", """{"rev":${blank.getInt("rev")}}""").status)
+        val zero = obj(call("PUT", "/api/inbox/$draft", fields(blank.getInt("rev"), margin = "0")))
+        assertTrue(!zero.isNull("margin"))
+        assertEquals(0, zero.getInt("margin"))
+    }
+
+    @Test fun theDefaultMarginOf200Converts() = converts(margin = 200, selling = 1400)
+
+    @Test fun aZeroMarginSellsAtTheWholesalePrice() = converts(margin = 0, selling = 1200)
+
+    private fun converts(margin: Int, selling: Int) {
+        markReady()
+        val saved = obj(call("PUT", "/api/inbox/$draft", fields(detail().getInt("rev"), price = "1200", margin = "$margin")))
+        val made = obj(call("POST", "/api/inbox/$draft/convert", """{"rev":${saved.getInt("rev")}}"""))
+        val saree = runBlocking { db.sareeDao().get(made.getLong("sareeId"))!! }
+        assertEquals(margin, saree.margin)
+        assertEquals(selling, saree.sellingPrice)
+    }
+
     @Test fun listAndDetailShowTheDraftButNoUnsortedShare() {
         runBlocking { inbox.startShare(0) }
         assertEquals(1, obj(call("GET", "/api/inbox")).getJSONArray("drafts").length())

@@ -15,6 +15,7 @@ import com.saayu.collection.data.InboxItemType
 import com.saayu.collection.data.InboxResult
 import com.saayu.collection.data.InboxState
 import com.saayu.collection.data.InboxWarnings
+import com.saayu.collection.data.Wholesaler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -96,13 +97,21 @@ data class DraftForm(
     val price: String = "",
     val margin: String = "",
     val labels: Map<Long, String> = emptyMap(),
+    /** No margin is saved or typed, so [margin] follows the chosen wholesaler's default. */
+    val marginIsDefault: Boolean = false,
 ) {
+    /** [margin] as the default of the chosen wholesaler, unless one was saved or typed. 0 is a margin; blank is none. */
+    fun withDefaultMargin(wholesalers: List<Wholesaler>): DraftForm =
+        if (!marginIsDefault) this
+        else copy(margin = wholesalers.firstOrNull { it.id == wholesalerId }?.defaultMargin?.toString().orEmpty())
+
     fun fields() = InboxFields(wholesalerId, name, code, notes, price.toIntOrNull(), margin.toIntOrNull(), labels)
 
     companion object {
         fun of(d: InboxDraft, items: List<InboxItem>) = DraftForm(
             d.wholesalerId, d.name, d.code, d.notes, d.wholesalePrice?.toString().orEmpty(), d.margin?.toString().orEmpty(),
             items.filter { it.type == InboxItemType.PHOTO }.associate { it.id to it.label },
+            marginIsDefault = d.margin == null && d.state != InboxState.ADDED,
         )
     }
 }
@@ -134,13 +143,16 @@ class InboxDraftViewModel(private val c: AppContainer, private val draftId: Long
 
     init {
         viewModelScope.launch {
-            combine(dao.observeDraft(draftId), dao.observeItemsOf(draftId)) { d, items -> d?.let { DraftCard(it, items) } }.collect { card ->
+            combine(dao.observeDraft(draftId), dao.observeItemsOf(draftId), c.wholesalers.observeActive()) { d, items, whs ->
+                d?.let { DraftCard(it, items) } to whs
+            }.collect { (card, whs) ->
                 if (card == null) {
                     gone = true
                     return@collect
                 }
                 _card.value = card
-                val stored = DraftForm.of(card.draft, card.items)
+                // The default is part of what is shown, not a change: opening a draft writes nothing.
+                val stored = DraftForm.of(card.draft, card.items).withDefaultMargin(whs)
                 if (!dirty) {
                     form = stored
                     base = stored
@@ -155,7 +167,7 @@ class InboxDraftViewModel(private val c: AppContainer, private val draftId: Long
     }
 
     fun change(f: (DraftForm) -> DraftForm) {
-        form = f(form)
+        form = f(form).withDefaultMargin(wholesalers.value)
         message = null
     }
 
@@ -180,7 +192,7 @@ class InboxDraftViewModel(private val c: AppContainer, private val draftId: Long
             InboxResult.Conflict -> {
                 // Show the newer version instead of writing over it.
                 val d = dao.draft(draftId) ?: return true
-                base = DraftForm.of(d, dao.items(draftId))
+                base = DraftForm.of(d, dao.items(draftId)).withDefaultMargin(wholesalers.value)
                 form = base
                 baseRev = d.rev
                 message = "This draft was changed on the laptop. The latest is shown; make your change again."

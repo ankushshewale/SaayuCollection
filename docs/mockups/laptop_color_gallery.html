@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saree detail: color gallery options</title>
+<style>
+:root{--plum:#7A1F4B;--plumd:#5C1638;--blush:#F3E3EB;--cream:#FBF7F4;--line:#E9DEE3;--line2:#F1E9ED;--mut:#6B5B63;--ink:#2E1A24}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Open Sans',system-ui,sans-serif;background:var(--cream);color:var(--ink)}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+/* board */
+.board{padding:28px;max-width:1500px;margin:0 auto}
+.board h1{font-size:22px;margin:0 0 6px}
+.board p{margin:0 0 6px;color:var(--mut);font-size:14px;line-height:1.55}
+.opt{margin-top:30px}
+.opt h2{font-size:18px;margin:0 0 4px;color:var(--plumd)}
+.frames{display:flex;gap:24px;flex-wrap:wrap;margin-top:12px;align-items:flex-start}
+.frame b{display:block;font-size:13px;margin-bottom:6px}
+.frame b a{color:var(--plum);font-weight:600;margin-left:8px}
+.shell{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.shell iframe{border:0;transform-origin:0 0;display:block}
+/* page inside a frame */
+.page{padding:20px}
+.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.top h3{font-size:24px;margin:0;flex:1;min-width:220px}
+.btn,.btn2{height:40px;border-radius:20px;padding:0 18px;font-weight:700;font-size:13px}
+.btn{background:var(--plum);color:#fff;border:0}
+.btn2{background:#fff;border:1px solid #C9B8C1;color:var(--plum)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:24px;align-items:start}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}
+.stack{display:flex;flex-direction:column;gap:20px;min-width:0}
+.big{width:100%;max-width:440px;aspect-ratio:36/50;margin:0 auto;border-radius:16px;overflow:hidden;background:#EFE5EA}
+.big img{width:100%;height:100%;object-fit:cover;display:block}
+.sel{display:flex;align-items:baseline;gap:8px;justify-content:center;margin-top:10px;font-weight:700}
+.sel span{font-weight:400;color:var(--mut);font-size:13px}
+.h{font-size:15px;margin:22px 0 10px}
+/* A: grid */
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tile{position:relative;background:none;border:0;padding:0;text-align:center}
+.tile .ph{display:block;aspect-ratio:4/5;border-radius:12px;overflow:hidden;border:3px solid transparent}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .nm{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-top:6px;line-height:1.35}
+.tile[aria-pressed=true] .ph{border-color:var(--plum);box-shadow:0 0 0 2px var(--plum)}
+.tile[aria-pressed=true] .nm{color:var(--plum);font-weight:700}
+.tile[aria-pressed=true]::after{content:'\2713';position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:12px;background:var(--plum);color:#fff;font-weight:700;line-height:24px}
+/* B: one row of chips */
+.rowhead{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.rowhead h4{margin:0;font-size:15px;flex:1}
+.arrow{width:36px;height:36px;border-radius:18px;border:1px solid #C9B8C1;background:#fff;color:var(--plum);font-size:18px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;scroll-behavior:smooth;scrollbar-width:thin}
+.chip{flex:none;display:flex;align-items:center;gap:8px;height:42px;padding:0 14px 0 8px;border-radius:21px;border:2px solid var(--line);background:#fff;font-size:13px;font-weight:600;white-space:nowrap;color:var(--ink)}
+.dot{width:24px;height:24px;border-radius:12px;border:1px solid rgba(0,0,0,.15)}
+.chip[aria-pressed=true]{border-color:var(--plum);background:var(--blush);color:var(--plumd);font-weight:700}
+.chip[aria-pressed=true]::after{content:'\2713'}
+.mine{display:flex;gap:10px;justify-content:center;margin-top:12px}
+.mine button{width:64px;height:80px;padding:0;border-radius:10px;overflow:hidden;border:3px solid transparent;background:none}
+.mine button[aria-pressed=true]{border-color:var(--plum)}
+.mine img{width:100%;height:100%;object-fit:cover;display:block}
+/* info */
+.price{display:flex;align-items:center;font-size:32px;font-weight:700;color:var(--plum)}
+.price em{font-style:normal;font-size:12px;background:#FCEFD3;color:#7A5200;border-radius:12px;padding:5px 12px;margin-left:auto}
+.kv{display:flex;padding:7px 0;font-size:14px}.kv span:first-child{color:var(--mut);flex:1}.kv span:last-child{font-weight:600}
+.pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.card h5{margin:0 0 8px;font-size:15px}
+.txt{font-size:14px;line-height:1.6}
+@media(max-width:1100px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.page{padding:12px}.card{padding:14px}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const NAMES=['Rose Gold with Rani Pink Border','Navy Blue','Bottle Green','Mustard','Rani Pink','Peacock Blue','Maroon','Lavender','Mint Green','Orange','Black','Red','Purple','Sky Blue','Peach','Olive Green','Magenta','Teal','Grey','Cream','Royal Blue','Coffee Brown'];
+const HEX=['#C98B8B','#1F2A5C','#14563A','#C99A1E','#C2185B','#0F6B8C','#6E1423','#8F7BB8','#7FBF9F','#E8751A','#222222','#B3202A','#5E2A84','#6FB3E0','#F0A78A','#6B7A2A','#B5187A','#0F7C74','#7D7D82','#E9DDC3','#2746A8','#5A3A28'];
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+// Drawn sample "saree" pictures, so the mockup needs no real photos.
+function pic(i,alt){const c=HEX[i],v=alt?'#FFF3D6':'#E9C46A';
+  return 'data:image/svg+xml;utf8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="500"><rect width="360" height="500" fill="#EDE3D7"/><path d="M70 30H300L330 500H40Z" fill="${c}"/><path d="M70 30H115L95 500H40Z" fill="${v}" opacity=".85"/><g fill="${v}">${Array.from({length:30},(_,k)=>`<circle cx="${140+(k%5)*34}" cy="${90+Math.floor(k/5)*58}" r="${alt?8:4}"/>`).join('')}</g><rect y="440" x="44" width="282" height="26" fill="${v}"/><text x="180" y="425" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff" stroke="#0006" stroke-width="3" paint-order="stroke" text-anchor="middle">${i+1}${alt?' · view 2':''}</text></svg>`);}
+const PHOTOS=NAMES.map((n,i)=>i===0||i===4?[pic(i),pic(i,true)]:[pic(i)]);
+const info=`<div class="stack">
+ <section class="card"><div class="price">&#8377;1,100<em>Not posted yet</em></div>
+  <div style="border-top:1px solid var(--line2);margin-top:12px;padding-top:6px">${[['Wholesale price','&#8377;899'],['Your margin','&#8377;201'],['Product code','SC-SAMPLE-001'],['Wholesaler','Sample wholesaler'],['Added on','22 December 2026']].map(r=>`<div class="kv"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div>
+  <div class="pills"><button class="btn2">Available</button><button class="btn2">Sold out</button><button class="btn2">Not posted yet</button></div></section>
+ <section class="card"><h5>Details</h5><div class="txt">Fabric: Kota cotton with sequin work<br>Blouse: contrast printed<br>Length: 6.3 m with blouse</div></section>
+ <section class="card"><h5>Share to Status</h5><div class="pills"><button class="btn">Download photos</button><button class="btn2">Copy caption</button></div></section>
+ <section class="card"><h5>Message for customer</h5><div class="txt" style="margin-bottom:10px">Hi! Sample cutwork saree is available for &#8377;1,100.</div><div class="pills"><button class="btn2">Copy message</button><button class="btn2">Copy terms</button></div></section></div>`;
+const top_=`<div class="top"><h3>Sample cutwork saree</h3><button class="btn">Add to cart</button><button class="btn2">Edit saree</button><button class="btn2">Copy to another wholesaler</button></div>`;
+
+function design(opt){
+  let sel=0, shot=0;
+  const root=document.getElementById('root');
+  const left=()=>opt==='a'
+    ? `<section class="card"><div class="big"><img id="main" alt=""></div><div class="sel" id="sel"></div>
+        <div class="mine" id="mine"></div><h4 class="h">Colors (${NAMES.length})</h4>
+        <div class="grid">${NAMES.map((n,i)=>`<button class="tile" data-c="${i}"><span class="ph"><img src="${PHOTOS[i][0]}" alt=""></span><span class="nm">${esc(n)}</span></button>`).join('')}</div></section>`
+    : `<section class="card"><div class="rowhead"><h4>Colors (${NAMES.length})</h4><button class="arrow" data-go="-1" aria-label="Scroll colors left">&#8249;</button><button class="arrow" data-go="1" aria-label="Scroll colors right">&#8250;</button></div>
+        <div class="chips" id="chips">${NAMES.map((n,i)=>`<button class="chip" data-c="${i}"><span class="dot" style="background:${HEX[i]}"></span>${esc(n)}</button>`).join('')}</div>
+        <div class="big" style="margin-top:8px"><img id="main" alt=""></div><div class="sel" id="sel"></div><div class="mine" id="mine"></div></section>`;
+  root.innerHTML=`<div class="page">${top_}<div class="cols"><div class="stack">${left()}</div>${info}</div></div>`;
+  const paint=()=>{
+    document.getElementById('main').src=PHOTOS[sel][shot];
+    document.getElementById('main').alt=NAMES[sel];
+    document.getElementById('sel').innerHTML=`${esc(NAMES[sel])} <span>${sel+1} of ${NAMES.length}</span>`;
+    document.querySelectorAll('[data-c]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.c)===sel));
+    const mine=document.getElementById('mine');
+    mine.innerHTML=PHOTOS[sel].length>1?PHOTOS[sel].map((p,k)=>`<button data-s="${k}" aria-pressed="${k===shot}" aria-label="Photo ${k+1} of this color"><img src="${p}" alt=""></button>`).join(''):'';
+    mine.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{shot=Number(b.dataset.s);paint();});
+  };
+  root.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{sel=Number(b.dataset.c);shot=0;paint();
+    if(opt==='b'){const c=document.getElementById('chips');c.scrollLeft=b.offsetLeft-c.offsetLeft-(c.clientWidth-b.offsetWidth)/2;}
+    else{const m=document.getElementById('main');if(m.getBoundingClientRect().bottom<200)m.scrollIntoView({block:'start',behavior:'smooth'});}});
+  root.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const c=document.getElementById('chips');c.scrollLeft+=Number(b.dataset.go)*c.clientWidth*0.8;});
+  paint();
+}
+
+function board(){
+  // Each preview is its own small document (so the narrow layout applies), built from this file: no server needed.
+  const css=document.querySelector('style').textContent, js=document.querySelector('script').textContent;
+  const doc=o=>`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root"></div><script>window.OPT='${o}';${js}<\/script></body></html>`;
+  const frame=(o,w,h,s,label)=>`<div class="frame"><b>${label}<a href="#${o}">open full size</a></b><div class="shell" style="width:${w*s}px;height:${h*s}px"><iframe data-o="${o}" title="Option ${o.toUpperCase()}, ${label}" style="width:${w}px;height:${h}px;transform:scale(${s})"></iframe></div></div>`;
+  const opt=(o,title,text)=>`<section class="opt"><h2>${title}</h2><p>${text}</p><div class="frames">${frame(o,1280,860,0.72,'Wide, 1280 px')}${frame(o,420,860,0.72,'Narrow, 420 px')}</div></section>`;
+  document.getElementById('root').innerHTML=`<div class="board"><h1>Laptop saree detail: choose how colors are shown</h1>
+   <p>Mockup only, with drawn sample pictures and 22 colors. Both keep the main photo on the left and the information at the top on the right. Scroll inside each frame and click colors.</p>
+   ${opt('a','A. Photo grid under the main photo','Every color is visible as a photo with its full name: 3 columns, 2 on a very narrow window. Easy to compare by eye, but 22 colors make a long page, and choosing one far down scrolls back up to the main photo.')}
+   ${opt('b','B. One row of color chips, matching photo below','Color names sit in a single row that scrolls sideways; the chosen color\u2019s photo is right below. The page stays short and the photo stays in view, but only a few colors show at once and you cannot compare their photos side by side.')}</div>`;
+  document.querySelectorAll('iframe[data-o]').forEach(f=>{f.srcdoc=doc(f.dataset.o);});
+}
+function show(){
+  const o=window.OPT||location.hash.slice(1);
+  if(o!=='a'&&o!=='b'){board();return;}
+  design(o);
+  if(!window.OPT)document.getElementById('root').insertAdjacentHTML('afterbegin','<p style="margin:0;padding:10px 20px"><a href="#" style="color:var(--plum);font-weight:700">&#8592; Back to both options</a></p>');
+}
+window.addEventListener('hashchange',()=>{if(!window.OPT){show();window.scrollTo(0,0);}});
+show();
+</script>
+</body>
+</html>

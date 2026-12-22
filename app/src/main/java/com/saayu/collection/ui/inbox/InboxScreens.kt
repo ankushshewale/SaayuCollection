@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -173,9 +174,14 @@ fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit) {
     val saving = share.draft.id in busy
     val targets = cards.orEmpty().filter { it.draft.state == InboxState.COLLECTING || it.draft.state == InboxState.READY }
 
-    ModalBottomSheet(onDismissRequest = { vm.putOff(share.draft.id) }) {
+    // Opened in full: a half-open sheet left the last buttons below the screen, under the navigation bar.
+    ModalBottomSheet(
+        onDismissRequest = { vm.putOff(share.draft.id) },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+      Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 8.dp)) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Shared to Saayu's Collection", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -200,12 +206,16 @@ fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit) {
                 Text("Add to a draft", fontWeight = FontWeight.SemiBold)
                 targets.take(8).forEach { t -> DraftRow(t) { vm.addTo(share.draft.id, t.draft.id, onOpenDraft) } }
             }
+        }
+        // Outside the scrolling part, so these two stay in view however many drafts are listed.
+        if (!saving) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { vm.putOff(share.draft.id) }) { Text("Decide later") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { vm.discard(share.draft.id) }) { Text("Discard share", color = MaterialTheme.colorScheme.error) }
             }
         }
+      }
     }
 }
 
@@ -346,7 +356,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
                         modifier = Modifier.weight(1f), keyboardType = KeyboardType.Number, prefix = "\u20B9",
                     )
                     Field(
-                        "Your margin", form.margin, { v -> vm.change { it.copy(margin = digitsOnly(v).take(7)) } },
+                        "Your margin", form.margin, { v -> vm.change { it.copy(margin = digitsOnly(v).take(7), marginIsDefault = false) } },
                         modifier = Modifier.weight(1f), keyboardType = KeyboardType.Number, prefix = "\u20B9",
                         supportingText = wholesalers.firstOrNull { it.id == form.wholesalerId }?.let { "Usual: ${Pricing.rupees(it.defaultMargin)}" },
                     )
@@ -360,7 +370,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
                 )
                 Field("Saree name", form.name, { v -> vm.change { it.copy(name = v) } })
                 Field("Product code (optional)", form.code, { v -> vm.change { it.copy(code = v) } })
-                Text("Description for customers", fontWeight = FontWeight.SemiBold)
+                Text("Leave the supplier's own terms out of the details; customers see them.", color = Muted, fontSize = 13.sp)
                 NotesEditor(form.notes) { v -> vm.change { it.copy(notes = v) } }
             }
             TextButton(onClick = { confirmDelete = true }) { Text("Delete draft", color = MaterialTheme.colorScheme.error) }

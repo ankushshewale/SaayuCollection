@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.OutlinedTextField
 import com.saayu.collection.data.SareeColor
+import com.saayu.collection.domain.AddedDate
 import com.saayu.collection.domain.SareeColors
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -409,6 +410,7 @@ private fun SareeRow(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 if (saree.code.isNotBlank()) Text("Code ${saree.code}", color = Muted, fontSize = 12.sp)
+                Text(AddedDate.label(saree.createdAt), color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 Text("Cost ${Pricing.rupees(saree.wholesalePrice)}", color = Muted, fontSize = 13.sp)
                 Text("Profit ${Pricing.rupees(saree.margin)}", color = ProfitGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -469,6 +471,7 @@ private fun SareeGridCard(
                     Text(saree.code.ifBlank { "No code" }, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Text("+${Pricing.rupees(saree.margin)}", color = ProfitGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
+                Text(AddedDate.label(saree.createdAt), color = Muted, fontSize = 11.sp)
             }
         }
     }
@@ -804,6 +807,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                     SareeStatusPill(s.status)
                 }
             }
+            Text(AddedDate.label(s.createdAt), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
