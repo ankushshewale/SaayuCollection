@@ -15,6 +15,8 @@ data class InboxFields(
     val labels: Map<Long, String> = emptyMap(),
 )
 
+enum class AddOutcome { ADDED, REPEAT, UNREADABLE, REFUSED }
+
 sealed interface InboxResult {
     data class Ok(val id: Long) : InboxResult
     /** Something to fix; [message] is shown to the person as it is. */
@@ -51,53 +53,62 @@ class InboxService(
     suspend fun startShare(files: Int): Long =
         inbox.insert(InboxDraft(missingCount = files, createdAt = now(), updatedAt = now()))
 
-    suspend fun addText(draftId: Long, text: String) {
+    /** Adds a message. A Ready draft that gets something new goes back to Collecting. */
+    suspend fun addText(draftId: Long, text: String): AddOutcome {
         val clean = text.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return AddOutcome.UNREADABLE
         val hash = sha256(clean.toByteArray())
-        db.withTransaction {
-            val d = inbox.draft(draftId) ?: return@withTransaction
+        return db.withTransaction {
+            val d = inbox.draft(draftId)
+            if (d == null || d.state == InboxState.ADDED) return@withTransaction AddOutcome.REFUSED
             val items = inbox.items(draftId)
-            if (items.any { it.hash == hash }) return@withTransaction
-            inbox.insert(InboxItem(draftId = draftId, type = InboxItemType.TEXT, text = clean, hash = hash, sortOrder = items.size))
-            touch(d)
+            if (items.any { it.hash == hash }) return@withTransaction AddOutcome.REPEAT
+            inbox.insert(InboxItem(draftId = draftId, type = InboxItemType.TEXT, text = clean, hash = hash, sortOrder = items.nextOrder()))
+            touch(d.withNewContent())
+            AddOutcome.ADDED
         }
     }
 
-    /** Saves one shared photo. False when it could not be read; a photo already on the draft counts as saved. */
-    suspend fun addPhoto(draftId: Long, bytes: ByteArray): Boolean {
+    /**
+     * Saves one photo. A photo already on the draft is left out. [fromShare] is true for the files of a
+     * share that is being saved, which are counted until they arrive.
+     */
+    suspend fun addPhoto(draftId: Long, bytes: ByteArray, fromShare: Boolean = true): AddOutcome {
         val hash = sha256(bytes)
+        fun InboxDraft.counted() = if (fromShare) copy(missingCount = (missingCount - 1).coerceAtLeast(0)) else this
         if (inbox.items(draftId).any { it.hash == hash }) {
-            arrived(draftId)
-            return true
+            if (fromShare) db.withTransaction { inbox.draft(draftId)?.let { touch(it.counted()) } }
+            return AddOutcome.REPEAT
         }
-        val path = photos.importBytes(bytes) ?: return false
-        val added = db.withTransaction {
-            val d = inbox.draft(draftId) ?: return@withTransaction false
-            inbox.insert(InboxItem(draftId = draftId, type = InboxItemType.PHOTO, filePath = path, hash = hash, sortOrder = inbox.items(draftId).size))
-            touch(d.copy(missingCount = (d.missingCount - 1).coerceAtLeast(0)))
-            true
+        val path = photos.importBytes(bytes) ?: return AddOutcome.UNREADABLE
+        val outcome = db.withTransaction {
+            val d = inbox.draft(draftId)
+            if (d == null || d.state == InboxState.ADDED) return@withTransaction AddOutcome.REFUSED
+            val items = inbox.items(draftId)
+            if (items.any { it.hash == hash }) return@withTransaction AddOutcome.REPEAT
+            inbox.insert(InboxItem(draftId = draftId, type = InboxItemType.PHOTO, filePath = path, hash = hash, sortOrder = items.nextOrder()))
+            touch(d.counted().withNewContent())
+            AddOutcome.ADDED
         }
-        if (!added) photos.delete(path)
-        return added
+        if (outcome != AddOutcome.ADDED) photos.delete(path)
+        return outcome
     }
+
+    private fun List<InboxItem>.nextOrder() = (maxOfOrNull { it.sortOrder } ?: -1) + 1
+
+    private fun InboxDraft.withNewContent() = if (state == InboxState.READY) copy(state = InboxState.COLLECTING) else this
 
     /** Takes ownership of a video already copied into the app. */
     suspend fun addVideo(draftId: Long, v: VideoStore.Saved) {
         val added = db.withTransaction {
             val d = inbox.draft(draftId) ?: return@withTransaction false
             inbox.insert(
-                InboxItem(draftId = draftId, type = InboxItemType.VIDEO, filePath = v.path, thumbPath = v.thumbPath, durationMs = v.durationMs, sizeBytes = v.sizeBytes, sortOrder = inbox.items(draftId).size),
+                InboxItem(draftId = draftId, type = InboxItemType.VIDEO, filePath = v.path, thumbPath = v.thumbPath, durationMs = v.durationMs, sizeBytes = v.sizeBytes, sortOrder = inbox.items(draftId).nextOrder()),
             )
             touch(d.copy(missingCount = (d.missingCount - 1).coerceAtLeast(0)))
             true
         }
         if (!added) videos.delete(v.path, v.thumbPath)
-    }
-
-    private suspend fun arrived(draftId: Long) = db.withTransaction {
-        val d = inbox.draft(draftId) ?: return@withTransaction
-        touch(d.copy(missingCount = (d.missingCount - 1).coerceAtLeast(0)))
     }
 
     // ----- choosing where a share goes -----

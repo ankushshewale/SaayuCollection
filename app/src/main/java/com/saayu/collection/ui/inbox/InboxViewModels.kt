@@ -1,0 +1,231 @@
+package com.saayu.collection.ui.inbox
+
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.saayu.collection.AppContainer
+import com.saayu.collection.data.AddOutcome
+import com.saayu.collection.data.InboxDraft
+import com.saayu.collection.data.InboxFields
+import com.saayu.collection.data.InboxItem
+import com.saayu.collection.data.InboxItemType
+import com.saayu.collection.data.InboxResult
+import com.saayu.collection.data.InboxState
+import com.saayu.collection.data.InboxWarnings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** A draft as the lists show it. */
+data class DraftCard(val draft: InboxDraft, val items: List<InboxItem>) {
+    val photos get() = items.filter { it.type == InboxItemType.PHOTO }
+    val videos get() = items.filter { it.type == InboxItemType.VIDEO }
+    val cover: String? get() = photos.firstOrNull { it.filePath.isNotEmpty() }?.filePath
+    val title: String
+        get() = draft.name.ifBlank {
+            items.firstOrNull { it.type == InboxItemType.TEXT }?.text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(50)
+                ?: "Draft ${draft.id}"
+        }
+}
+
+/** Everything in the inbox: the lists, the count on the Sarees screen and the share chooser. */
+class InboxViewModel(private val c: AppContainer) : ViewModel() {
+    private val dao = c.database.inboxDao()
+
+    val cards: StateFlow<List<DraftCard>?> = combine(dao.observeDrafts(), dao.observeItems()) { drafts, items ->
+        val byDraft = items.groupBy { it.draftId }
+        drafts.map { DraftCard(it, byDraft[it.id].orEmpty()) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val busy = c.shareIntake.busy
+    val later = c.shareIntake.later
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    fun putOff(id: Long) {
+        error = null
+        c.shareIntake.putOff(id)
+    }
+
+    fun askAgain(id: Long) = c.shareIntake.askAgain(id)
+
+    private fun choose(action: suspend () -> InboxResult, onDone: (Long) -> Unit) {
+        viewModelScope.launch {
+            when (val r = action()) {
+                is InboxResult.Ok -> { error = null; onDone(r.id) }
+                is InboxResult.Invalid -> error = r.message
+                else -> error = null
+            }
+        }
+    }
+
+    fun newDraft(share: Long, onDone: (Long) -> Unit) = choose({ c.inbox.keepAsNewDraft(share) }, onDone)
+
+    fun addTo(share: Long, target: Long, onDone: (Long) -> Unit) = choose({ c.inbox.addToDraft(share, target) }, onDone)
+
+    fun addSareeNow(share: Long, onReady: () -> Unit) {
+        viewModelScope.launch {
+            val staged = c.inbox.copiesForNewSaree(share) ?: return@launch
+            c.pendingStagedShare = staged
+            putOff(share)
+            onReady()
+        }
+    }
+
+    fun discard(share: Long) {
+        viewModelScope.launch {
+            c.inbox.delete(share)
+            error = null
+        }
+    }
+}
+
+/** What is typed on the draft screen. */
+data class DraftForm(
+    val wholesalerId: Long = 0,
+    val name: String = "",
+    val code: String = "",
+    val notes: String = "",
+    val price: String = "",
+    val margin: String = "",
+    val labels: Map<Long, String> = emptyMap(),
+) {
+    fun fields() = InboxFields(wholesalerId, name, code, notes, price.toIntOrNull(), margin.toIntOrNull(), labels)
+
+    companion object {
+        fun of(d: InboxDraft, items: List<InboxItem>) = DraftForm(
+            d.wholesalerId, d.name, d.code, d.notes, d.wholesalePrice?.toString().orEmpty(), d.margin?.toString().orEmpty(),
+            items.filter { it.type == InboxItemType.PHOTO }.associate { it.id to it.label },
+        )
+    }
+}
+
+class InboxDraftViewModel(private val c: AppContainer, private val draftId: Long) : ViewModel() {
+    private val dao = c.database.inboxDao()
+
+    val wholesalers = c.wholesalers.observeActive().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _card = MutableStateFlow<DraftCard?>(null)
+    val card: StateFlow<DraftCard?> = _card.asStateFlow()
+
+    var form by mutableStateOf(DraftForm())
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    var warnings by mutableStateOf(InboxWarnings(emptyMap(), false, false))
+        private set
+    var adding by mutableStateOf(false)
+        private set
+    var gone by mutableStateOf(false)
+        private set
+
+    /** What [form] was filled from, and that version's revision: saving over a newer one is refused. */
+    private var base = DraftForm()
+    private var baseRev = 0
+
+    private val dirty get() = form.copy(labels = form.labels.filterValues { it.isNotEmpty() }) != base.copy(labels = base.labels.filterValues { it.isNotEmpty() })
+
+    init {
+        viewModelScope.launch {
+            combine(dao.observeDraft(draftId), dao.observeItemsOf(draftId)) { d, items -> d?.let { DraftCard(it, items) } }.collect { card ->
+                if (card == null) {
+                    gone = true
+                    return@collect
+                }
+                _card.value = card
+                val stored = DraftForm.of(card.draft, card.items)
+                if (!dirty) {
+                    form = stored
+                    base = stored
+                    baseRev = card.draft.rev
+                } else if (stored.copy(labels = emptyMap()) == base.copy(labels = emptyMap()) && base.labels.all { (k, v) -> stored.labels[k] == null || stored.labels[k] == v }) {
+                    // Only messages or photos changed elsewhere: keep what is typed.
+                    baseRev = card.draft.rev
+                }
+                warnings = c.inbox.warnings(draftId)
+            }
+        }
+    }
+
+    fun change(f: (DraftForm) -> DraftForm) {
+        form = f(form)
+        message = null
+    }
+
+    /** Saves what is typed, if anything changed. [then] runs only when there is nothing left to fix. */
+    fun save(then: () -> Unit = {}) {
+        viewModelScope.launch {
+            if (saveNow()) then()
+        }
+    }
+
+    private suspend fun saveNow(): Boolean {
+        val current = _card.value ?: return true
+        if (current.draft.state == InboxState.ADDED || !dirty) return true
+        val sent = form
+        return when (val r = c.inbox.saveFields(draftId, sent.fields(), baseRev, review = false)) {
+            is InboxResult.Ok -> {
+                base = sent
+                baseRev = dao.draft(draftId)?.rev ?: baseRev
+                true
+            }
+            is InboxResult.Invalid -> { message = r.message; false }
+            InboxResult.Conflict -> {
+                // Show the newer version instead of writing over it.
+                val d = dao.draft(draftId) ?: return true
+                base = DraftForm.of(d, dao.items(draftId))
+                form = base
+                baseRev = d.rev
+                message = "This draft was changed on the laptop. The latest is shown; make your change again."
+                false
+            }
+            InboxResult.Gone -> true
+        }
+    }
+
+    fun markReady() {
+        viewModelScope.launch {
+            if (!saveNow()) return@launch
+            val r = c.inbox.markReady(draftId, null)
+            if (r is InboxResult.Invalid) message = r.message
+        }
+    }
+
+    fun removeItem(id: Long) {
+        viewModelScope.launch {
+            c.inbox.removeItem(draftId, id, null, review = false)
+            form = form.copy(labels = form.labels - id)
+            base = base.copy(labels = base.labels - id)
+        }
+    }
+
+    fun addMessage(text: String) {
+        viewModelScope.launch {
+            if (c.inbox.addText(draftId, text) == AddOutcome.REPEAT) message = "That message is already on this draft"
+        }
+    }
+
+    fun addPhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            adding = true
+            message = c.shareIntake.addPicked(draftId, uris)
+            adding = false
+        }
+    }
+
+    fun dismissMissing() {
+        viewModelScope.launch { c.inbox.dismissMissing(draftId) }
+    }
+
+    fun delete() {
+        viewModelScope.launch { c.inbox.delete(draftId) }
+    }
+}

@@ -5,6 +5,7 @@ import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +54,20 @@ class ShareIntake(context: Context, private val inbox: InboxService) {
         }
         id
     }
+
+    /** Photos picked inside the app for a draft. Returns a note for the person when some were left out. */
+    suspend fun addPicked(draftId: Long, uris: List<Uri>): String? = scope.async {
+        var repeats = 0
+        var failed = 0
+        uris.forEach { uri ->
+            val outcome = runCatching { read(uri)?.let { inbox.addPhoto(draftId, it, fromShare = false) } }.getOrNull()
+            if (outcome == AddOutcome.REPEAT) repeats++ else if (outcome != AddOutcome.ADDED) failed++
+        }
+        listOfNotNull(
+            "$repeats already on this draft".takeIf { repeats > 0 },
+            "$failed could not be added".takeIf { failed > 0 },
+        ).joinToString(", ").ifEmpty { null }
+    }.await()
 
     private fun read(uri: Uri): ByteArray? = resolver.openInputStream(uri)?.use { input ->
         val out = java.io.ByteArrayOutputStream()

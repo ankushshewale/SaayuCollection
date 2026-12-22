@@ -52,7 +52,7 @@ class InboxServiceTest {
     private suspend fun share(vararg colors: Int, text: String = ""): Long {
         val id = inbox.startShare(colors.size)
         inbox.addText(id, text)
-        colors.forEach { assertTrue(inbox.addPhoto(id, jpeg(it))) }
+        colors.forEach { assertEquals(AddOutcome.ADDED, inbox.addPhoto(id, jpeg(it))) }
         return id
     }
 
@@ -94,7 +94,7 @@ class InboxServiceTest {
     @Test fun anUnreadableFileIsCountedAsMissing() = runBlocking {
         val id = inbox.startShare(2)
         inbox.addPhoto(id, jpeg(Color.RED))
-        assertFalse(inbox.addPhoto(id, byteArrayOf(1, 2, 3)))
+        assertEquals(AddOutcome.UNREADABLE, inbox.addPhoto(id, byteArrayOf(1, 2, 3)))
         assertEquals(1, d(id).missingCount)
     }
 
@@ -111,6 +111,24 @@ class InboxServiceTest {
         inbox.markReady(id, null)
         inbox.addToDraft(share(Color.GREEN), id)
         assertEquals(InboxState.COLLECTING, d(id).state)
+    }
+
+    @Test fun addingDirectlyToAReadyDraftSendsItBackToCollecting() = runBlocking {
+        val id = draft(Color.RED)
+        ready(id)
+        assertEquals(AddOutcome.REPEAT, inbox.addPhoto(id, jpeg(Color.RED), fromShare = false))
+        assertEquals(InboxState.READY, d(id).state)
+        assertEquals(AddOutcome.ADDED, inbox.addText(id, "one more line"))
+        assertEquals(InboxState.COLLECTING, d(id).state)
+    }
+
+    @Test fun anAddedDraftTakesNothingMore() = runBlocking {
+        val id = draft(Color.RED)
+        ready(id)
+        inbox.convert(id, d(id).rev)
+        assertEquals(AddOutcome.REFUSED, inbox.addPhoto(id, jpeg(Color.BLUE), fromShare = false))
+        assertEquals(AddOutcome.REFUSED, inbox.addText(id, "late"))
+        assertTrue(inbox.addToDraft(share(Color.GREEN), id) is InboxResult.Invalid)
     }
 
     @Test fun readyNeedsAPhoto() = runBlocking {
@@ -224,6 +242,17 @@ class InboxServiceTest {
         assertNotEquals(photosOf(id).single().filePath, staged.photoPaths.single())
         assertTrue(photos.file(staged.photoPaths.single()).isFile)
         assertEquals(InboxState.UNSORTED, d(id).state)
+    }
+
+    @Test fun aShareIsSavedWithItsFilesBeforeAnythingIsChosen() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = java.io.File(context.cacheDir, "shared.png").apply { writeBytes(jpeg(Color.RED)) }
+        val missing = android.net.Uri.fromFile(java.io.File(context.cacheDir, "nothing.png"))
+        val id = ShareIntake(context, inbox).save("Georgette", listOf(android.net.Uri.fromFile(file), missing), emptyList())
+        file.delete()
+        assertEquals(InboxState.UNSORTED, d(id).state)
+        assertEquals(1, d(id).missingCount)
+        assertTrue(photos.file(photosOf(id).single().filePath).isFile)
     }
 
     @Test fun deletingADraftRemovesItsFiles() = runBlocking {

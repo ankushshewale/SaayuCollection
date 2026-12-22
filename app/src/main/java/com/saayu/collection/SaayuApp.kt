@@ -55,10 +55,6 @@ class AppContainer(context: Context) {
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */
     var pendingDraft: ParsedSaree? = null
 
-    /** Photos and videos shared into the app (from WhatsApp), waiting for the add-saree screen to copy them. */
-    var pendingSharedPhotos: List<android.net.Uri> = emptyList()
-    var pendingSharedVideos: List<android.net.Uri> = emptyList()
-
     /** "Add saree now" from a saved share: copies of its files, already in the app, for the add-saree screen. */
     var pendingStagedShare: com.saayu.collection.data.StagedForSaree? = null
 

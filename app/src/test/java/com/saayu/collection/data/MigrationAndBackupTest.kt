@@ -74,6 +74,16 @@ class MigrationAndBackupTest {
         assertTrue(File(context.filesDir, "photos/old.jpg").isFile)
     }
 
+    @Test fun aSavedShareIsStillThereAfterTheAppIsKilled() = runBlocking {
+        val first = openApp()
+        val id = first.inboxDao().insert(InboxDraft(missingCount = 2))
+        first.inboxDao().insert(InboxItem(draftId = id, type = InboxItemType.TEXT, text = "New price 799"))
+        first.close()
+        val again = openApp()
+        assertEquals(InboxState.UNSORTED, again.inboxDao().draft(id)?.state)
+        assertEquals("New price 799", again.inboxDao().items(id).single().text)
+    }
+
     @Test fun aBackupKeepsDraftsAndTheirPhotos() = runBlocking {
         val first = openApp()
         val path = "photos/${UUID.randomUUID()}.jpg"

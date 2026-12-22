@@ -150,6 +150,7 @@ fun SareesScreen(
     onAddSaree: () -> Unit,
     onOpenSaree: (Long) -> Unit,
     onOpenCart: () -> Unit = {},
+    onOpenInbox: () -> Unit = {},
 ) {
     val vm = appViewModel { SareesViewModel(it) }
     val sarees by vm.sarees.collectAsStateWithLifecycle()
@@ -242,6 +243,7 @@ fun SareesScreen(
                         com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
                     }
                 }
+                com.saayu.collection.ui.inbox.InboxEntry(onOpenInbox)
                 run {
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
