@@ -23,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppText::class,
     ],
     version = 11,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun wholesalerDao(): WholesalerDao
