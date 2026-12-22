@@ -1,5 +1,6 @@
 package com.saayu.collection.web
 
+import com.saayu.collection.data.AddedPhotos
 import com.saayu.collection.data.InboxDao
 import com.saayu.collection.data.InboxDraft
 import com.saayu.collection.data.InboxFields
@@ -8,6 +9,7 @@ import com.saayu.collection.data.InboxItemType
 import com.saayu.collection.data.InboxResult
 import com.saayu.collection.data.InboxService
 import com.saayu.collection.data.InboxState
+import com.saayu.collection.data.SareePhotoDao
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,7 +18,11 @@ import org.json.JSONObject
  * handed over as they came; they are only ever shown, never acted on. Saving here is a review, so a Ready
  * draft stays Ready. Shares that have not been sorted on the phone are not shown.
  */
-class InboxApi(private val service: InboxService, private val dao: InboxDao) : ApiHandler {
+class InboxApi(
+    private val service: InboxService,
+    private val dao: InboxDao,
+    private val sareePhotos: SareePhotoDao,
+) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
         val path = request.path
@@ -44,11 +50,14 @@ class InboxApi(private val service: InboxService, private val dao: InboxDao) : A
         dao.drafts().filter { it.state != InboxState.UNSORTED }.forEach { d ->
             val mine = items[d.id].orEmpty()
             val photos = mine.filter { it.type == InboxItemType.PHOTO }
+            val added = if (d.state == InboxState.ADDED) AddedPhotos.of(d.sareeId, d.sareeId?.let { sareePhotos.get(it) }.orEmpty()) else null
+            val cover = if (added != null) added.cover else photos.firstOrNull { it.filePath.isNotEmpty() }?.filePath
             drafts.put(
                 summary(d)
                     .put("title", title(d, mine))
-                    .put("photoCount", photos.size)
-                    .put("cover", photos.firstOrNull { it.filePath.isNotEmpty() }?.filePath ?: JSONObject.NULL),
+                    .put("photoCount", added?.count ?: photos.size)
+                    .put("cover", cover ?: JSONObject.NULL)
+                    .put("sareeDeleted", added?.sareeDeleted == true),
             )
         }
         return json(JSONObject().put("drafts", drafts))

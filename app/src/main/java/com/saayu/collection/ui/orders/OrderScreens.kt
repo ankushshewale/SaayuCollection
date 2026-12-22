@@ -1,5 +1,7 @@
 package com.saayu.collection.ui.orders
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -171,12 +173,12 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { padding ->
         Column(Modifier.padding(padding)) {
         // Title and filters stay put while the orders scroll under them.
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
             run {
                 Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Orders", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
-                    FilledIconButton(onClick = onNewOrder, modifier = Modifier.size(48.dp), shape = RoundedCornerShape(16.dp)) {
+                    FilledIconButton(onClick = onNewOrder) {
                         Icon(Icons.Filled.Add, contentDescription = "New order")
                     }
                 }
@@ -194,7 +196,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
         }
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 0.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 24.dp),
         ) {
             if (orders.isEmpty()) {
                 item {
@@ -456,7 +458,7 @@ private fun MoneyRow(label: String, value: String, sub: String = "", valueColor:
 
 /** What is in the order, then the money: total, what the customer and the wholesaler have paid, and the profit. */
 @Composable
-private fun SummaryCard(d: OrderDetail) {
+private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit) {
     val o = d.order
     val paidFull = OrderRules.isPaidInFull(o.sellingPrice, d.received)
     val wsDue = OrderRules.wholesalerDue(o, d.paidToWholesaler)
@@ -466,7 +468,10 @@ private fun SummaryCard(d: OrderDetail) {
             Text("ORDER ITEMS", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 d.items.forEach { r ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = r.saree != null, onClickLabel = "Open saree") { r.saree?.let { onOpenSaree(it.id) } },
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         OrderThumb(r.cover, r.saree?.name ?: "?", 48)
                         Column(Modifier.weight(1f)) {
                             Text(r.saree?.name ?: "Saree", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -479,6 +484,7 @@ private fun SummaryCard(d: OrderDetail) {
                             Text(Pricing.rupees(r.item.unitPrice * r.item.quantity), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             if (r.item.quantity > 1) Text("${r.item.quantity} \u00D7 ${Pricing.rupees(r.item.unitPrice)}", color = Muted, fontSize = 12.sp)
                         }
+                        if (r.saree != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted, modifier = Modifier.width(18.dp))
                     }
                 }
             }
@@ -581,6 +587,7 @@ fun OrderDetailScreen(
     onInvoice: (Long) -> Unit = {},
     onEditPrices: (Long, Boolean) -> Unit = { _, _ -> },
     onPayWholesaler: (Long) -> Unit = {},
+    onOpenSaree: (Long) -> Unit = {},
 ) {
     val vm = appViewModel(key = "order-$orderId") { OrderDetailViewModel(it, orderId) }
     val detail by vm.detail.collectAsStateWithLifecycle()
@@ -702,7 +709,7 @@ fun OrderDetailScreen(
                 if (diff > 0) Banner("Refund due: ${Pricing.rupees(diff)} to the customer after the price change.", AmberSoft, Amber)
             }
             ProgressCard(d)
-            SummaryCard(d)
+            SummaryCard(d, onOpenSaree)
             CustomerCard(d, onChange = { pickAddress = true })
             if (pickAddress) {
                 val options by vm.addresses.collectAsStateWithLifecycle()

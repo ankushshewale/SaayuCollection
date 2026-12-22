@@ -44,6 +44,10 @@ never acted on. What Dot reads (messages, photos, prices) reaches Dot's provider
   Sarees already in the catalogue are not touched. The margin cannot be negative. Selling = wholesale + margin.
 - One draft makes at most one saree, in one transaction, with a revision check. Repeating returns the same saree.
   A name used by any saree, or a code used by that wholesaler, is refused.
+- Added cards (phone and laptop) show the linked saree's current cover and photo count, read from the saree; the
+  draft still owns no file, and nothing is copied or written. No displayable photo: "Photos moved to catalogue".
+  Saree deleted (`sareeId` cleared): "Saree deleted", no count. Collecting and Ready cards use their own photos.
+  Branch `feature/inbox-added-cover`, on the phone since 2026-12-22 23:27 (data verified unchanged).
 - One file, one owner. Adding to the catalogue moves the paths to the saree; the draft keeps its messages and
   photo hashes. `SareeService.save` refuses a new path owned by a draft or another saree.
 - Exact repeats (SHA-256 of the shared bytes) are skipped within a draft and only warned about across drafts.

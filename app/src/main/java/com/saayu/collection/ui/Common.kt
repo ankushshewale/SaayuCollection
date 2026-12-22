@@ -47,9 +47,10 @@ inline fun <reified VM : ViewModel> appViewModel(key: String? = null, crossinlin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackTopBar(title: String, onBack: (() -> Unit)?) {
+fun BackTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
     TopAppBar(
         title = { Text(title, fontWeight = FontWeight.Bold) },
+        actions = actions,
         navigationIcon = {
             if (onBack != null) {
                 IconButton(onClick = onBack) {

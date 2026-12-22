@@ -73,7 +73,7 @@ async function customerDetail(el, id) {
       if (!await confirmBox('Remove this address?', 'It will no longer be offered for new orders. Orders already placed keep their delivery address.', 'Remove', true)) return;
       try { await api(`/api/customers/${id}/addresses/${a.dataset.hide}`, { method: 'DELETE' }); await load(); draw(); } catch (x) { toast(x.message, true); }
     });
-    document.getElementById('newOrder').onclick = () => { localStorage.setItem('saayu.cartCustomer', String(id)); toast(`Add sarees to the cart, then check out for ${c.name}`); location.hash = '#/sarees'; };
+    document.getElementById('newOrder').onclick = () => { localStorage.setItem('saayu.cartCustomer', String(id)); toast(`Add sarees to the cart from the Catalogue, then check out for ${c.name}`); location.hash = '#/sarees'; };
     document.getElementById('del').onclick = async () => {
       if (!await confirmBox('Delete this customer?', `${c.name} and any cancelled orders will be removed. This cannot be undone.`, 'Delete', true)) return;
       try { await api('/api/customers/' + id, { method: 'DELETE' }); toast('Customer deleted'); location.hash = '#/customers'; }

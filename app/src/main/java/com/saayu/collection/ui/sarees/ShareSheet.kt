@@ -1,22 +1,26 @@
 package com.saayu.collection.ui.sarees
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -25,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,14 +39,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saayu.collection.data.Saree
 import com.saayu.collection.domain.CustomerMessage
+import com.saayu.collection.ui.ColorPhotoGrid
+import com.saayu.collection.ui.ColorTile
+import com.saayu.collection.ui.ColorViewer
+import com.saayu.collection.ui.ColumnSwitch
+import com.saayu.collection.ui.colorTiles
+import com.saayu.collection.ui.rememberStillSheetScroll
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The one Share button on the saree detail opens this sheet: tick the colors, then choose where it goes.
+ * The one Share button on the saree detail opens this sheet: tick the colors, tap Next, then choose where it goes.
  * Status sends the plain photos and videos (caption copied). Customer and wholesaler get label cards:
  * each photo with the saree name, code and color under it.
  */
@@ -88,94 +100,118 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Share", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            if (names.isNotEmpty()) {
+    // Two steps: the colors first, then what to print and where to send it. A saree with no colors starts at the second.
+    var chosen by remember { mutableStateOf(false) }
+    val onColors = names.isNotEmpty() && !chosen
+    var columns by remember { mutableStateOf(settings.colorColumns) }
+    var viewing by remember { mutableStateOf<ColorTile?>(null) }
+    val tiles = colorTiles(colors, photos.firstOrNull()?.filePath)
+    fun toggle(name: String) { unpicked = if (name in unpicked) unpicked - name else unpicked + name }
+    val count = if (picked.size == names.size) "Colors: all ${names.size}" else "Colors: ${picked.size} of ${names.size}"
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        BackHandler(enabled = chosen) { chosen = false }
+        if (onColors) {
+            Column(
+                Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Choose colors", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (picked.size == names.size) "Colors: all ${names.size}" else "Colors: ${picked.size} of ${names.size}",
-                        color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                    Text(count, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    ColumnSwitch(columns) { columns = it; settings.colorColumns = it }
+                    Text("All", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { unpicked = emptySet() }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
+                    Text("None", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { unpicked = names.toSet() }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
+                }
+                ColorPhotoGrid(
+                    tiles, columns, picked = { it !in unpicked }, ticks = true, onTap = { toggle(it.name) }, onExpand = { viewing = it },
+                    modifier = Modifier.weight(1f, fill = false).nestedScroll(rememberStillSheetScroll()),
+                )
+                Button(onClick = { chosen = true }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text("Next", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        } else {
+            Column(
+                Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Share", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                if (names.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().clickable { chosen = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(count, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text("Change", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+                if (videos.isNotEmpty()) {
+                    FilterChip(
+                        selected = includeVideos,
+                        onClick = { includeVideos = !includeVideos },
+                        label = { Text(if (videos.size == 1) "Include video in Status" else "Include ${videos.size} videos in Status") },
+                        leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     )
-                    if (picked.size != names.size) {
-                        Text("All", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { unpicked = emptySet() })
+                }
+                CardFieldsPicker(fields, showCustomer = false, onChange = { fields = it; settings.setCardFields("saree", it) })
+                if (busy) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("Preparing photos\u2026", color = Muted)
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    colors.distinctBy { it.colorName }.forEach { c ->
-                        val on = c.colorName in picked
-                        FilterChip(
-                            selected = on,
-                            onClick = {
-                                unpicked = if (on) { if (picked.size > 1) unpicked + c.colorName else unpicked } else unpicked - c.colorName
-                            },
-                            label = { Text(c.colorName) },
-                            leadingIcon = { Swatch(c.colorHex, 18) },
-                        )
+                ShareOption(
+                    Icons.Filled.Share, "Share to Status",
+                    "Photo cards with name, code and color. Caption is copied to paste.",
+                ) {
+                    if (!busy && !fields.any) {
+                        android.widget.Toast.makeText(context, "Tick at least one detail for the card", android.widget.Toast.LENGTH_SHORT).show()
+                    } else if (!busy) {
+                        busy = true
+                        val list = specs()
+                        val caption = CustomerMessage.statusCaption(saree.name, saree.code, emptyList(), saree.notes)
+                        scope.launch {
+                            val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, CardStyle.CUSTOMER, fields) }
+                            busy = false
+                            val files = cards + if (includeVideos) vm.videoFiles() else emptyList()
+                            PostedPrompt.expect(setOf(saree.id))
+                            shareToWhatsAppStatus(context, files.map { it to caption })
+                            onDismiss()
+                        }
                     }
                 }
-            }
-            if (videos.isNotEmpty()) {
-                FilterChip(
-                    selected = includeVideos,
-                    onClick = { includeVideos = !includeVideos },
-                    label = { Text(if (videos.size == 1) "Include video in Status" else "Include ${videos.size} videos in Status") },
-                    leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                )
-            }
-            CardFieldsPicker(fields, showCustomer = false, onChange = { fields = it; settings.setCardFields("saree", it) })
-            if (busy) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text("Preparing photos\u2026", color = Muted)
-                }
-            }
-            ShareOption(
-                Icons.Filled.Share, "Share to Status",
-                "Photo cards with name, code and color. Caption is copied to paste.",
-            ) {
-                if (!busy && !fields.any) {
-                    android.widget.Toast.makeText(context, "Tick at least one detail for the card", android.widget.Toast.LENGTH_SHORT).show()
-                } else if (!busy) {
-                    busy = true
-                    val list = specs()
-                    val caption = CustomerMessage.statusCaption(saree.name, saree.code, emptyList(), saree.notes)
-                    scope.launch {
-                        val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, CardStyle.CUSTOMER, fields) }
-                        busy = false
-                        val files = cards + if (includeVideos) vm.videoFiles() else emptyList()
-                        PostedPrompt.expect(setOf(saree.id))
-                        shareToWhatsAppStatus(context, files.map { it to caption })
-                        onDismiss()
+                ShareOption(
+                    Icons.Filled.Person, "Share to customer",
+                    "Each photo with name, code and color. Details are copied for the last message.",
+                ) {
+                    val text = buildString {
+                        append(saree.name)
+                        if (saree.code.isNotBlank()) append("\nCode: ${saree.code}")
+                        if (picked.isNotEmpty()) append("\nAvailable colors: ${picked.joinToString(", ")}")
+                        val details = CustomerMessage.detailsOf(saree.notes)
+                        if (details.isNotBlank()) append("\n\n$details")
                     }
+                    shareCards(CardStyle.CUSTOMER, text, "", "Details copied. Paste them as the last message")
                 }
-            }
-            ShareOption(
-                Icons.Filled.Person, "Share to customer",
-                "Each photo with name, code and color. Details are copied for the last message.",
-            ) {
-                val text = buildString {
-                    append(saree.name)
-                    if (saree.code.isNotBlank()) append("\nCode: ${saree.code}")
-                    if (picked.isNotEmpty()) append("\nAvailable colors: ${picked.joinToString(", ")}")
-                    val details = CustomerMessage.detailsOf(saree.notes)
-                    if (details.isNotBlank()) append("\n\n$details")
+                ShareOption(
+                    Icons.AutoMirrored.Filled.Send, "Share to wholesaler",
+                    "Each photo with name, code and color, to check availability.",
+                ) {
+                    shareCards(
+                        CardStyle.WHOLESALER, "Is this saree available in these colors?", wholesalerNumber,
+                        "Message copied. Paste it in the chat if it does not appear",
+                    )
                 }
-                shareCards(CardStyle.CUSTOMER, text, "", "Details copied. Paste them as the last message")
-            }
-            ShareOption(
-                Icons.AutoMirrored.Filled.Send, "Share to wholesaler",
-                "Each photo with name, code and color, to check availability.",
-            ) {
-                shareCards(
-                    CardStyle.WHOLESALER, "Is this saree available in these colors?", wholesalerNumber,
-                    "Message copied. Paste it in the chat if it does not appear",
-                )
             }
         }
+    }
+    viewing?.let { start ->
+        ColorViewer(
+            tiles, start, buttonText = { if (it.name in unpicked) "Select" else "\u2713 Selected" },
+            picked = { it !in unpicked }, onPick = { toggle(it.name) }, onClose = { viewing = null },
+        )
     }
 }
 

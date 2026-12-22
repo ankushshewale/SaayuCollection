@@ -108,16 +108,89 @@ page('cart', {
 });
 
 /** The "Add to cart" dialog used on the saree page. [s] is a saree detail from the API. */
+/** One tile per color name. The cover stands in only when the saree has a single color. */
+function colorTiles(s) {
+  const tiles = [];
+  s.colors.forEach(c => {
+    let t = tiles.find(x => x.name === c.name);
+    if (!t) tiles.push(t = { name: c.name, hex: c.hex, photo: '' });
+    if (!t.photo && c.photoPath) t.photo = c.photoPath;
+  });
+  if (tiles.length === 1 && !tiles[0].photo) tiles[0].photo = s.photos[0] || '';
+  return tiles;
+}
+
+const EXPAND_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>';
+const gridIcon = n => '<svg width="16" height="16" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">' + (n === 4
+  ? [[1, 1], [10, 1], [1, 10], [10, 10]].map(([x, y]) => `<rect x="${x}" y="${y}" width="7" height="7" rx="1.5"/>`)
+  : [0, 1, 2].flatMap(r => [0, 1, 2].map(c => `<rect x="${1 + c * 6}" y="${1 + r * 6}" width="4" height="4" rx="1"/>`))).join('') + '</svg>';
+
+/** The full photo of one color after another: arrows move, a click zooms, Escape closes only this. */
+function colorViewer(tiles, start, isPicked, pick) {
+  const shown = tiles.filter(t => t.photo);
+  if (!shown.length) return;
+  let at = Math.max(0, shown.indexOf(start));
+  const v = document.createElement('div');
+  v.className = 'cview';
+  v.innerHTML = `<div class="cv-top"><button data-v="close" aria-label="Close">&#10005;</button><div><b></b><small></small></div></div>
+    <div class="cv-stage"><img alt=""></div>
+    <div class="cv-foot"><button data-v="prev" aria-label="Previous color">&#8249;</button><button class="cv-pick" data-v="pick"></button><button data-v="next" aria-label="Next color">&#8250;</button></div>`;
+  const stage = v.querySelector('.cv-stage'), q = x => v.querySelector(x);
+  const show = () => {
+    const t = shown[at];
+    stage.classList.remove('zoom');
+    q('.cv-top b').textContent = t.name;
+    q('.cv-top small').textContent = `${at + 1} of ${shown.length}`;
+    q('.cv-stage img').src = photoUrl(t.photo);
+    q('.cv-pick').textContent = isPicked(t) ? '\u2713 Selected' : 'Select';
+    q('.cv-pick').classList.toggle('on', isPicked(t));
+    q('[data-v=prev]').disabled = at === 0;
+    q('[data-v=next]').disabled = at === shown.length - 1;
+  };
+  const close = () => { v.remove(); document.removeEventListener('keydown', key, true); };
+  const move = d => { at = Math.max(0, Math.min(shown.length - 1, at + d)); show(); };
+  const key = e => {
+    if (!v.isConnected) { document.removeEventListener('keydown', key, true); return; }
+    if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') move(-1); else if (e.key === 'ArrowRight') move(1); else return;
+    e.stopPropagation(); e.preventDefault();
+  };
+  document.addEventListener('keydown', key, true);
+  stage.onclick = e => {
+    const img = q('.cv-stage img'), r = img.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    if (stage.classList.toggle('zoom')) { stage.scrollLeft = fx * img.clientWidth - stage.clientWidth / 2; stage.scrollTop = fy * img.clientHeight - stage.clientHeight / 2; }
+  };
+  q('[data-v=close]').onclick = close;
+  q('[data-v=prev]').onclick = () => move(-1);
+  q('[data-v=next]').onclick = () => move(1);
+  q('[data-v=pick]').onclick = () => { pick(shown[at]); show(); };
+  document.body.appendChild(v);
+  show();
+}
+
 function addToCartDialog(s) {
-  const options = []; s.colors.forEach(c => { if (!options.some(o => o.name === c.name)) options.push({ name: c.name, photo: c.photoPath || s.photos[0] }); });
-  let color = options[0] ? options[0].name : '', qty = 1;
-  const m = modal('', { width: 520 });
+  const tiles = colorTiles(s);
+  let color = tiles[0] ? tiles[0].name : '', qty = 1;
+  let columns = localStorage.getItem('saayu.colorColumns') === '4' ? 4 : 6;
+  const m = modal('', { width: 780 });
+  m.el.classList.add('cartdlg');
+  m.el.innerHTML = `<h2 class="h3">Add to cart</h2><div class="mut" style="font-size:13px;margin:2px 0 10px">${esc([s.name, s.code, rupees(s.price)].filter(Boolean).join(' \u00B7 '))}</div>
+    ${tiles.length ? `<div class="cg-bar"><span class="cg-now"></span><span class="seg">${[4, 6].map(n => `<button data-cols="${n}" aria-label="${n} columns">${gridIcon(n)}</button>`).join('')}</span></div>
+    <div class="cgrid">${tiles.map((t, i) => `<div class="cg-cell"><button class="cg-tile" data-i="${i}"><span class="cg-pic">${t.photo ? `<img alt="" loading="lazy" src="${photoUrl(t.photo, 400)}">` : `<i class="cg-sw" style="background:${esc(t.hex || '#ddd')}"></i>`}<b></b></span><span class="cg-name">${esc(t.name)}</span></button>${t.photo ? `<button class="cg-exp" data-x-i="${i}" aria-label="See full photo of ${esc(t.name)}">${EXPAND_ICON}</button>` : ''}</div>`).join('')}</div>` : ''}
+    <div class="cg-foot"><span class="lbl" style="margin:0">Quantity</span><div class="qty"><button data-q="-1">&minus;</button><span>1</span><button data-q="1">+</button></div>
+      <button class="btnq" data-x style="margin-left:auto">Cancel</button><button class="btn" data-add>Add to cart</button></div>`;
+  // Marks and numbers are changed in place, so the grid keeps its scroll position.
   const draw = () => {
-    m.el.innerHTML = `<h2 class="h3" style="margin-bottom:12px">Add to cart</h2><div style="font-weight:700">${esc(s.name)}</div><div class="mut" style="font-size:13px;margin-bottom:14px">${rupees(s.price)}</div>
-      ${options.length ? `<label class="lbl">Color</label><div class="stack" style="gap:8px">${options.map(o => `<label class="opt${o.name === color ? ' on' : ''}" style="align-items:center"><input type="radio" name="col" value="${esc(o.name)}"${o.name === color ? ' checked' : ''}>${thumb(o.photo, 120, 56)}<b>${esc(o.name)}</b></label>`).join('')}</div>` : '<div class="mut" style="font-size:13px">This saree has no colors saved.</div>'}
-      <div style="display:flex;align-items:center;gap:14px;margin-top:16px"><span class="lbl" style="margin:0">Quantity</span><div class="qty"><button data-q="-1">&minus;</button><span>${qty}</span><button data-q="1">+</button></div></div>
-      <div class="row-end" style="margin-top:20px"><button class="btnq" data-x>Cancel</button><button class="btn" data-add>Add to cart</button></div>`;
-    m.el.querySelectorAll('[name=col]').forEach(r => r.onchange = () => { color = r.value; draw(); });
+    m.el.querySelectorAll('.cg-tile').forEach(b => { const on = tiles[b.dataset.i].name === color; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.querySelector('b').textContent = on ? '\u2713' : ''; });
+    m.el.querySelectorAll('[data-cols]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.cols) === columns));
+    const grid = m.el.querySelector('.cgrid');
+    if (grid) { grid.style.gridTemplateColumns = `repeat(${columns},minmax(0,1fr))`; m.el.querySelector('.cg-now').textContent = 'Color: ' + color; }
+    m.el.querySelector('.qty span').textContent = qty;
+  };
+  const pick = t => { color = t.name; draw(); };
+  m.el.querySelectorAll('.cg-tile').forEach(b => b.onclick = () => pick(tiles[b.dataset.i]));
+  m.el.querySelectorAll('.cg-exp').forEach(b => b.onclick = () => colorViewer(tiles, tiles[b.dataset.xI], t => t.name === color, pick));
+  m.el.querySelectorAll('[data-cols]').forEach(b => b.onclick = () => { columns = Number(b.dataset.cols); localStorage.setItem('saayu.colorColumns', String(columns)); draw(); });
     m.el.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { qty = Math.max(1, Math.min(99, qty + Number(b.dataset.q))); draw(); });
     m.el.querySelector('[data-x]').onclick = m.close;
     m.el.querySelector('[data-add]').onclick = async () => {
@@ -131,7 +204,6 @@ function addToCartDialog(s) {
         }
       }
     };
-  };
   draw();
 }
 
@@ -329,7 +401,7 @@ async function orderDetail(el, id) {
 
   function shipDialog() {
     let courier = '';
-    const couriers = ['DTDC', 'India Post', 'Delhivery'];
+    const couriers = ['India Post', 'Shree Anjani Courier'];
     const m = formDialog('Shipping details', `<label class="lbl">Courier</label><div style="display:flex;gap:8px;flex-wrap:wrap" id="cour">${[...couriers, 'Other'].map(c => `<button type="button" class="chip off" data-c="${c}">${c}</button>`).join('')}</div>
       <input class="inp" id="other" placeholder="Courier name" style="margin-top:10px;display:none"><label class="lbl" style="margin-top:14px">Tracking number</label><input class="inp" id="trk">`, 'Mark as shipped',
       async m => {

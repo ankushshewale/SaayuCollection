@@ -12,7 +12,7 @@ const ICONS = {
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
 };
 const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-const NAV = [['home', 'Home'], ['sarees', 'Sarees'], ['inbox', 'Saree Inbox'], ['orders', 'Orders'], ['cart', 'Cart'], ['customers', 'Customers'], ['wholesalers', 'Wholesalers'], ['settings', 'Settings']];
+const NAV = [['home', 'Home'], ['sarees', 'Catalogue'], ['inbox', 'Saree Inbox'], ['orders', 'Orders'], ['cart', 'Cart'], ['customers', 'Customers'], ['wholesalers', 'Wholesalers'], ['settings', 'Settings']];
 
 /** Escapes text for use inside HTML. Every value from the phone goes through this. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

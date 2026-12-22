@@ -49,7 +49,7 @@ import com.saayu.collection.ui.customers.CustomerDetailScreen
 import com.saayu.collection.ui.customers.CustomerEditScreen
 import com.saayu.collection.ui.customers.CustomersScreen
 import com.saayu.collection.ui.orders.InvoiceScreen
-import com.saayu.collection.ui.cart.AddToCartDialogContent
+import com.saayu.collection.ui.cart.AddToCartSheet
 import com.saayu.collection.ui.cart.CartScreen
 import com.saayu.collection.ui.cart.CheckoutScreen
 import androidx.compose.ui.window.DialogProperties
@@ -98,7 +98,7 @@ object Routes {
     const val TEMPLATE = "template/{id}"
     const val CART = "cart"
     const val CHECKOUT = "checkout"
-    const val ADD_TO_CART = "addToCart/{id}"
+    const val ADD_TO_CART = "addToCart/{id}?color={color}"
     const val CUSTOMER_DETAIL = "customer/{id}"
     const val CUSTOMER_EDIT = "customerEdit/{id}"
     const val ADDRESS_EDIT = "address/{id}/{addressId}"
@@ -120,7 +120,7 @@ object Routes {
     fun sareeCopy(id: Long) = "sareeCopy/$id"
     fun sareeDetail(id: Long) = "sareeDetail/$id"
     fun template(sareeId: Long) = "template/$sareeId"
-    fun addToCart(sareeId: Long) = "addToCart/$sareeId"
+    fun addToCart(sareeId: Long, color: String = "") = "addToCart/$sareeId?color=${android.net.Uri.encode(color)}"
     fun customer(id: Long) = "customer/$id"
     fun customerEdit(id: Long) = "customerEdit/$id"
     fun addressEdit(customerId: Long, addressId: Long) = "address/$customerId/$addressId"
@@ -183,7 +183,10 @@ fun AppNav(
                 val there = entry?.destination?.route == Routes.INBOX_DRAFT && entry.arguments?.getLong("id") == id
                 if (!there) nav.navigate(Routes.inboxDraft(id))
             },
-            onAddSareeNow = { nav.navigate(Routes.sareeEdit(0)) },
+            onAddSareeNow = {
+                container.addSareeWholesaler = 0
+                nav.navigate(Routes.sareeEdit(0))
+            },
         )
     }
     NavHost(navController = nav, startDestination = start) {
@@ -225,14 +228,16 @@ fun AppNav(
             TabScaffold(nav, Routes.HOME) { switcher ->
                 HomeScreen(
                     onSwitchWholesaler = switcher,
-                    onAddSaree = { nav.navigate(Routes.PASTE) },
+                    onAddSaree = {
+                        (appContext as SaayuApp).container.addSareeWholesaler = 0
+                        nav.navigate(Routes.PASTE)
+                    },
                     onNewOrder = { nav.navigate(Routes.CART) },
                     onOpenCart = { nav.navigate(Routes.CART) },
                     onOpenOrders = { filter ->
                         (appContext as SaayuApp).container.pendingOrderFilter = filter
                         navigateTab(nav, Routes.ORDERS)
                     },
-                    onOpenDues = { nav.navigate(Routes.STORAGE) },
                     onOpenSettings = { nav.navigate(Routes.STORAGE) },
                 )
             }
@@ -240,7 +245,6 @@ fun AppNav(
         composable(Routes.SAREES) {
             TabScaffold(nav, Routes.SAREES) { switcher ->
                 SareesScreen(
-                    onSwitchWholesaler = switcher,
                     onAddSaree = { nav.navigate(Routes.PASTE) },
                     onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
                     onOpenCart = { nav.navigate(Routes.CART) },
@@ -308,6 +312,7 @@ fun AppNav(
                 onCopy = { nav.navigate(Routes.sareeCopy(it)) },
                 onEditTemplate = { nav.navigate(Routes.template(it)) },
                 onNewOrder = { nav.navigate(Routes.addToCart(it)) },
+                onAddColor = { id, color -> nav.navigate(Routes.addToCart(id, color)) },
                 onOpenCart = { nav.navigate(Routes.CART) },
             )
         }
@@ -320,6 +325,7 @@ fun AppNav(
                 onBack = { nav.popBackStack() },
                 onBrowse = { navigateTab(nav, Routes.SAREES) },
                 onCheckout = { nav.navigate(Routes.CHECKOUT) },
+                onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
             )
         }
         composable(Routes.CHECKOUT) {
@@ -334,9 +340,10 @@ fun AppNav(
                 },
             )
         }
-        dialog(Routes.ADD_TO_CART, arguments = listOf(idArg), dialogProperties = DialogProperties(usePlatformDefaultWidth = false)) { entry ->
-            AddToCartDialogContent(
+        dialog(Routes.ADD_TO_CART, arguments = listOf(idArg, navArgument("color") { defaultValue = "" }), dialogProperties = DialogProperties(usePlatformDefaultWidth = false)) { entry ->
+            AddToCartSheet(
                 sareeId = entry.arguments?.getLong("id") ?: 0L,
+                startColor = entry.arguments?.getString("color").orEmpty(),
                 onDismiss = { nav.popBackStack() },
                 onViewCart = { nav.navigate(Routes.CART) { popUpTo(Routes.ADD_TO_CART) { inclusive = true } } },
             )
@@ -352,6 +359,7 @@ fun AppNav(
                 onInvoice = { nav.navigate(Routes.orderInvoice(it)) },
                 onEditPrices = { oid, confirm -> nav.navigate(Routes.orderPrices(oid, confirm)) },
                 onPayWholesaler = { nav.navigate(Routes.orderPayWholesaler(it)) },
+                onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
             )
         }
         composable(Routes.ORDER_INVOICE, arguments = listOf(idArg)) { entry ->
@@ -371,7 +379,10 @@ fun AppNav(
             PayWholesalerOrderScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable(Routes.ORDER_SHIP, arguments = listOf(idArg)) { entry ->
-            ShippingScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() })
+            ShippingScreen(
+                entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() },
+                onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
+            )
         }
         composable(Routes.CUSTOMER_DETAIL, arguments = listOf(idArg)) { entry ->
             CustomerDetailScreen(
@@ -386,10 +397,10 @@ fun AppNav(
                 },
             )
         }
-        composable(Routes.ADDRESS_EDIT, arguments = listOf(idArg, navArgument("addressId") { type = NavType.LongType })) { entry ->
+        dialog(Routes.ADDRESS_EDIT, arguments = listOf(idArg, navArgument("addressId") { type = NavType.LongType }), dialogProperties = DialogProperties(usePlatformDefaultWidth = false)) { entry ->
             com.saayu.collection.ui.customers.AddressEditScreen(entry.arguments?.getLong("id") ?: 0L, entry.arguments?.getLong("addressId") ?: 0L, onBack = { nav.popBackStack() })
         }
-        composable(Routes.CUSTOMER_EDIT, arguments = listOf(idArg)) { entry ->
+        dialog(Routes.CUSTOMER_EDIT, arguments = listOf(idArg), dialogProperties = DialogProperties(usePlatformDefaultWidth = false)) { entry ->
             val id = entry.arguments?.getLong("id") ?: 0L
             CustomerEditScreen(id, onBack = { nav.popBackStack() }, onSaved = { saved ->
                 if (id == 0L) nav.navigate(Routes.customer(saved)) { popUpTo(Routes.CUSTOMER_EDIT) { inclusive = true } }
@@ -433,7 +444,7 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 
 private val tabs = listOf(
     Tab(Routes.HOME, "Home", Icons.Filled.Home),
-    Tab(Routes.SAREES, "Sarees", Icons.Filled.Checkroom),
+    Tab(Routes.SAREES, "Catalogue", Icons.Filled.Checkroom),
     Tab(Routes.ORDERS, "Orders", Icons.Filled.ReceiptLong),
     Tab(Routes.CUSTOMERS, "Customers", Icons.Filled.People),
 )

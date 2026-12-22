@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +39,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -319,14 +320,15 @@ fun WholesalerSwitcherSheet(onDismiss: () -> Unit, onAdd: () -> Unit, onManage: 
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val total by vm.totalSarees.collectAsStateWithLifecycle()
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
         ) {
             Text("Choose wholesaler", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("Sarees and totals follow your choice.", color = Muted, fontSize = 13.sp)
+            Text("Home and Orders follow your choice.", color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
             SwitcherRow("All wholesalers", "$total sarees", currentId == 0L) {
                 vm.select(0L)

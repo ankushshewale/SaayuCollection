@@ -1,5 +1,5 @@
 'use strict';
-/* Sarees: list, detail, add and edit. */
+/* Catalogue: the filtered list, and saree detail, add and edit. */
 
 const TICK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
 const PLUS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
@@ -31,7 +31,12 @@ function addedOn(ms) {
   return `${d.getDate()} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][d.getMonth()]} ${d.getFullYear()}`;
 }
 
-const list = { all: [], q: '', filter: 'ALL', view: localStorage.getItem('saayu.view') || 'grid', sel: new Set(), wh: [] };
+/* The Catalogue keeps its own filters while the page is open in the browser; a reload starts fresh. */
+const noFilters = () => ({ q: '', wh: 0, status: '', types: [], colors: [], min: '', max: '', added: 'ANY', from: '', to: '' });
+const list = {
+  all: [], wh: [], basic: [], types: [], f: noFilters(), sort: 'new', view: localStorage.getItem('saayu.view') || 'grid',
+  sel: new Set(), open: null, at: 0, moreColors: false, addWh: 0,
+};
 
 function listCard(s) {
   const on = list.sel.has(s.id);
@@ -55,58 +60,265 @@ function listRow(s) {
     <div style="text-align:right"><span class="tick" data-tick="${s.id}" style="display:inline-flex;width:24px;height:24px;border-radius:7px;border:2px solid ${on ? 'var(--plum)' : '#C9B8C1'};background:${on ? 'var(--plum)' : '#fff'};color:#fff;align-items:center;justify-content:center">${on ? TICK : ''}</span></div></div>`;
 }
 
-function listFiltered() {
-  const q = list.q.trim().toLowerCase();
-  return list.all.filter(s => (list.filter === 'ALL' || s.status === list.filter) &&
-    (!q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q) || s.colors.some(c => c.toLowerCase().includes(q))));
+const STATUS_FILTERS = [['', 'All'], ['AVAILABLE', 'Available'], ['SOLD_OUT', 'Sold out'], ['NOT_POSTED', 'Not posted']];
+const ADDED = { ANY: 'Any time', TODAY: 'Today', WEEK: 'Last 7 days', MONTH: 'Last 30 days', CUSTOM: 'Custom' };
+const DROPS = [['wh', 'Wholesaler'], ['types', 'Type'], ['colors', 'Color'], ['price', 'Price'], ['added', 'Added']];
+const SORTS = { new: 'Newest first', low: 'Price: low to high', high: 'Price: high to low', name: 'Name A to Z' };
+
+/** The day in the laptop's time zone as 2026-12-23, so days compare as text. */
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const priceWrong = f => f.min !== '' && f.max !== '' && Number(f.min) > Number(f.max);
+const datesWrong = f => f.added === 'CUSTOM' && f.from !== '' && f.to !== '' && f.from > f.to;
+/** True when this filter is narrowing the list. The rules are the phone's (CatalogueFilter.kt). */
+function filterOn(f, part) {
+  if (part === 'q') return f.q.trim() !== '';
+  if (part === 'wh') return f.wh !== 0;
+  if (part === 'status') return f.status !== '';
+  if (part === 'types' || part === 'colors') return f[part].length > 0;
+  if (part === 'price') return !priceWrong(f) && (f.min !== '' || f.max !== '');
+  return f.added !== 'ANY' && !datesWrong(f) && (f.added !== 'CUSTOM' || f.from !== '' || f.to !== '');
+}
+/** All filters must pass; within types or colors any one is enough. skip leaves one out, for its own counts. */
+function matches(s, f, skip) {
+  const q = f.q.trim().toLowerCase();
+  if (q && ![s.name, s.code, ...s.colors].some(t => t.toLowerCase().includes(q))) return false;
+  const on = part => part !== skip && filterOn(f, part);
+  if (on('wh') && s.wholesalerId !== f.wh) return false;
+  if (on('status') && s.status !== f.status) return false;
+  if (on('types') && !s.types.some(t => f.types.includes(t))) return false;
+  if (on('colors') && !s.colorKeys.some(c => f.colors.includes(c))) return false;
+  if (on('price') && ((f.min !== '' && s.price < Number(f.min)) || (f.max !== '' && s.price > Number(f.max)))) return false;
+  if (on('added')) {
+    if (!(s.createdAt > 0)) return false;
+    const day = dayKey(new Date(s.createdAt)), now = new Date();
+    const back = n => dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+    const first = f.added === 'TODAY' ? back(0) : f.added === 'WEEK' ? back(6) : f.added === 'MONTH' ? back(29) : f.from;
+    const last = f.added === 'CUSTOM' ? f.to : back(0);
+    if ((first && day < first) || (last && day > last)) return false;
+  }
+  return true;
+}
+function listShown() {
+  const by = { low: (a, b) => a.price - b.price, high: (a, b) => b.price - a.price, name: (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) };
+  const out = list.all.filter(s => matches(s, list.f));
+  return by[list.sort] ? out.sort(by[list.sort]) : out;
+}
+const countFor = (part, test) => list.all.filter(s => matches(s, list.f, part) && test(s)).length;
+
+/** A removable note for each filter that is on. */
+function filterTags() {
+  const f = list.f, shortDay = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '\u2026';
+  const text = {
+    q: () => `\u201C${f.q.trim()}\u201D`,
+    wh: () => (list.wh.find(w => w.id === f.wh) || {}).name || 'Wholesaler',
+    status: () => STATUS_FILTERS.find(x => x[0] === f.status)[1],
+    types: () => f.types.join(' or '),
+    colors: () => f.colors.join(' or '),
+    price: () => f.min !== '' && f.max !== '' ? `${rupees(f.min)} to ${rupees(f.max)}` : f.min !== '' ? 'From ' + rupees(f.min) : 'Up to ' + rupees(f.max),
+    added: () => f.added === 'CUSTOM' ? `${shortDay(f.from)} to ${shortDay(f.to)}` : ADDED[f.added],
+  };
+  const on = Object.keys(text).filter(k => filterOn(f, k));
+  return on.map(k => { const t = esc(text[k]()); return `<button class="tag" data-drop="${k}" aria-label="Remove ${t}">${t} &times;</button>`; }).join('') +
+    (on.length ? '<button class="linkbtn" data-clear>Clear all</button>' : '');
+}
+function dropFilter(part) {
+  const fresh = noFilters();
+  if (part === 'price') { list.f.min = ''; list.f.max = ''; }
+  else if (part === 'added') { list.f.added = 'ANY'; list.f.from = ''; list.f.to = ''; }
+  else list.f[part] = fresh[part];
+  if (part === 'q') { const q = document.getElementById('q'); if (q) q.value = ''; }
+}
+function clearFilters() {
+  list.f = noFilters();
+  const q = document.getElementById('q'); if (q) q.value = '';
 }
 
+/** What is inside the open dropdown. */
+function popHtml(part) {
+  const f = list.f;
+  const chip = (on, value, html) => `<button class="chip${on ? ' picked' : ' off'}" data-pick="${esc(value)}" aria-pressed="${on}">${html}</button>`;
+  const row = html => `<div class="wraprow">${html}</div>`;
+  if (part === 'wh') return row(chip(!f.wh, 0, 'All wholesalers') + list.wh.map(w => chip(f.wh === w.id, w.id, `${esc(w.name)} ${countFor('wh', s => s.wholesalerId === w.id)}`)).join(''));
+  if (part === 'types') return row(list.types.filter(t => f.types.includes(t) || list.all.some(s => s.types.includes(t)))
+    .map(t => chip(f.types.includes(t), t, `${esc(t)} ${countFor('types', s => s.types.includes(t))}`)).join(''));
+  if (part === 'colors') {
+    const present = new Set([...list.all.flatMap(s => s.colorKeys), ...f.colors]);
+    const main = [...list.basic, 'No color saved'].filter(c => present.has(c));
+    const more = [...present].filter(c => !main.includes(c)).sort();
+    const open = list.moreColors || f.colors.some(c => more.includes(c));
+    const colors = keys => row(keys.map(c => chip(f.colors.includes(c), c, `${esc(c)} ${countFor('colors', s => s.colorKeys.includes(c))}`)).join(''));
+    return colors(main) + (more.length ? `<button class="linkbtn" data-more>${open ? 'Fewer colors' : 'More colors'}</button>${open ? colors(more) : ''}` : '');
+  }
+  if (part === 'price') return `<div class="mut" style="font-size:13px;margin-bottom:8px">Selling price in rupees. Leave a box empty for no limit.</div>
+    <div class="pair"><input class="inp" id="fmin" inputmode="numeric" placeholder="Min" aria-label="Minimum price" value="${esc(f.min)}"><span>to</span><input class="inp" id="fmax" inputmode="numeric" placeholder="Max" aria-label="Maximum price" value="${esc(f.max)}"></div>
+    <div class="err" id="ferr">${priceWrong(f) ? 'Minimum is above maximum, so price is not applied.' : ''}</div>`;
+  return row(Object.entries(ADDED).map(([k, label]) => chip(f.added === k, k, label)).join('')) + (f.added === 'CUSTOM' ? `<div class="pair" style="margin-top:10px"><input class="inp" type="date" id="ffrom" aria-label="From date" value="${esc(f.from)}"><span>to</span><input class="inp" type="date" id="fto" aria-label="To date" value="${esc(f.to)}"></div>
+    <div class="err" id="ferr">${datesWrong(f) ? 'The From date is after the To date, so dates are not applied.' : ''}</div>` : '');
+}
+
+/** Everything but the open dropdown, so typing in it is never interrupted. */
 function listDraw(el) {
-  const shown = listFiltered();
-  const count = st => list.all.filter(s => s.status === st).length;
-  const chip = (k, label, n) => `<button class="chip${list.filter === k ? '' : ' off'}" data-f="${k}" style="${list.filter === k ? 'background:var(--plum);color:#fff' : ''}">${label} ${n}</button>`;
-  const selected = [...list.sel].filter(id => list.all.some(s => s.id === id));
-  list.sel = new Set(selected);
-  const bar = selected.length ? `<div class="bar"><b>${selected.length} selected</b><a href="#" data-all style="font-size:14px;font-weight:600">Select all ${shown.length}</a><a href="#" data-none style="font-size:14px;font-weight:600">Clear</a><div class="grow"></div>
-      <a class="btn2" href="/api/status-zip?ids=${selected.join(',')}" download>Download ${selected.length} for Status</a><button class="btn2" data-sold>Mark sold</button></div>` : '';
-  const body = !list.all.length
+  if (!el.querySelector('.cat')) {
+    el.innerHTML = `<div class="cat"><div class="filters"><div id="fStatus"></div><div id="fDrops">${DROPS.map(([k, label]) =>
+      `<div class="dd"><button class="ddb" data-dd="${k}" aria-haspopup="true" aria-expanded="false">${label} &#9662;</button></div>`).join('')}</div></div>
+      <div class="strip" id="fStrip"></div><div id="fBar"></div><div id="fBody"></div></div>`;
+    el.querySelectorAll('[data-dd]').forEach(b => b.onclick = () => (list.open === b.dataset.dd ? closePop(true) : openPop(el, b.dataset.dd)));
+  }
+  const $ = q => el.querySelector(q);
+  const focused = document.activeElement?.closest?.('#fStatus [data-status-f]')?.dataset.statusF;
+  const shown = listShown();
+  $('#fStatus').innerHTML = STATUS_FILTERS.map(([k, label]) =>
+    `<button class="chip${list.f.status === k ? ' picked' : ' off'}" data-status-f="${k}" aria-pressed="${list.f.status === k}">${label} ${countFor('status', s => !k || s.status === k)}</button>`).join('');
+  if (focused !== undefined) $(`[data-status-f="${focused}"]`).focus({ preventScroll: true });
+  el.querySelectorAll('[data-dd]').forEach(b => b.classList.toggle('on', filterOn(list.f, b.dataset.dd)));
+  $('#fStrip').innerHTML = `<span class="count">Showing ${shown.length} of ${list.all.length} saree${list.all.length === 1 ? '' : 's'}</span>${filterTags()}<span class="grow"></span>
+    <select class="sortsel" aria-label="Sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}"${list.sort === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    <div class="views">${['grid', 'list'].map(v => `<button data-v="${v}" class="${list.view === v ? 'on' : ''}" aria-pressed="${list.view === v}">${v === 'grid' ? 'Grid' : 'List'}</button>`).join('')}</div>`;
+
+  // Only sarees that are listed are ever downloaded or marked sold.
+  for (const id of list.sel) if (!list.all.some(s => s.id === id)) list.sel.delete(id);
+  const chosen = shown.filter(s => list.sel.has(s.id)).map(s => s.id);
+  const hidden = list.sel.size - chosen.length;
+  $('#fBar').innerHTML = list.sel.size ? `<div class="bar"><b>${chosen.length} selected</b>${hidden ? `<span class="mut" style="font-size:13px">${hidden} hidden by filters, not included</span>` : ''}<a href="#" data-all style="font-size:14px;font-weight:600">Select all ${shown.length}</a><a href="#" data-none style="font-size:14px;font-weight:600">Clear</a><div class="grow"></div>
+      ${chosen.length ? `<a class="btn2" data-zip href="/api/status-zip?ids=${chosen.join(',')}" download>Download ${chosen.length} for Status</a><button class="btn2" data-sold>Mark sold</button>` : ''}</div>` : '';
+  $('#fBody').innerHTML = !list.all.length
     ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No sarees yet</h2><p class="mut" style="margin:0 0 16px">Click Add saree to add your first one.</p><a class="btn" href="#/sarees/new">${PLUS}Add saree</a></div>`
-    : !shown.length ? `<div class="card mut" style="text-align:center;padding:32px">No sarees match your search.</div>`
+    : !shown.length ? `<div class="card mut" style="text-align:center;padding:32px">No sarees match these filters.<br><button class="linkbtn" data-clear>Clear all</button></div>`
     : list.view === 'grid' ? `<div class="grid">${shown.map(listCard).join('')}</div>` : `<div class="slist">${shown.map(listRow).join('')}</div>`;
-  el.innerHTML = `<div class="tabs">${chip('ALL', 'All', list.all.length)}${chip('AVAILABLE', 'Available', count('AVAILABLE'))}${chip('SOLD_OUT', 'Sold out', count('SOLD_OUT'))}${chip('NOT_POSTED', 'Not posted', count('NOT_POSTED'))}
-    <div class="grow"></div><div style="display:flex;border:1px solid #D9CBD2;border-radius:10px;overflow:hidden;background:#fff">
-      <button data-v="grid" class="tb" style="width:auto;padding:0 12px;border:0;border-radius:0;${list.view === 'grid' ? 'background:var(--blush);color:var(--plum)' : ''}">Grid</button>
-      <button data-v="list" class="tb" style="width:auto;padding:0 12px;border:0;border-radius:0;${list.view === 'list' ? 'background:var(--blush);color:var(--plum)' : ''}">List</button></div></div>${bar}${body}`;
-  el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { list.filter = b.dataset.f; listDraw(el); });
-  el.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { list.view = b.dataset.v; localStorage.setItem('saayu.view', list.view); listDraw(el); });
+
+  const redraw = () => { listDraw(el); if (list.open) drawPop(el); };
+  el.querySelectorAll('[data-status-f]').forEach(b => b.onclick = () => { closePop(); list.f.status = b.dataset.statusF; redraw(); });
+  el.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => { closePop(); dropFilter(b.dataset.drop); redraw(); });
+  el.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => { closePop(); clearFilters(); redraw(); });
+  $('.sortsel').onchange = e => { list.sort = e.target.value; redraw(); $('.sortsel').focus(); };
+  el.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { list.view = b.dataset.v; localStorage.setItem('saayu.view', list.view); redraw(); });
   el.querySelectorAll('[data-tick]').forEach(t => t.onclick = e => { e.stopPropagation(); const id = Number(t.dataset.tick); list.sel.has(id) ? list.sel.delete(id) : list.sel.add(id); listDraw(el); });
   el.querySelectorAll('[data-id]').forEach(c => c.onclick = () => { location.hash = '#/sarees/' + c.dataset.id; });
-  const all = el.querySelector('[data-all]'); if (all) all.onclick = e => { e.preventDefault(); shown.forEach(s => list.sel.add(s.id)); listDraw(el); };
-  const none = el.querySelector('[data-none]'); if (none) none.onclick = e => { e.preventDefault(); list.sel.clear(); listDraw(el); };
-  const sold = el.querySelector('[data-sold]');
+  const all = $('[data-all]'); if (all) all.onclick = e => { e.preventDefault(); shown.forEach(s => list.sel.add(s.id)); listDraw(el); };
+  const none = $('[data-none]'); if (none) none.onclick = e => { e.preventDefault(); list.sel.clear(); listDraw(el); };
+  const zip = $('[data-zip]'); if (zip) zip.onclick = () => setTimeout(() => { list.sel.clear(); listDraw(el); }, 0);
+  const sold = $('[data-sold]');
   if (sold) sold.onclick = async () => {
-    if (!await confirmBox('Mark as sold out?', `${selected.length} saree${selected.length > 1 ? 's' : ''} will be marked sold out.`, 'Mark sold')) return;
-    try { const r = await api('/api/sarees/mark-sold', { method: 'POST', json: { ids: selected } }); toast(`${r.changed} marked sold out`); list.sel.clear(); await listLoad(el); }
+    if (!await confirmBox('Mark as sold out?', `${chosen.length} saree${chosen.length > 1 ? 's' : ''} will be marked sold out.`, 'Mark sold')) return;
+    try { const r = await api('/api/sarees/mark-sold', { method: 'POST', json: { ids: chosen } }); toast(`${r.changed} marked sold out`); list.sel.clear(); await listLoad(el); }
     catch (e) { toast(e.message, true); }
   };
+  // Where the list sits now; an open dropdown closes as soon as it moves from here.
+  list.at = el.scrollTop;
 }
 
+/* ---- the dropdowns ---- */
+function openPop(el, part) {
+  closePop();
+  list.open = part;
+  const btn = el.querySelector(`[data-dd="${part}"]`);
+  btn.setAttribute('aria-expanded', 'true');
+  btn.insertAdjacentHTML('afterend', `<div class="pop scroll" role="group" aria-label="${btn.textContent.replace('\u25BE', '').trim()}"></div>`);
+  drawPop(el);
+}
+function drawPop(el) {
+  const pop = el.querySelector('.pop');
+  if (!pop) return;
+  const part = list.open, top = pop.scrollTop;
+  const had = pop.contains(document.activeElement) ? document.activeElement.dataset.pick : undefined;
+  const hadMore = pop.contains(document.activeElement) && document.activeElement.hasAttribute('data-more');
+  pop.innerHTML = popHtml(part);
+  // Kept inside the list area, and never taller than the room below its button.
+  pop.style.right = '0px';
+  const box = el.getBoundingClientRect(), r = pop.getBoundingClientRect();
+  if (r.left < box.left + 8) pop.style.right = -(box.left + 8 - r.left) + 'px';
+  pop.style.maxHeight = Math.max(120, Math.min(360, box.bottom - r.top - 10)) + 'px';
+  pop.scrollTop = top;
+  if (had !== undefined) [...pop.querySelectorAll('[data-pick]')].find(b => b.dataset.pick === had)?.focus({ preventScroll: true });
+  if (hadMore) pop.querySelector('[data-more]')?.focus({ preventScroll: true });
+  const redraw = () => { listDraw(el); drawPop(el); };
+  pop.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+    const v = b.dataset.pick;
+    if (part === 'wh') list.f.wh = Number(v);
+    else if (part === 'added') { list.f.added = v; if (v !== 'CUSTOM') { list.f.from = ''; list.f.to = ''; } }
+    else list.f[part] = list.f[part].includes(v) ? list.f[part].filter(x => x !== v) : [...list.f[part], v];
+    redraw();
+  });
+  const more = pop.querySelector('[data-more]');
+  if (more) more.onclick = () => { list.moreColors = !list.moreColors; drawPop(el); };
+  const bind = (id, event, key, clean, error) => {
+    const input = pop.querySelector(id);
+    if (input) input.addEventListener(event, () => {
+      list.f[key] = clean(input.value);
+      if (input.value !== list.f[key]) input.value = list.f[key];
+      listDraw(el);
+      pop.querySelector('#ferr').textContent = error();
+    });
+  };
+  const digits = v => v.replace(/\D/g, '').slice(0, 7);
+  const priceError = () => priceWrong(list.f) ? 'Minimum is above maximum, so price is not applied.' : '';
+  const dateError = () => datesWrong(list.f) ? 'The From date is after the To date, so dates are not applied.' : '';
+  bind('#fmin', 'input', 'min', digits, priceError);
+  bind('#fmax', 'input', 'max', digits, priceError);
+  bind('#ffrom', 'input', 'from', v => v, dateError);
+  bind('#fto', 'input', 'to', v => v, dateError);
+}
+/** Removes only the dropdown, so a scroll in progress is not interrupted. */
+function closePop(refocus) {
+  const part = list.open;
+  if (!part) return;
+  list.open = null;
+  const btn = document.querySelector(`[data-dd="${part}"]`), pop = document.querySelector('.cat .pop');
+  const inside = pop && pop.contains(document.activeElement);
+  if (pop) pop.remove();
+  if (btn) { btn.setAttribute('aria-expanded', 'false'); if (refocus || inside) btn.focus({ preventScroll: true }); }
+}
+/** A scroll inside the dropdown stays inside it; a scroll anywhere else closes it. So do Escape and a click outside. */
+(function watchDropdowns() {
+  let y = 0;
+  function moved(e, step) {
+    if (!list.open) return;
+    const pop = e.target.closest && e.target.closest('.cat .pop');
+    if (!pop) return closePop();
+    const max = pop.scrollHeight - pop.clientHeight;
+    if (e.cancelable && ((step < 0 && pop.scrollTop <= 0) || (step > 0 && pop.scrollTop >= max - 1))) e.preventDefault();
+  }
+  window.addEventListener('wheel', e => { if (!e.ctrlKey) moved(e, e.deltaY || e.deltaX); }, { passive: false, capture: true });
+  window.addEventListener('touchstart', e => { y = e.touches[0].clientY; }, { passive: true, capture: true });
+  window.addEventListener('touchmove', e => { const now = e.touches[0].clientY; moved(e, y - now); y = now; }, { passive: false, capture: true });
+  // A dragged scrollbar or the keyboard moving the list.
+  document.getElementById('content').addEventListener('scroll', e => { if (Math.abs(e.target.scrollTop - list.at) > 1) closePop(); });
+  window.addEventListener('resize', () => closePop());
+  window.addEventListener('hashchange', () => closePop());
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.cat .dd')) closePop(); }, true);
+  document.addEventListener('keydown', e => {
+    if (!list.open) return;
+    if (e.key === 'Escape') { e.preventDefault(); return closePop(true); }
+    const pop = e.target.closest('.cat .pop');
+    if (!pop || e.target.matches('input')) return;
+    const by = { ArrowDown: 40, ArrowUp: -40, PageDown: 200, PageUp: -200, Home: -1e5, End: 1e5 }[e.key];
+    if (by) { e.preventDefault(); pop.scrollTop += by; }
+  });
+  document.addEventListener('focusout', e => {
+    const dd = e.target.closest && e.target.closest('.cat .dd');
+    if (dd && e.relatedTarget && !dd.contains(e.relatedTarget)) closePop();
+  });
+})();
+
 async function listLoad(el) {
-  list.all = (await api('/api/sarees?w=' + store.wholesaler)).sarees;
+  const r = await api('/api/sarees?w=0');
+  list.all = r.sarees; list.basic = r.basicColors; list.types = r.allTypes;
   listDraw(el);
+  if (list.open && !el.querySelector('.pop input:focus')) drawPop(el);
 }
 
 page('sarees', {
-  title: 'Sarees', crumb: '',
+  title: 'Catalogue', crumb: '',
   async render(el, args) {
+    list.open = null;
     if (args[0] === 'new') return formPage(el, 0);
     if (args[0]) return args[1] === 'edit' ? formPage(el, Number(args[0])) : detailPage(el, Number(args[0]));
     list.wh = await wholesalers(true);
-    if (store.wholesaler && !list.wh.some(w => w.id === store.wholesaler)) store.wholesaler = 0;
-    const opts = [`<option value="0">All wholesalers</option>`].concat(list.wh.map(w => `<option value="${w.id}"${w.id === store.wholesaler ? ' selected' : ''}>${esc(w.name)}</option>`)).join('');
-    setTop({ title: 'Sarees', actions: `<div class="srch">${SEARCH}<input id="q" placeholder="Search name, code or color" value="${esc(list.q)}"></div><select class="pill" id="wsel" aria-label="Wholesaler">${opts}</select><a class="btn" href="#/sarees/new">${PLUS}Add saree</a>` });
-    document.getElementById('q').oninput = e => { list.q = e.target.value; listDraw(el); };
-    document.getElementById('wsel').onchange = async e => { store.wholesaler = Number(e.target.value); list.sel.clear(); await listLoad(el); };
+    if (list.f.wh && !list.wh.some(w => w.id === list.f.wh)) list.f.wh = 0;
+    setTop({ title: 'Catalogue', actions: `<div class="srch">${SEARCH}<input id="q" placeholder="Search name, code or color" value="${esc(list.f.q)}"></div><a class="btn" id="add" href="#/sarees/new">${PLUS}Add saree</a>` });
+    document.getElementById('q').oninput = e => { list.f.q = e.target.value; listDraw(el); };
+    // A saree added from here starts with the wholesaler being looked at, if one is chosen.
+    document.getElementById('add').onclick = () => { list.addWh = list.f.wh; };
     pages.sarees.refresh = () => listLoad(el);
     await listLoad(el);
   },
@@ -148,11 +360,11 @@ function colorGroups(photos, colors) {
 async function detailPage(el, id) {
   let s, shot = 0, askPosted = false, showHist = false, pick = null, rowAt = 0;
   const load = async () => { s = await api('/api/sarees/' + id); };
-  try { await load(); } catch (e) { el.innerHTML = `<div class="card"><h2 class="h3">Saree not found</h2><p class="mut" style="margin:0 0 14px">It may have been deleted on the phone.</p><a class="btn2" href="#/sarees">Back to sarees</a></div>`; setTop({ crumb: '<a href="#/sarees" style="text-decoration:none">Sarees</a>', title: 'Saree' }); return; }
+  try { await load(); } catch (e) { el.innerHTML = `<div class="card"><h2 class="h3">Saree not found</h2><p class="mut" style="margin:0 0 14px">It may have been deleted on the phone.</p><a class="btn2" href="#/sarees">Back to Catalogue</a></div>`; setTop({ crumb: '<a href="#/sarees" style="text-decoration:none">Catalogue</a>', title: 'Saree' }); return; }
 
   const draw = async () => {
     setTop({
-      crumb: `<a href="#/sarees" style="text-decoration:none">Sarees</a> / ${esc(s.code || s.name)}`, title: s.name,
+      crumb: `<a href="#/sarees" style="text-decoration:none">Catalogue</a> / ${esc(s.code || s.name)}`, title: s.name,
       actions: `<button class="btn" id="addCart">Add to cart</button><a class="btn2" href="#/sarees/${id}/edit">Edit saree</a><button class="btn2" id="copyTo">Copy to another wholesaler</button><button class="btnq" id="del" style="color:var(--bad)">Delete</button>`,
     });
     const photoOf = c => s.photos.indexOf(c.photoPath);
@@ -321,11 +533,12 @@ async function formPage(el, id) {
   let marginTouched = false, dirty = false, shot = 0, busy = 0, vidBusy = 0, uploading = [], saving = false, saveError = '', fromMessage = false;
   if (id) {
     let d;
-    try { d = await api('/api/sarees/' + id); } catch (e) { el.innerHTML = '<div class="card"><h2 class="h3">Saree not found</h2><a class="btn2" href="#/sarees">Back to sarees</a></div>'; setTop({ title: 'Edit saree' }); return; }
+    try { d = await api('/api/sarees/' + id); } catch (e) { el.innerHTML = '<div class="card"><h2 class="h3">Saree not found</h2><a class="btn2" href="#/sarees">Back to Catalogue</a></div>'; setTop({ title: 'Edit saree' }); return; }
     Object.assign(f, { rev: d.rev, wholesalerId: d.wholesalerId, name: d.name, code: d.code, price: String(d.wholesalePrice), margin: String(d.margin), status: d.status, notes: d.notes, photos: d.photos, videos: d.videos || [], colors: d.colors.map(c => ({ name: c.name, hex: c.hex, source: c.source, photoPath: c.photoPath })) });
     marginTouched = true;
   } else {
-    const wh = store.wholesaler && whs.some(w => w.id === store.wholesaler) ? whs.find(w => w.id === store.wholesaler) : whs[0];
+    const wh = whs.find(w => w.id === list.addWh) || whs.find(w => w.id === store.wholesaler) || whs[0];
+    list.addWh = 0;
     f.wholesalerId = wh.id; f.margin = String(wh.defaultMargin);
   }
   const wname = () => (whs.find(w => w.id === f.wholesalerId) || {}).name || '';
@@ -333,7 +546,7 @@ async function formPage(el, id) {
   const markDirty = () => { dirty = true; };
 
   const drawTop = () => setTop({
-    crumb: `<a href="#/sarees" style="text-decoration:none">Sarees</a> / ${id ? 'Edit saree' : 'New saree'}`, title: id ? 'Edit saree' : 'New saree',
+    crumb: `<a href="#/sarees" style="text-decoration:none">Catalogue</a> / ${id ? 'Edit saree' : 'New saree'}`, title: id ? 'Edit saree' : 'New saree',
     actions: `${whs.length > 1 ? `<select class="pill" id="fw" aria-label="Wholesaler">${whs.map(w => `<option value="${w.id}"${w.id === f.wholesalerId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>` : `<span class="pill">${esc(wname())}</span>`}
       <a class="btnq" href="#/sarees${id ? '/' + id : ''}" id="cancel">Cancel</a>${id ? '' : '<button class="btn2" id="saveNext">Save and add next</button>'}<button class="btn" id="save">${id ? 'Save changes' : 'Save saree'}</button>`,
   });

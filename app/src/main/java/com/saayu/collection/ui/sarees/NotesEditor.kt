@@ -94,9 +94,15 @@ private fun ToolButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** Shows text with WhatsApp styles applied. List and quote starts are shown as typed. */
 @Composable
-fun MarkupText(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+fun MarkupText(
+    text: String,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+    /** Told whether the text was cut off at [maxLines]. */
+    onOverflow: (Boolean) -> Unit = {},
+) {
     val styled = remember(text) { toAnnotated(text) }
-    Text(styled, modifier = modifier, color = MaterialTheme.colorScheme.onSurface, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    Text(styled, modifier = modifier, color = MaterialTheme.colorScheme.onSurface, maxLines = maxLines, onTextLayout = { onOverflow(it.hasVisualOverflow) }, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 private fun toAnnotated(text: String): AnnotatedString {

@@ -18,7 +18,7 @@ import com.saayu.collection.domain.PastedCustomer
 
 /** Reads the copied text (Name, Mobile, Address, Taluka, District, State, Pin code) and hands over what it found. */
 @Composable
-fun PasteDetailsButton(modifier: Modifier = Modifier, onPasted: (PastedCustomer) -> Unit) {
+fun PasteDetailsButton(modifier: Modifier = Modifier, label: String = "Paste customer details", onPasted: (PastedCustomer) -> Unit) {
     val context = LocalContext.current
     OutlinedButton(
         onClick = {
@@ -33,5 +33,5 @@ fun PasteDetailsButton(modifier: Modifier = Modifier, onPasted: (PastedCustomer)
             }
         },
         modifier = modifier.fillMaxWidth().height(48.dp),
-    ) { Text("Paste customer details", fontWeight = FontWeight.SemiBold) }
+    ) { Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }

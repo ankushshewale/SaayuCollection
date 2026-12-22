@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.customers
 
+import com.saayu.collection.ui.FormSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -88,35 +89,34 @@ fun AddressEditScreen(customerId: Long, addressId: Long, onBack: () -> Unit) {
     val vm = appViewModel(key = "address-$customerId-$addressId") { AddressEditViewModel(it, customerId, addressId) }
     val form by vm.form.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
-    Scaffold(
-        topBar = { BackTopBar(if (addressId == 0L) "New address" else "Edit address", onBack) },
-        bottomBar = {
-            Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                Button(onClick = { vm.save(onBack) }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Save address", fontWeight = FontWeight.SemiBold) }
-            }
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PasteDetailsButton { vm.paste(it) }
-            Field("Name of this address", form.label, { v -> vm.change { it.copy(label = v) } }, supportingText = "For example Home, Office, Mother's house")
-            Field("Receiver name", form.receiverName, { v -> vm.change { it.copy(receiverName = v) } }, supportingText = "Who receives the parcel. The courier and wholesaler see this.")
-            Field("Receiver mobile", form.receiverMobile, { v -> vm.change { it.copy(receiverMobile = digitsOnly(v)) } }, keyboardType = KeyboardType.Phone)
-            Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 3)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Field("City / Village", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))
-                Field("Taluka", form.taluka, { v -> vm.change { it.copy(taluka = v) } }, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Field("District", form.district, { v -> vm.change { it.copy(district = v) } }, Modifier.weight(1f))
-                Field("State", form.state, { v -> vm.change { it.copy(state = v) } }, Modifier.weight(1f))
-            }
-            Field("Pincode", form.pincode, { v -> vm.change { it.copy(pincode = digitsOnly(v)) } }, Modifier.fillMaxWidth(), KeyboardType.Number)
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(checked = form.isDefault, onCheckedChange = { v -> vm.change { it.copy(isDefault = v) } })
-                Text("Use this address first when placing orders")
-            }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-            Text("Changing an address later does not change orders already placed.", color = Muted, fontSize = 12.sp)
+    FormSheet(
+        title = if (addressId == 0L) "New address" else "Edit address",
+        button = "Save address",
+        onButton = { vm.save(onBack) },
+        onDismiss = onBack,
+    ) {
+        PasteDetailsButton(label = "Paste details") { vm.paste(it) }
+        Field("Name of this address", form.label, { v -> vm.change { it.copy(label = v) } }, supportingText = "For example Home, Office, Mother's house")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("Receiver name", form.receiverName, { v -> vm.change { it.copy(receiverName = v) } }, Modifier.weight(1f))
+            Field("Receiver mobile", form.receiverMobile, { v -> vm.change { it.copy(receiverMobile = digitsOnly(v)) } }, Modifier.weight(1f), KeyboardType.Phone)
         }
+        Text("The receiver is who gets the parcel. The courier and wholesaler see this.", color = Muted, fontSize = 12.sp)
+        Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 2)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("City / Village", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))
+            Field("Taluka", form.taluka, { v -> vm.change { it.copy(taluka = v) } }, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("District", form.district, { v -> vm.change { it.copy(district = v) } }, Modifier.weight(1f))
+            Field("State", form.state, { v -> vm.change { it.copy(state = v) } }, Modifier.weight(1f))
+        }
+        Field("Pincode", form.pincode, { v -> vm.change { it.copy(pincode = digitsOnly(v)) } }, Modifier.fillMaxWidth(), KeyboardType.Number)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(checked = form.isDefault, onCheckedChange = { v -> vm.change { it.copy(isDefault = v) } })
+            Text("Use this address first when placing orders")
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        Text("Changing an address later does not change orders already placed.", color = Muted, fontSize = 12.sp)
     }
 }

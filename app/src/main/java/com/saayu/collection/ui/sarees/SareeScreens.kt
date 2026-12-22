@@ -1,18 +1,19 @@
 package com.saayu.collection.ui.sarees
 
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.ui.viewinterop.AndroidView
 import com.saayu.collection.data.SareeVideo
 import com.saayu.collection.data.VideoStore
+import com.saayu.collection.ui.colorTiles
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.graphics.luminance
@@ -46,6 +47,9 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Share
@@ -86,8 +90,6 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -116,7 +118,6 @@ import com.saayu.collection.domain.CustomerMessage
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
 import com.saayu.collection.ui.Field
-import com.saayu.collection.ui.SareeStatusPill
 import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.digitsOnly
 import com.saayu.collection.ui.theme.Blush
@@ -143,11 +144,13 @@ fun WholesalerChip(name: String, onClick: () -> Unit) {
     }
 }
 
-/** The Sarees tab: search, sort, a list or grid of photos with the price on them, and bulk selection. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/**
+ * The Catalogue tab: search, a chip for each filter, a list or grid of photos with the price on them, and bulk
+ * selection. Search and chips slide away while scrolling down and come back on scrolling up.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SareesScreen(
-    onSwitchWholesaler: () -> Unit,
     onAddSaree: () -> Unit,
     onOpenSaree: (Long) -> Unit,
     onOpenCart: () -> Unit = {},
@@ -155,10 +158,11 @@ fun SareesScreen(
 ) {
     val vm = appViewModel { SareesViewModel(it) }
     val sarees by vm.sarees.collectAsStateWithLifecycle()
-    val name by vm.wholesalerName.collectAsStateWithLifecycle()
-    val query by vm.query.collectAsStateWithLifecycle()
+    val filters by vm.filters.collectAsStateWithLifecycle()
+    val items by vm.items.collectAsStateWithLifecycle()
+    val wholesalers by vm.wholesalers.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
-    val total by vm.totalCount.collectAsStateWithLifecycle()
+    val total = items.size
     val covers by vm.covers.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -173,26 +177,51 @@ fun SareesScreen(
     }
     val chosen = selected.filter { id -> sarees.any { it.id == id } }.toSet()
     val selecting = chosen.isNotEmpty()
+    // Selected earlier but no longer listed: never included in Share or Mark sold.
+    val hiddenSelected = selected.count { id -> id !in chosen && items.any { it.saree.id == id } }
 
+    var sheet by remember { mutableStateOf<com.saayu.collection.domain.CatalogueFilter.Part?>(null) }
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    var searching by remember { mutableStateOf(false) }
+    var searchOpened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // Text left in the box keeps it open, so nothing filters the list out of sight.
+    val searchOpen = searchOpened || filters.query.isNotEmpty()
+    var focusSearch by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboardUp = WindowInsets.isImeVisible
+    val header = rememberHidingHeader(grid, hold = sheet != null || (searching && keyboardUp) || selecting)
+    val activeCount = com.saayu.collection.domain.CatalogueFilter.Part.entries.count { filters.isOn(it) } +
+        if (filters.query.isBlank()) 0 else 1
+
+    // A wholesaler removed elsewhere must not leave the list empty with no way to see why.
+    androidx.compose.runtime.LaunchedEffect(wholesalers) {
+        if (wholesalers.isNotEmpty() && filters.wholesalerId != 0L && wholesalers.none { it.id == filters.wholesalerId }) {
+            vm.setFilters(filters.copy(wholesalerId = 0))
+        }
+    }
+
+    sheet?.let { part ->
+        CatalogueFilterSheet(part, filters, items, wholesalers, shown = sarees.size, onChange = vm::setFilters, onDismiss = { sheet = null })
+    }
+
+    fun closeSearch() {
+        searchOpened = false
+        searching = false
+        focusManager.clearFocus()
+        if (filters.query.isNotEmpty()) vm.setFilters(filters.copy(query = ""))
+    }
+
+    androidx.activity.compose.BackHandler(enabled = searchOpen && !selecting) { closeSearch() }
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
 
     fun shareToStatus(ids: Set<Long>) {
-        vm.statusShare(ids) { items -> PostedPrompt.expect(ids); shareToWhatsAppStatus(context, items) }
+        vm.statusShare(ids) { items -> PostedPrompt.expect(ids); shareToWhatsAppStatus(context, items); selected = emptySet() }
     }
 
     // The tab bar scaffold already pads for the system bars.
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
-        floatingActionButton = {
-            if (!selecting) {
-                androidx.compose.material3.FloatingActionButton(
-                    onClick = onAddSaree,
-                    containerColor = Plum,
-                    contentColor = Color.White,
-                ) { Icon(Icons.Filled.Add, contentDescription = "Add saree") }
-            }
-        },
         bottomBar = {
             if (selecting) {
                 Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
@@ -221,101 +250,64 @@ fun SareesScreen(
     ) { padding ->
         val columns = if (gridView) 2 else 1
         Column(Modifier.padding(padding)) {
-        // The header stays put while the sarees scroll under it.
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            if (selecting) {
-                run {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Blush),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { selected = emptySet() }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Cancel selection")
-                        }
-                        Text("${chosen.size} selected", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { selected = sarees.map { it.id }.toSet() }) { Text("Select all") }
+        if (selecting) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp).clip(RoundedCornerShape(16.dp)).background(Blush),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { selected = emptySet() }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Cancel selection")
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("${chosen.size} selected", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (hiddenSelected > 0) Text("$hiddenSelected hidden by filters, not included", color = Muted, fontSize = 12.sp)
+                }
+                TextButton(onClick = { selected = sarees.map { it.id }.toSet() }) { Text("Select all") }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Catalogue", fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                if (header.away && activeCount > 0) {
+                    TextButton(onClick = header::show) { Text("$activeCount ${if (activeCount == 1) "filter" else "filters"} on") }
+                }
+                com.saayu.collection.ui.SearchIcon(searchOpen) {
+                    // With the box scrolled out of sight, the icon brings it back instead of closing it.
+                    if (searchOpen && !header.away) closeSearch()
+                    else {
+                        searchOpened = true
+                        focusSearch = true
+                        header.show()
                     }
                 }
-            } else {
-                run {
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Sarees", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        WholesalerChip(name, onSwitchWholesaler)
-                        com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
-                    }
-                }
-                com.saayu.collection.ui.inbox.InboxEntry(onOpenInbox)
-                run {
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = vm::setQuery,
-                            modifier = Modifier.weight(1f),
-                            placeholder = { Text("Search name or code") },
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Muted) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(999.dp),
-                        )
-                        Box(Modifier.padding(start = 8.dp)) {
-                            Surface(
-                                onClick = { sortMenu = true },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.size(52.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Tune, contentDescription = "Sort", tint = Plum)
-                                }
-                            }
-                            androidx.compose.material3.DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                SareeSort.entries.forEach { option ->
-                                    androidx.compose.material3.DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                option.label,
-                                                fontWeight = if (option == sort) FontWeight.Bold else FontWeight.Normal,
-                                            )
-                                        },
-                                        onClick = {
-                                            vm.setSort(option)
-                                            sortMenu = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                run {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "$total ${if (total == 1) "saree" else "sarees"} \u00B7 ${sort.label.lowercase()}",
-                            color = Muted,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ViewToggle(Icons.AutoMirrored.Filled.ViewList, "List view", !gridView) { gridView = false }
-                        ViewToggle(Icons.Filled.GridView, "Grid view", gridView) { gridView = true }
-                    }
+                com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
+                androidx.compose.material3.FilledIconButton(onClick = { vm.prepareAdd(); onAddSaree() }) {
+                    Icon(Icons.Filled.Add, contentDescription = "Add saree")
                 }
             }
         }
+        // The search and chips lie over the list and slide up, so hiding them never moves the list.
+        Box(Modifier.weight(1f).clipToBounds().nestedScroll(header.connection)) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 96.dp),
+            state = grid,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, bottom = 16.dp,
+                top = if (selecting) 0.dp else header.height,
+            ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (sarees.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        if (total == 0) "No sarees yet. Tap + and paste the wholesaler's WhatsApp message."
-                        else "No sarees match your search.",
-                        color = Muted,
-                        modifier = Modifier.padding(vertical = 24.dp),
-                    )
+                    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            if (total == 0) "No sarees yet. Tap + and paste the wholesaler's WhatsApp message."
+                            else "No sarees match these filters.",
+                            color = Muted,
+                        )
+                        if (total > 0) TextButton(onClick = vm::clearFilters) { Text("Clear all") }
+                    }
                 }
             }
             items(sarees, key = { it.id }) { saree ->
@@ -329,6 +321,45 @@ fun SareesScreen(
                 if (gridView) SareeGridCard(saree, covers[saree.id], selecting, isSelected, onTap, onHold, onShare)
                 else SareeRow(saree, covers[saree.id], selecting, isSelected, onTap, onHold, onShare)
             }
+        }
+        if (!selecting) {
+            Column(Modifier.fillMaxWidth().then(header.slide).background(MaterialTheme.colorScheme.background)) {
+                Column(header.fold.padding(horizontal = 16.dp)) {
+                    com.saayu.collection.ui.inbox.InboxEntry(onOpenInbox)
+                    com.saayu.collection.ui.SearchBox(
+                        visible = searchOpen, value = filters.query, placeholder = "Search name, code or color",
+                        onChange = { vm.setFilters(filters.copy(query = it)) }, onClose = ::closeSearch,
+                        focus = focusSearch, onFocused = { focusSearch = false }, onFocusChange = { searching = it },
+                    )
+                    CatalogueChips(filters, wholesalers, onOpen = { sheet = it }, onClear = { vm.setFilters(filters.cleared(it)) })
+                }
+                // The space under the view buttons keeps the list from looking tucked under them.
+                Row(header.bar.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Showing ${sarees.size} of $total ${if (total == 1) "saree" else "sarees"}", color = Muted, fontSize = 13.sp)
+                        Box {
+                            Text(
+                                "${sort.label} \u25BE", color = Plum, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { sortMenu = true }.padding(vertical = 4.dp),
+                            )
+                            androidx.compose.material3.DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                SareeSort.entries.forEach { option ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(option.label, fontWeight = if (option == sort) FontWeight.Bold else FontWeight.Normal) },
+                                        onClick = {
+                                            vm.setSort(option)
+                                            sortMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ViewToggle(Icons.AutoMirrored.Filled.ViewList, "List view", !gridView) { gridView = false }
+                    ViewToggle(Icons.Filled.GridView, "Grid view", gridView) { gridView = true }
+                }
+            }
+        }
         }
         }
     }
@@ -679,7 +710,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
 }
 
 @Composable
-fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onCopy: (Long) -> Unit = {}, onEditTemplate: (Long) -> Unit, onNewOrder: (Long) -> Unit, onOpenCart: () -> Unit = {}) {
+fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit, onCopy: (Long) -> Unit = {}, onEditTemplate: (Long) -> Unit, onNewOrder: (Long) -> Unit, onOpenCart: () -> Unit = {}, onAddColor: (Long, String) -> Unit = { id, _ -> onNewOrder(id) }) {
     val vm = appViewModel(key = "saree-detail-$sareeId") { SareeDetailViewModel(it, sareeId) }
     val saree by vm.saree.collectAsStateWithLifecycle()
     val wholesalerName by vm.wholesalerName.collectAsStateWithLifecycle()
@@ -743,12 +774,21 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                         Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Button(
+                        OutlinedButton(
                             onClick = { showShare = true },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            border = BorderStroke(1.5.dp, Plum),
                         ) {
                             Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Text("  Share", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        Button(
+                            onClick = { onNewOrder(s.id) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Icon(Icons.Filled.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Add to cart", fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -764,7 +804,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 .padding(padding)
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             val photoPaths = photos.map { it.filePath }
             val pager = rememberPagerState { photoPaths.size + videos.size }
@@ -789,25 +829,34 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                         if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
                     },
                 )
-            }
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Selling price", color = Muted, fontSize = 12.sp)
-                        Text(Pricing.rupees(s.sellingPrice), fontWeight = FontWeight.Bold, fontSize = 26.sp, color = PlumDark)
+                val tiles = colorTiles(sareeColors, photoPaths.firstOrNull())
+                if (tiles.size > 1) {
+                    var showAll by remember { mutableStateOf(false) }
+                    Row(
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable { showAll = true }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Apps, contentDescription = null, tint = Plum, modifier = Modifier.size(18.dp))
+                        Text("  See all ${tiles.size} colors", color = Plum, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Wholesale ${Pricing.rupees(s.wholesalePrice)}", color = Muted, fontSize = 13.sp)
-                        Text("Margin ${Pricing.rupees(s.margin)}", color = Muted, fontSize = 13.sp)
+                    if (showAll) {
+                        val shownPhoto = photoPaths.getOrNull(pager.currentPage)
+                        AllColorsSheet(
+                            tiles = tiles,
+                            current = sareeColors.firstOrNull { it.photoPath.isNotEmpty() && it.photoPath == shownPhoto }?.colorName.orEmpty(),
+                            onShow = { tile ->
+                                showAll = false
+                                val index = photoPaths.indexOf(tile.photo)
+                                if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
+                            },
+                            onAdd = { tile -> showAll = false; onAddColor(sareeId, tile.name) },
+                            onDismiss = { showAll = false },
+                        )
                     }
-                    SareeStatusPill(s.status)
                 }
             }
-            Text(AddedDate.label(s.createdAt), color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            PriceCard(s)
+            if (s.notes.isNotBlank()) DetailsCard(s.notes)
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -821,58 +870,21 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                         )
                     }
                     MarkupText(message, maxLines = 2)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { copyMessage(context, message) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                            Text("Copy", fontSize = 13.sp, color = Plum)
-                        }
-                        TextButton(
-                            onClick = {
-                                if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Edit template.", android.widget.Toast.LENGTH_LONG).show()
-                                else copyMessage(context, CustomerMessage.withTerms(message, terms))
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) { Text("Copy + terms", fontSize = 13.sp, color = Plum) }
-                        TextButton(
-                            onClick = {
-                                if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Edit template.", android.widget.Toast.LENGTH_LONG).show()
-                                else copyMessage(context, terms.trim())
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) { Text("Terms only", fontSize = 13.sp, color = Plum) }
+                    // Copy stays on the left, Copy + terms in the middle and Terms only on the right.
+                    val withTerms: (String) -> Unit = { text ->
+                        if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Edit template.", android.widget.Toast.LENGTH_LONG).show()
+                        else copyMessage(context, text)
+                    }
+                    Box(Modifier.fillMaxWidth()) {
+                        TextAction("Copy", Modifier.align(Alignment.CenterStart)) { copyMessage(context, message) }
+                        TextAction("Copy + terms", Modifier.align(Alignment.Center)) { withTerms(CustomerMessage.withTerms(message, terms)) }
+                        TextAction("Terms only", Modifier.align(Alignment.CenterEnd)) { withTerms(terms.trim()) }
                     }
                 }
             }
-            OutlinedButton(onClick = { onNewOrder(s.id) }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-                Text("Add to cart", fontWeight = FontWeight.SemiBold)
-            }
             PostedLog(posts, onMarkPosted = { vm.markPosted() }, onRemove = { vm.removePost(it) })
-            Text("Change status", fontWeight = FontWeight.SemiBold)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                lazyItems(SareeStatus.entries.toList()) { status ->
-                    FilterChip(
-                        selected = s.status == status,
-                        onClick = { vm.setStatus(status) },
-                        label = {
-                            Text(
-                                when (status) {
-                                    SareeStatus.AVAILABLE -> "Available"
-                                    SareeStatus.SOLD_OUT -> "Sold out"
-                                    SareeStatus.NOT_POSTED -> "Not posted yet"
-                                },
-                            )
-                        },
-                    )
-                }
-            }
-            if (s.notes.isNotBlank()) {
-                Text("Details", fontWeight = FontWeight.SemiBold)
-                MarkupText(s.notes)
-            }
-            OutlinedButton(onClick = { onEdit(s.id) }, modifier = Modifier.fillMaxWidth()) { Text("Edit saree") }
-            OutlinedButton(onClick = { onCopy(s.id) }, modifier = Modifier.fillMaxWidth()) { Text("Copy to another wholesaler") }
-            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Delete saree", color = MaterialTheme.colorScheme.error)
-            }
+            SareeActionsCard(onEdit = { onEdit(s.id) }, onCopy = { onCopy(s.id) }, onDelete = { confirmDelete = true })
+            Box(Modifier.height(0.dp))
         }
     }
 
@@ -1257,7 +1269,7 @@ private fun PhotoViewer(
 }
 
 @Composable
-private fun ZoomableImage(path: String) {
+internal fun ZoomableImage(path: String) {
     var scale by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -1376,7 +1388,7 @@ private fun ColorSection(
             onDismissRequest = { otherFor = null },
             title = { Text("Add a color") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (detected.isNotEmpty()) {
                         Text("Found in this photo", color = Muted, fontSize = 12.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1492,36 +1504,6 @@ private fun ColorSwatches(
                     c.colorName, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     color = if (shown) Plum else Muted, fontWeight = if (shown) FontWeight.Bold else FontWeight.Normal,
                 )
-            }
-        }
-    }
-}
-
-/** "Posted to Status": how often and when, with a way to add one by hand and to remove a wrong entry. */
-@Composable
-private fun PostedLog(posts: List<com.saayu.collection.data.StatusPost>, onMarkPosted: () -> Unit, onRemove: (Long) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val fmt = remember { java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Posted to Status", fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (posts.isEmpty()) "Not posted yet" else "${posts.size} time${if (posts.size > 1) "s" else ""} \u00B7 last ${fmt.format(java.util.Date(posts.first().postedAt))}",
-                    color = Muted, fontSize = 13.sp,
-                )
-            }
-            TextButton(onClick = onMarkPosted) { Text("Mark as posted now", fontSize = 13.sp, color = Plum) }
-        }
-        if (posts.size > 1 || (posts.size == 1 && open)) {
-            TextButton(onClick = { open = !open }, contentPadding = PaddingValues(0.dp)) { Text(if (open) "Hide history" else "Show history", fontSize = 13.sp, color = Plum) }
-        } else if (posts.size == 1) {
-            TextButton(onClick = { open = true }, contentPadding = PaddingValues(0.dp)) { Text("Show history", fontSize = 13.sp, color = Plum) }
-        }
-        if (open) posts.forEach { p ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(fmt.format(java.util.Date(p.postedAt)), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onRemove(p.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Remove", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
             }
         }
     }

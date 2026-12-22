@@ -63,6 +63,7 @@ class HomeApiTest {
         assertEquals(3, all.getInt("ordersPlaced"))
         assertEquals(100, all.getInt("deliveredProfit"))
         assertEquals(1500, all.getInt("received"))
+        assertEquals(200, all.getInt("unrealisedProfit")); assertEquals(2, all.getInt("undeliveredOrders"))
         val onlyA = JSONObject(String(home(mapOf("wholesaler" to "$a", "period" to "TODAY")).body))
         assertEquals(300, onlyA.getInt("owed"))
         assertEquals(2, onlyA.getInt("ordersPlaced"))

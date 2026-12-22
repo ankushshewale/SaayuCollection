@@ -1,17 +1,28 @@
 package com.saayu.collection.ui.cart
 
+import com.saayu.collection.domain.CartRules
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.key
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Spacer
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import com.saayu.collection.ui.PhotoImage
-import com.saayu.collection.ui.theme.Blush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +31,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +58,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,16 +72,23 @@ import com.saayu.collection.data.PayMethod
 import com.saayu.collection.domain.OrderRules
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.BackTopBar
+import com.saayu.collection.ui.ColorPhotoGrid
+import com.saayu.collection.ui.ColorTile
+import com.saayu.collection.ui.ColorViewer
+import com.saayu.collection.ui.ColumnSwitch
 import com.saayu.collection.ui.Field
+import com.saayu.collection.ui.PhotoImage
 import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.digitsOnly
 import com.saayu.collection.ui.orders.BottomActions
-import com.saayu.collection.ui.orders.CustomerDialog
 import com.saayu.collection.ui.orders.OrderThumb
 import com.saayu.collection.ui.orders.PickerCard
 import com.saayu.collection.ui.orders.methodLabel
+import com.saayu.collection.ui.rememberStillSheetScroll
+import com.saayu.collection.ui.theme.Blush
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
+import kotlinx.coroutines.launch
 
 /** Cart icon with an item-count badge, for the top right of a screen header. */
 @Composable
@@ -103,30 +127,47 @@ fun CartBar(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Add to cart as a bottom sheet. It stays open after adding, so several colors can be added in a row. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun AddToCartDialogContent(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit) {
-    val vm = appViewModel(key = "add-to-cart-$sareeId") { AddToCartViewModel(it, sareeId) }
+fun AddToCartSheet(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit, startColor: String = "") {
+    val vm = appViewModel(key = "add-to-cart-$sareeId-$startColor") { AddToCartViewModel(it, sareeId, startColor) }
     val saree by vm.saree.collectAsStateWithLifecycle()
     val colors by vm.colors.collectAsStateWithLifecycle()
     val color by vm.color.collectAsStateWithLifecycle()
     val quantity by vm.quantity.collectAsStateWithLifecycle()
     val conflict by vm.conflict.collectAsStateWithLifecycle()
-    val cartCount by vm.cartCount.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val added = {
-        Toast.makeText(context, "Added to cart", Toast.LENGTH_SHORT).show()
-        onDismiss()
-    }
-    Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val added = { Toast.makeText(context, "Added to cart", Toast.LENGTH_SHORT).show() }
+    val settings = (context.applicationContext as com.saayu.collection.SaayuApp).container.settings
+    var columns by remember { mutableStateOf(settings.colorColumns) }
+    var viewing by remember { mutableStateOf<ColorTile?>(null) }
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val close: () -> Unit = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } }
+
+    // The sheet brings its own shade, so the navigation dialog that hosts it must not add a second one.
+    (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
+
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Add to cart", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                CartIconButton(onViewCart)
+            }
             if (conflict) {
-                Text("Start a new cart?", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("Start a new cart?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text("Your cart has sarees from another wholesaler. One order can only hold one wholesaler's sarees.", color = Muted)
                 Button(onClick = { vm.startNewCart(added) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Start a new cart with this saree") }
                 TextButton(onClick = vm::keepCart, modifier = Modifier.fillMaxWidth()) { Text("Keep my cart") }
             } else {
-                Text("Add to cart", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Column {
                     Text(saree?.name.orEmpty(), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     Text(
@@ -134,46 +175,35 @@ fun AddToCartDialogContent(sareeId: Long, onDismiss: () -> Unit, onViewCart: () 
                         color = Muted, fontSize = 13.sp,
                     )
                 }
-                val chosen = colors.firstOrNull { it.name == color }
-                if (chosen?.photo != null) {
-                    Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(16.dp)).background(Blush), contentAlignment = Alignment.Center) {
-                        PhotoImage(chosen.photo, Modifier.fillMaxWidth().height(240.dp), maxSide = 900, contentScale = ContentScale.Fit)
-                    }
-                }
                 if (colors.isNotEmpty()) {
-                    Text(if (color.isBlank()) "Color" else "Color: $color", color = Muted, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        colors.forEach { option ->
-                            val selected = option.name == color
-                            Column(
-                                Modifier.width(72.dp).clickable { vm.setColor(option.name) },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(Blush)
-                                        .border(if (selected) 3.dp else 1.dp, if (selected) Plum else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
-                                ) {
-                                    if (option.photo != null) PhotoImage(option.photo, Modifier.size(64.dp), maxSide = 200)
-                                }
-                                Text(option.name, fontSize = 12.sp, maxLines = 1, color = if (selected) Plum else Muted, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                            }
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Color: $color", color = Muted, fontSize = 13.sp, maxLines = 2, modifier = Modifier.weight(1f))
+                        ColumnSwitch(columns) { columns = it; settings.colorColumns = it }
                     }
+                    ColorPhotoGrid(
+                        colors, columns, picked = { it == color }, ticks = true, onTap = { vm.setColor(it.name) }, onExpand = { viewing = it },
+                        modifier = Modifier.weight(1f, fill = false).nestedScroll(rememberStillSheetScroll()),
+                        startAt = colors.indexOfFirst { it.name == startColor }.coerceAtLeast(0),
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Quantity", color = Muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Stepper(quantity, vm::setQuantity)
                 }
-                Button(onClick = { vm.add(added) }, enabled = saree != null, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text("Add to cart", fontWeight = FontWeight.SemiBold)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    if (cartCount > 0) TextButton(onClick = onViewCart) { Text("View cart ($cartCount)") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.OutlinedButton(onClick = close, modifier = Modifier.weight(1f).height(48.dp)) { Text("Cancel") }
+                    Button(onClick = { vm.add(added) }, enabled = saree != null, modifier = Modifier.weight(1.6f).height(48.dp)) {
+                        Text("Add to cart", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
+    }
+    viewing?.let { start ->
+        ColorViewer(
+            colors, start, buttonText = { if (it.name == color) "\u2713 Selected" else "Select" },
+            picked = { it == color }, onPick = { vm.setColor(it.name) }, onClose = { viewing = null },
+        )
     }
 }
 
@@ -187,19 +217,24 @@ private fun Stepper(value: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit) {
+fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit, onOpenSaree: (Long) -> Unit = {}) {
     val vm = appViewModel(key = "cart") { CartViewModel(it) }
     val lines by vm.lines.collectAsStateWithLifecycle()
     val wholesaler by vm.wholesalerName.collectAsStateWithLifecycle()
     val total = lines.sumOf { it.total }
 
     Scaffold(
-        topBar = { BackTopBar("Cart", onBack) },
+        topBar = {
+            BackTopBar("Cart", onBack) {
+                if (lines.isNotEmpty()) TextButton(onClick = vm::clear) { Text("Clear cart", color = Muted, fontWeight = FontWeight.SemiBold) }
+            }
+        },
         bottomBar = {
             if (lines.isNotEmpty()) {
                 BottomActions {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Total", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(" \u00B7 ${sareeCount(lines.sumOf { it.item.quantity })}", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         Text(Pricing.rupees(total), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Plum)
                     }
                     Button(onClick = onCheckout, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Continue", fontWeight = FontWeight.SemiBold) }
@@ -215,39 +250,145 @@ fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit)
             }
             return@Scaffold
         }
-        Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (wholesaler.isNotBlank()) Text("Wholesaler: $wholesaler", color = Muted, fontSize = 13.sp)
-            lines.forEach { line ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OrderThumb(line.cover, line.saree?.name ?: "?", 56)
-                            Column(Modifier.weight(1f)) {
-                                Text(line.saree?.name ?: "Saree", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(listOfNotNull(line.saree?.code?.ifBlank { null }, line.item.colorName.ifBlank { null }).joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp)
-                            }
-                            Text("Remove", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { vm.remove(line.item.id) })
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            var priceText by remember(line.item.id) { mutableStateOf(line.item.unitPrice.toString()) }
-                            Field("Price each", priceText, { v ->
-                                priceText = digitsOnly(v)
-                                priceText.toIntOrNull()?.takeIf { it > 0 }?.let { vm.setPrice(line.item.id, it) }
-                            }, Modifier.weight(1f), KeyboardType.Number, prefix = "\u20B9")
-                            Stepper(line.item.quantity) { vm.setQuantity(line.item.id, it) }
-                        }
-                        if (line.item.quantity > 1) {
-                            Text("${line.item.quantity} \u00D7 ${Pricing.rupees(line.item.unitPrice)} = ${Pricing.rupees(line.total)}", color = Muted, fontSize = 13.sp)
+            // The colors of one saree sit together, in the order the sarees were first added.
+            lines.groupBy { it.item.sareeId }.forEach { (sareeId, group) ->
+                key(sareeId) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (group.size == 1) SingleLine(group.first(), vm, onOpenSaree) else SareeGroup(group, vm, onOpenSaree)
                         }
                     }
                 }
             }
-            TextButton(onClick = vm::clear, modifier = Modifier.fillMaxWidth()) { Text("Clear cart", color = Muted) }
+            Spacer(Modifier.height(2.dp))
         }
+    }
+}
+
+private fun sareeCount(n: Int) = if (n == 1) "1 saree" else "$n sarees"
+
+/** A saree with one line in the cart: photo, name and color, then price and quantity. */
+@Composable
+private fun SingleLine(line: CartLine, vm: CartViewModel, onOpenSaree: (Long) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).opensSaree(line, onOpenSaree),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OrderThumb(line.cover, line.saree?.name ?: "?", 64)
+            Column(Modifier.weight(1f)) {
+                SareeName(line)
+                val sub = listOfNotNull(line.saree?.code?.ifBlank { null }, line.item.colorName.ifBlank { null }).joinToString(" \u00B7 ")
+                if (sub.isNotEmpty()) Text(sub, color = Muted, fontSize = 12.sp)
+            }
+        }
+        RemoveLine { vm.remove(line.item.id) }
+    }
+    PriceAndQuantity(line, vm)
+}
+
+/** Several colors of one saree: the name once, then a row for each color. */
+@Composable
+private fun SareeGroup(group: List<CartLine>, vm: CartViewModel, onOpenSaree: (Long) -> Unit) {
+    val first = group.first()
+    val pieces = group.sumOf { it.item.quantity }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).opensSaree(first, onOpenSaree)) {
+        SareeName(first)
+        Text(
+            listOfNotNull(first.saree?.code?.ifBlank { null }, "${group.size} colors", if (pieces > group.size) sareeCount(pieces) else null).joinToString(" \u00B7 "),
+            color = Muted, fontSize = 12.sp,
+        )
+    }
+    group.forEach { line ->
+        key(line.item.id) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                OrderThumb(line.cover, line.saree?.name ?: "?", 64)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(line.item.colorName.ifBlank { "No color" }, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        RemoveLine { vm.remove(line.item.id) }
+                    }
+                    PriceAndQuantity(line, vm)
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.opensSaree(line: CartLine, open: (Long) -> Unit) =
+    clickable(enabled = line.saree != null, onClickLabel = "Open saree") { line.saree?.let { open(it.id) } }
+
+/** The name on one line, cut with "…" when it is longer. */
+@Composable
+private fun SareeName(line: CartLine) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(line.saree?.name ?: "Saree", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (line.saree != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun RemoveLine(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
+        Icon(Icons.Filled.Close, contentDescription = "Remove", tint = Muted, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Price each and the quantity in one row, with the sum below when there is more than one. */
+@Composable
+private fun PriceAndQuantity(line: CartLine, vm: CartViewModel) {
+    var priceText by remember(line.item.id) { mutableStateOf(line.item.unitPrice.toString()) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                value = priceText,
+                onValueChange = { v ->
+                    priceText = digitsOnly(v)
+                    priceText.toIntOrNull()?.takeIf { it > 0 }?.let { vm.setPrice(line.item.id, it) }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(Plum),
+                modifier = Modifier.width(92.dp).semantics { contentDescription = "Price each" },
+                decorationBox = { field ->
+                    Row(
+                        Modifier.height(40.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text("\u20B9", fontSize = 14.sp, color = Muted)
+                        field()
+                    }
+                },
+            )
+            Row(Modifier.height(40.dp).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape), verticalAlignment = Alignment.CenterVertically) {
+                val q = line.item.quantity
+                StepButton("\u2212", "Less", q > 1) { vm.setQuantity(line.item.id, q - 1) }
+                Text("$q", fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 22.dp))
+                StepButton("+", "More", q < CartRules.MAX_QUANTITY) { vm.setQuantity(line.item.id, q + 1) }
+            }
+        }
+        if (line.item.quantity > 1) {
+            Text("${line.item.quantity} \u00D7 ${Pricing.rupees(line.item.unitPrice)} = ${Pricing.rupees(line.total)}", color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun StepButton(symbol: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(symbol, fontSize = 18.sp, color = if (enabled) Plum else MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -277,7 +418,22 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
     ) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val c = form.customer
-            PickerCard(c?.name.orEmpty(), c?.mobile.orEmpty(), "Choose the customer") { pickCustomer = true }
+            if (c == null) PickerCard("", "", "Choose the customer") { pickCustomer = true }
+            else Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Initials(c.name)
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        val sub = listOf(c.mobile, c.city).filter { it.isNotBlank() }.joinToString(" \u00B7 ")
+                        if (sub.isNotEmpty()) Text(sub, color = Muted, fontSize = 13.sp)
+                    }
+                    Text("Change", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { pickCustomer = true })
+                }
+            }
             if (c != null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -368,6 +524,6 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
             dismissButton = { TextButton(onClick = { pickAddressFor = null }) { Text("Close") } },
         )
     }
-    if (pickCustomer) CustomerDialog(customers, onDismiss = { pickCustomer = false }, onPick = { vm.pickCustomer(it); pickCustomer = false },
-        onCreate = { n, m, a, ci, p, t, d, st, l -> vm.createCustomer(n, m, a, ci, p, t, d, st, l); pickCustomer = false })
+    if (pickCustomer) CustomerSheet(customers, onDismiss = { pickCustomer = false }, onPick = { vm.pickCustomer(it); pickCustomer = false },
+        onCreate = { vm.createCustomer(it); pickCustomer = false })
 }

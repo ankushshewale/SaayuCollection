@@ -71,7 +71,7 @@ class WebService : Service() {
             onActivity = { lastActivity.set(System.currentTimeMillis()) },
             handlers = listOf(
                 SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext), container.videos, cacheDir),
-                InboxApi(container.inbox, container.database.inboxDao()),
+                InboxApi(container.inbox, container.database.inboxDao(), container.database.sareePhotoDao()),
                 CustomersApi(container.customerService),
                 OrdersApi(container.orderService, container.photos),
                 WholesalersApi(container.wholesalerService),

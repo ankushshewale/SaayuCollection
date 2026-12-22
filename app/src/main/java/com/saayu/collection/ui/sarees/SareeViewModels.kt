@@ -6,6 +6,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import com.saayu.collection.data.AppText
 import com.saayu.collection.data.MessageTemplate
+import com.saayu.collection.domain.CatalogueFilter
 import com.saayu.collection.domain.CustomerMessage
 import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
@@ -32,6 +33,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 
 enum class SareeSort(val label: String) {
     NEWEST("Newest first"),
@@ -40,36 +43,32 @@ enum class SareeSort(val label: String) {
     NAME("Name A to Z"),
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+/** The Catalogue list. Its filters are its own and last while the app is running; nothing is saved. */
 class SareesViewModel(private val c: AppContainer) : ViewModel() {
-    val currentId: StateFlow<Long> = c.settings.currentWholesalerId
-
-    val wholesalerName: StateFlow<String> = combine(currentId, c.wholesalers.observeActive()) { id, list ->
-        list.firstOrNull { it.id == id }?.name ?: "All wholesalers"
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "All wholesalers")
-
-    private val allSarees: StateFlow<List<Saree>> = currentId
-        .flatMapLatest { c.sarees.observe(it) }
+    val wholesalers: StateFlow<List<Wholesaler>> = c.wholesalers.observeActive()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Every saree with its color names, newest first. */
+    val items: StateFlow<List<CatalogueFilter.Item>> =
+        combine(c.sarees.observe(0L), c.sareeColors.observeAll()) { sarees, colors ->
+            val names = colors.groupBy { it.sareeId }
+            sarees.map { s -> CatalogueFilter.Item(s, names[s.id].orEmpty().map { it.colorName }.distinct()) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Cover photo path for each saree that has photos, keyed by saree id. */
     val covers: StateFlow<Map<Long, String>> = c.sareePhotos.observeAll()
         .map { photos -> photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    private val _query = MutableStateFlow("")
-    val query: StateFlow<String> = _query.asStateFlow()
+    private val _filters = MutableStateFlow(CatalogueFilter.Filters())
+    val filters: StateFlow<CatalogueFilter.Filters> = _filters.asStateFlow()
     private val _sort = MutableStateFlow(SareeSort.NEWEST)
     val sort: StateFlow<SareeSort> = _sort.asStateFlow()
 
-    val totalCount: StateFlow<Int> = allSarees.map { it.size }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    val sarees: StateFlow<List<Saree>> = combine(allSarees, _query, _sort) { list, q, sort ->
-        val text = q.trim()
-        val matches = list.filter { s ->
-            text.isEmpty() || s.name.contains(text, ignoreCase = true) || s.code.contains(text, ignoreCase = true)
-        }
+    val sarees: StateFlow<List<Saree>> = combine(items, _filters, _sort) { list, f, sort ->
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val matches = list.filter { CatalogueFilter.matches(it, f, today, zone) }.map { it.saree }
         when (sort) {
             SareeSort.NEWEST -> matches
             SareeSort.PRICE_LOW -> matches.sortedBy { it.sellingPrice }
@@ -78,8 +77,17 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun setQuery(value: String) {
-        _query.value = value
+    fun setFilters(value: CatalogueFilter.Filters) {
+        _filters.value = value
+    }
+
+    fun clearFilters() {
+        _filters.value = CatalogueFilter.Filters()
+    }
+
+    /** A saree added from the Catalogue starts with the wholesaler being looked at, if one is chosen. */
+    fun prepareAdd() {
+        c.addSareeWholesaler = _filters.value.wholesalerId
     }
 
     fun setSort(value: SareeSort) {
@@ -220,7 +228,9 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         } else {
             val list = c.wholesalers.getActive()
             val current = c.settings.currentWholesalerId.value
-            val wholesaler = list.firstOrNull { it.id == current } ?: list.firstOrNull()
+            val wholesaler = list.firstOrNull { it.id == c.addSareeWholesaler }
+                ?: list.firstOrNull { it.id == current } ?: list.firstOrNull()
+            c.addSareeWholesaler = 0
             val staged = c.pendingStagedShare
             c.pendingStagedShare = null
             val draft = staged?.text?.takeIf { it.isNotBlank() }?.let { WhatsAppParser.parse(it) } ?: c.pendingDraft
@@ -437,11 +447,6 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
 
     fun removePost(postId: Long) {
         viewModelScope.launch { c.sareeService.removePost(sareeId, postId) }
-    }
-
-    fun setStatus(status: SareeStatus) {
-        val s = saree.value ?: return
-        viewModelScope.launch { c.sareeService.setStatus(s.id, status) }
     }
 
     fun delete(onDone: () -> Unit) {

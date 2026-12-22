@@ -69,6 +69,20 @@ class HomeStatsTest {
         assertEquals(500, run(orders, items, p = HomePeriod.TODAY).deliveredProfit)
     }
 
+    @Test fun unrealisedProfitIsEveryOrderNotDeliveredOrCancelled() {
+        val orders = listOf(
+            order(1, orderedAt = now - 40 * DAY_MS), // old and unpaid: still counted
+            order(2, status = OrderStatus.SHIPPED),
+            order(3, status = OrderStatus.DELIVERED, deliveredAt = now),
+            order(4, status = OrderStatus.CANCELLED),
+            order(5, sareeId = 2), // the other wholesaler
+        )
+        val n = run(orders, listOf(item(2, 900, 700, 3)), w = 10, p = HomePeriod.TODAY)
+        assertEquals(200 + 600, n.unrealisedProfit)
+        assertEquals(2, n.undeliveredOrders)
+        assertEquals(3, run(orders).undeliveredOrders)
+    }
+
     @Test fun profitFallsBackToOrderTotalsWithoutLines() {
         assertEquals(200, run(listOf(order(1, status = OrderStatus.DELIVERED, deliveredAt = now))).deliveredProfit)
     }

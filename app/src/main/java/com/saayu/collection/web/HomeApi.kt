@@ -13,7 +13,8 @@ class HomeApi(private val service: HomeService) : ApiHandler {
         val n = service.numbers(wholesaler, period)
         val o = JSONObject().put("delayed", n.delayed).put("toSend", n.toSend).put("awaitingShipment", n.awaitingShipment)
             .put("deliveredProfit", n.deliveredProfit).put("ordersPlaced", n.ordersPlaced).put("received", n.received)
-            .put("paidOut", n.paidOut).put("owed", n.owed).put("allCaughtUp", n.allCaughtUp).put("cartCount", service.cartCount())
+            .put("paidOut", n.paidOut).put("owed", n.owed)
+            .put("unrealisedProfit", n.unrealisedProfit).put("undeliveredOrders", n.undeliveredOrders).put("allCaughtUp", n.allCaughtUp).put("cartCount", service.cartCount())
         return HttpResponse.json(200, o.toString())
     }
 }
