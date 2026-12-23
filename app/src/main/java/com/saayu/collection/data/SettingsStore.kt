@@ -78,6 +78,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt("color_columns", 3)
         set(value) = prefs.edit().putInt("color_columns", value).apply()
 
+    /** Send the wholesaler one card for several sarees instead of one each. Off until chosen. */
+    var groupWholesalerCards: Boolean
+        get() = prefs.getBoolean("group_wholesaler_cards", false)
+        set(value) = prefs.edit().putBoolean("group_wholesaler_cards", value).apply()
+
     fun cardFields(key: String, default: com.saayu.collection.domain.CardFields): com.saayu.collection.domain.CardFields =
         if (prefs.contains("card_fields2_$key")) com.saayu.collection.domain.CardFields.fromBits(prefs.getInt("card_fields2_$key", 0)) else default
 

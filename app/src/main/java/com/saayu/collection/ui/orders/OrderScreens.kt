@@ -646,7 +646,7 @@ fun OrderDetailScreen(
     }
     if (showWholesalerCards && d != null) {
         OrderCardsSheet(
-            title = "Order cards for the wholesaler", key = "order_wholesaler", default = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER,
+            title = "Order cards for the wholesaler", groupableLines = d.items.size, key = "order_wholesaler", default = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER,
             buttonText = "Send reminder", onDismiss = { showWholesalerCards = false },
             onSend = { fields ->
                 showWholesalerCards = false

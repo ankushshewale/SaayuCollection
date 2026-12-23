@@ -39,7 +39,7 @@ fun rememberCardFields(key: String, default: CardFields): Pair<CardFields, (Card
 /** Asks which details to print on the order cards, then sends them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrderCardsSheet(title: String, key: String, default: CardFields, buttonText: String, onSend: (CardFields) -> Unit, onDismiss: () -> Unit, messageOnly: Boolean = false) {
+fun OrderCardsSheet(title: String, key: String, default: CardFields, buttonText: String, onSend: (CardFields) -> Unit, onDismiss: () -> Unit, messageOnly: Boolean = false, groupableLines: Int = 0) {
     val (fields, setFields) = rememberCardFields(key, default)
     var error by remember { mutableStateOf(false) }
     ModalBottomSheet(
@@ -50,6 +50,11 @@ fun OrderCardsSheet(title: String, key: String, default: CardFields, buttonText:
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             CardFieldsPicker(fields, showCustomer = true, onChange = { setFields(it); error = false }, deliveryOnly = messageOnly)
+            if (groupableLines >= 2) {
+                val settings = (LocalContext.current.applicationContext as SaayuApp).container.settings
+                var grouped by remember { mutableStateOf(settings.groupWholesalerCards) }
+                CardLayoutChoice(groupableLines, grouped) { grouped = it; settings.groupWholesalerCards = it }
+            }
             if (error) Text("Tick at least one detail", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             Button(
                 onClick = { if (messageOnly || fields.any) onSend(fields) else error = true },

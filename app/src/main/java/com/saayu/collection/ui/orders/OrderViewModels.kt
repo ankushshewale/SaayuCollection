@@ -104,8 +104,25 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
  * One label card per saree of the order: its photo in the chosen color, name, code, color, quantity and where
  * it is delivered. The wholesaler's cards also carry the customer's mobile number so the parcel can be sent to her.
  */
-suspend fun buildOrderCards(c: AppContainer, context: android.content.Context, d: OrderDetail, style: CardStyle, fields: com.saayu.collection.domain.CardFields): List<java.io.File> {
+suspend fun buildOrderCards(
+    c: AppContainer, context: android.content.Context, d: OrderDetail, style: CardStyle, fields: com.saayu.collection.domain.CardFields,
+    grouped: Boolean = false,
+): List<java.io.File> {
     val delivery = d.order.delivery(d.customer)
+    // Grouping is for the wholesaler and only when there is more than one line; every line is listed, in message order.
+    if (grouped && style == CardStyle.WHOLESALER && d.items.size >= 2) {
+        val lines = d.items.map { r ->
+            val colors = r.saree?.let { c.sareeColors.get(it.id) }.orEmpty()
+            val color = colors.firstOrNull { it.colorName == r.item.colorName }
+            val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover
+            com.saayu.collection.ui.sarees.GroupLine(
+                path?.let { c.photos.file(it) }?.takeIf { it.exists() }, r.saree?.name.orEmpty(), r.saree?.code.orEmpty(),
+                r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, r.item.unitWholesalePrice,
+            )
+        }
+        val deliver = com.saayu.collection.ui.sarees.deliveryText(fields, delivery.name, delivery.mobile, delivery.street, delivery.taluka, delivery.district, delivery.state, delivery.pincode)
+        return withContext(Dispatchers.IO) { com.saayu.collection.ui.sarees.buildGroupCards(context, lines, deliver, fields) }
+    }
     val specs = d.items.mapNotNull { r ->
         val saree = r.saree ?: return@mapNotNull null
         val colors = c.sareeColors.get(saree.id)
@@ -190,7 +207,7 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
 
     /** Label cards for the customer: photo, name, code, color and the delivery address. */
     suspend fun cards(context: android.content.Context, d: OrderDetail, fields: com.saayu.collection.domain.CardFields, style: CardStyle = CardStyle.CUSTOMER) =
-        buildOrderCards(c, context, d, style, fields)
+        buildOrderCards(c, context, d, style, fields, grouped = c.settings.groupWholesalerCards)
 
     /** The customer's addresses to choose from when the delivery address of this order is changed. */
     val addresses: StateFlow<List<com.saayu.collection.data.CustomerAddress>> = c.orders.observe(orderId).flatMapLatest { o ->
@@ -256,6 +273,13 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
         _attach.value = v
     }
 
+    private val _grouped = MutableStateFlow(c.settings.groupWholesalerCards)
+    val grouped: StateFlow<Boolean> = _grouped.asStateFlow()
+    fun setGrouped(v: Boolean) {
+        c.settings.groupWholesalerCards = v
+        _grouped.value = v
+    }
+
     /** Saayu's own number, shown in the message; empty until she saves it in Wholesalers & storage. */
     val ownerMobile: StateFlow<String> = c.settings.ownerMobile
 
@@ -266,7 +290,7 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
 
     /** One card per saree in the order (photo, name, code, color, quantity, delivery address), for the wholesaler. */
     suspend fun cards(context: android.content.Context, d: OrderDetail, fields: com.saayu.collection.domain.CardFields): List<java.io.File> =
-        buildOrderCards(c, context, d, CardStyle.WHOLESALER, fields)
+        buildOrderCards(c, context, d, CardStyle.WHOLESALER, fields, grouped = c.settings.groupWholesalerCards)
 
     /** Marks the order as sent. Refused unless the customer has paid in full. */
     fun markSent(onDone: () -> Unit) {
