@@ -58,7 +58,7 @@ Later on 2026-12-23 (checked on the emulator and in a browser, on the phone sinc
 Items on the order page open their saree (row with ›), and the Home header has no scroll shadow (2026-12-23, checked on the emulator, on the phone since 2026-12-23 04:35).
 
 ## Cart page (phone)
-A saree with one line in the cart gets a single card; two or more colors are grouped under the name (one line, "…"). Clear cart is in the top bar, the footer shows the saree count, + stops at 99, and the name opens the saree. Board: `docs/mockups/cart_2a_board.html` (local only). Built 2026-12-23, checked on the emulator, on the phone since 2026-12-23 04:35.
+A saree with one line in the cart gets a single card; two or more colors are grouped under the name (one line, "…"). Clear cart is in the top bar, the footer shows the saree count, + stops at 99, and the name opens the saree. The empty cart's button is "Browse Catalogue". Leave the cart or checkout for a tab with `leaveToTab` in `AppNav`, not `navigateTab`: a tab saves the screens open on it, so the cart came straight back. Board: `docs/mockups/cart_2a_board.html` (local only). Built 2026-12-23, checked on the emulator, on the phone since 2026-12-23 04:35.
 
 ## Checkout customer sheet and list headers (phone)
 Keep the UI consistent across screens (the user's standing rule). Checkout picks and adds the customer in bottom sheets (`ui/cart/CustomerSheet.kt`; a used mobile number is refused through `CustomerService`, the two-numbers chooser is a sheet there only). Customers and Catalogue share the search icon and box (`ui/SearchBar.kt`); Catalogue, Orders and Customers have the same round add button in the header and a 26sp title (no floating buttons). Built 2026-12-23, on the phone since 2026-12-23 04:35.

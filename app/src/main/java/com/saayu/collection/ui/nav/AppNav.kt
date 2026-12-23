@@ -323,7 +323,7 @@ fun AppNav(
         composable(Routes.CART) {
             CartScreen(
                 onBack = { nav.popBackStack() },
-                onBrowse = { navigateTab(nav, Routes.SAREES) },
+                onBrowse = { leaveToTab(nav, Routes.SAREES) },
                 onCheckout = { nav.navigate(Routes.CHECKOUT) },
                 onOpenSaree = { nav.navigate(Routes.sareeDetail(it)) },
             )
@@ -334,7 +334,8 @@ fun AppNav(
                 onAddAddress = { nav.navigate(Routes.addressEdit(it, 0L)) },
                 onPlaced = { orderId, paidInFull ->
                     // Several orders (one per address) are shown in the Orders list.
-                    nav.navigate(if (orderId == 0L) Routes.ORDERS else if (paidInFull) Routes.orderSend(orderId) else Routes.order(orderId)) {
+                    if (orderId == 0L) leaveToTab(nav, Routes.ORDERS)
+                    else nav.navigate(if (paidInFull) Routes.orderSend(orderId) else Routes.order(orderId)) {
                         popUpTo(Routes.CART) { inclusive = true }
                     }
                 },
@@ -438,6 +439,17 @@ private fun navigateTab(nav: NavHostController, route: String) {
         launchSingleTop = true
         restoreState = true
     }
+}
+
+/**
+ * Goes to a tab from a screen opened on top of one, such as the cart. That screen is closed first: tabs remember
+ * their open screens, so it would otherwise be saved with its tab and come straight back.
+ */
+private fun leaveToTab(nav: NavHostController, route: String) {
+    while (tabs.none { it.route == nav.currentDestination?.route } && nav.previousBackStackEntry != null) {
+        if (!nav.popBackStack()) break
+    }
+    if (nav.currentDestination?.route != route) navigateTab(nav, route)
 }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)

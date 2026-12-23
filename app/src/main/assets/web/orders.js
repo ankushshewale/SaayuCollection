@@ -29,7 +29,7 @@ async function cartPage(el) {
   await load();
   const draw = () => {
     setTop({ title: 'Cart', actions: c.lines.length ? `<button class="btnq" id="clear" style="color:var(--bad)">Clear cart</button><a class="btn" href="#/cart/checkout">Checkout</a>` : '' });
-    if (!c.lines.length) { el.innerHTML = `<div class="card" style="text-align:center;padding:56px"><h2 class="h3">Your cart is empty</h2><p class="mut" style="margin:0 0 16px">Open a saree and click Add to cart.</p><a class="btn" href="#/sarees">Browse sarees</a></div>`; return; }
+    if (!c.lines.length) { el.innerHTML = `<div class="card" style="text-align:center;padding:56px"><h2 class="h3">Your cart is empty</h2><p class="mut" style="margin:0 0 16px">Open a saree and click Add to cart.</p><a class="btn" href="#/sarees">Browse Catalogue</a></div>`; return; }
     el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 380px"><section class="card"><div class="mut" style="font-size:13px;margin-bottom:6px">All sarees in one order come from ${esc(c.wholesalerName)}.</div>
       ${c.lines.map(l => `<div class="cline" data-l="${l.id}">${thumb(l.photo, 160, 96)}<div style="min-width:0"><div style="font-weight:700">${esc(l.name)}</div><div class="mut" style="font-size:13px">${l.code ? 'Code ' + esc(l.code) : ''}${l.color ? ' &middot; ' + esc(l.color) : ''}</div></div>
         <div class="qty"><button data-q="-1">&minus;</button><span>${l.quantity}</span><button data-q="1">+</button></div>
@@ -60,7 +60,7 @@ async function cartPage(el) {
 async function checkoutPage(el) {
   const c = await api('/api/cart');
   setTop({ crumb: '<a href="#/cart" style="text-decoration:none">Cart</a> / Checkout', title: 'Customer and payment' });
-  if (!c.lines.length) { el.innerHTML = `<div class="card"><h2 class="h3">Your cart is empty</h2><a class="btn2" href="#/sarees">Browse sarees</a></div>`; return; }
+  if (!c.lines.length) { el.innerHTML = `<div class="card"><h2 class="h3">Your cart is empty</h2><a class="btn2" href="#/sarees">Browse Catalogue</a></div>`; return; }
   const customers = (await api('/api/customers')).customers;
   const f = { customerId: Number(localStorage.getItem('saayu.cartCustomer') || 0), addressId: 0, lineAddress: {}, addresses: [] };
   if (!customers.some(x => x.id === f.customerId)) f.customerId = 0;
@@ -230,7 +230,7 @@ function olDraw(el) {
   const chips = OFILTERS.map(([k, label]) => `<button class="chip${ol.filter === k ? '' : ' off'}" data-f="${k}" style="${ol.filter === k ? 'background:var(--plum);color:#fff' : ''}">${label} ${visible.filter(o => inFilter(o, k)).length}</button>`).join('');
   const days = [];
   shown.forEach(o => { const key = new Date(o.orderedAt).toDateString(); let g = days[days.length - 1]; if (!g || g.key !== key) { g = { key, ms: o.orderedAt, rows: [] }; days.push(g); } g.rows.push(o); });
-  const body = !ol.all.length ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No orders yet</h2><p class="mut" style="margin:0 0 16px">Add sarees to the cart and check out.</p><a class="btn" href="#/sarees">Browse sarees</a></div>`
+  const body = !ol.all.length ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No orders yet</h2><p class="mut" style="margin:0 0 16px">Add sarees to the cart and check out.</p><a class="btn" href="#/sarees">Browse Catalogue</a></div>`
     : !shown.length ? '<div class="card mut" style="text-align:center;padding:32px">No orders here.</div>'
     : days.map(g => {
       const live = g.rows.filter(o => !o.cancelled), sales = live.reduce((a, o) => a + o.price, 0), profit = live.reduce((a, o) => a + o.price - o.wholesalePrice, 0);
