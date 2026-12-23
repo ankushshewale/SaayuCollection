@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -81,8 +82,21 @@ class WebService : Service() {
                     CoroutineScope(Dispatchers.Default).launch { delay(1200); container.settings.setCurrentWholesaler(0L); com.saayu.collection.ui.settings.restartApp(applicationContext) }
                 },
             ),
+            auth = auth,
         )
-        val http = LocalHttpServer({ WebGuard.isHomeAddress(it) }, app::maxBody) { app.handle(it) }
+        // No certificate, no server: there is no unencrypted way in.
+        val http = runCatching {
+            val certs = phoneCerts(applicationContext)
+            certs.identity(wifiAddress())
+            LocalHttpServer(serverTls { certs.identity(wifiAddress()) }, { WebGuard.isHomeAddress(it) }, app::maxBody) { app.handle(it) }
+        }.getOrElse {
+            android.util.Log.w("WebService", "Secure connection failed: ${it.javaClass.simpleName}")
+            _state.value = WebState.Failed("Could not set up the secure connection.")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        http.mayUpload = app::mayUpload
+        auth.endAll()
         val port = PORTS.firstNotNullOfOrNull { p -> runCatching { http.start(p) }.getOrNull() }
         if (port == null) {
             _state.value = WebState.Failed("Could not open a port. Try again.")
@@ -116,6 +130,7 @@ class WebService : Service() {
     override fun onDestroy() {
         server?.stop()
         server = null
+        auth.endAll()
         observer?.let { (application as SaayuApp).container.database.invalidationTracker.removeObserver(it) }
         observer = null
         scope?.cancel()
@@ -132,7 +147,7 @@ class WebService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
             .setContentTitle("Laptop view is on")
-            .setContentText("Your catalogue can be opened from a laptop on this Wi-Fi.")
+            .setContentText("A laptop needs your approval in Settings.")
             .setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 40, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .addAction(0, "Turn off", PendingIntent.getService(this, 41, Intent(this, WebService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE))
@@ -140,6 +155,12 @@ class WebService : Service() {
     }
 
     companion object {
+        /** The pairings and signed-in browsers; the Settings card approves and ends them. */
+        val auth = WebAuth(now = { SystemClock.elapsedRealtime() })
+
+        private var certs: PhoneCerts? = null
+        @Synchronized fun phoneCerts(context: Context) = certs ?: PhoneCerts(context.applicationContext).also { certs = it }
+
         private const val CHANNEL = "laptop_view"
         private const val NOTIFICATION_ID = 40
         private const val ACTION_STOP = "com.saayu.collection.web.STOP"

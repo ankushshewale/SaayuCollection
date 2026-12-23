@@ -50,7 +50,7 @@ class SettingsApiTest {
     private fun call(method: String, path: String, body: ByteArray = ByteArray(0), query: Map<String, String> = emptyMap()): HttpResponse = runBlocking {
         val headers = mutableMapOf("host" to "192.168.1.5:8080")
         if (method != "GET") headers["x-saayu-web"] = "1"
-        app.handle(HttpRequest(method, path, query, headers, body, "192.168.1.8"))
+        app.signedIn(HttpRequest(method, path, query, headers, body, "192.168.1.8"))
     }
 
     private fun send(method: String, path: String, json: String = "") = call(method, path, json.toByteArray())

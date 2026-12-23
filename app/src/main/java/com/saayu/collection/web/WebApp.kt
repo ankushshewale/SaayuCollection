@@ -28,12 +28,18 @@ fun interface ApiHandler {
     suspend fun handle(request: HttpRequest): HttpResponse?
 }
 
-/** What the web server answers: the page files and the API. Every request passes [WebGuard] first. */
+/**
+ * What the web server answers: the page files and the API. Every request passes [WebGuard] first.
+ *
+ * Nothing but the page files (which hold no data) and the two pairing calls is answered without a session, and nothing at
+ * all is answered to a request that did not come over TLS.
+ */
 class WebApp(
     private val assets: AssetSource,
     private val onActivity: () -> Unit = {},
     private val rev: () -> Long = { WebRev.value },
     private val handlers: List<ApiHandler> = emptyList(),
+    val auth: WebAuth = WebAuth(),
 ) {
     /** The body size a request may have; only the photo upload is large. */
     fun maxBody(method: String, path: String): Int =
@@ -47,12 +53,65 @@ class WebApp(
         if (request.method != "GET" && request.method != "POST" && request.method != "PUT" && request.method != "DELETE") {
             return HttpResponse.text(405, "Method not allowed")
         }
-        // Keeping the page open and refreshing it counts as use; the idle timer starts from the last request.
-        onActivity()
         val path = request.path
-        if (path.startsWith("/api/") || path == "/photo" || path == "/video" || path == "/video-thumb") return api(request)
-        if (request.method != "GET") return HttpResponse.text(405, "Method not allowed")
-        return file(if (path == "/") "index.html" else path.removePrefix("/"))
+        if (!request.secure) return HttpResponse.text(403, "A secure connection is needed")
+        val data = path.startsWith("/api/") || path == "/photo" || path == "/video" || path == "/video-thumb"
+        if (!data) {
+            if (request.method != "GET") return HttpResponse.text(405, "Method not allowed")
+            return file(if (path == "/") "index.html" else path.removePrefix("/"))
+        }
+        if (path == "/api/pair/start" || path == "/api/pair/check") return pair(request)
+        val token = request.cookie(WebAuth.COOKIE)
+        // The page asks for the version every few seconds by itself; that alone must not keep a session alive.
+        // Nor must the reload it does by itself when something changes on the phone.
+        val used = path != "/api/version" && request.headers[IDLE_HEADER] != "1"
+        if (!auth.allows(token, used)) return HttpResponse.json(401, """{"error":"login"}""")
+        if (path == "/api/logout") {
+            if (request.method != "POST") return HttpResponse.text(405, "Method not allowed")
+            auth.signOut(token)
+            return HttpResponse(200, JSON, "{}".toByteArray(), mapOf("Set-Cookie" to cookie("") + "; Max-Age=0"))
+        }
+        // Using the page counts for the laptop view's idle timer, which starts from the last request.
+        if (used) onActivity()
+        return api(request)
+    }
+
+    /** Whether a large body may be read from this caller (see [LocalHttpServer.mayUpload]). */
+    fun mayUpload(headers: Map<String, String>, remote: String): Boolean {
+        val probe = HttpRequest("POST", "", emptyMap(), headers, ByteArray(0), remote)
+        return auth.allows(probe.cookie(WebAuth.COOKIE), use = false)
+    }
+
+    private fun cookie(value: String) = "${WebAuth.COOKIE}=$value; HttpOnly; Secure; SameSite=Strict; Path=/"
+
+    /** The page asks for a QR to show, or whether the phone has approved it. Neither has a session yet: this is how it gets one. */
+    private fun pair(request: HttpRequest): HttpResponse {
+        if (request.method != "POST") return HttpResponse.text(405, "Method not allowed")
+        if (request.path == "/api/pair/start") {
+            val pairing = auth.startPairing(request.remote, browserName(request.headers["user-agent"].orEmpty()))
+                ?: return HttpResponse.json(429, """{"error":"wait"}""")
+            val body = org.json.JSONObject().put("id", pairing.id).put("code", pairing.code).put("seconds", pairing.seconds)
+            // The half that proves "this is the browser that asked" never appears in the page, the QR or an address.
+            val held = "${pairCookie(pairing.id)}=${pairing.poll}; HttpOnly; Secure; SameSite=Strict; Path=/api/pair; Max-Age=${pairing.seconds}"
+            return HttpResponse(200, JSON, body.toString().toByteArray(), mapOf("Set-Cookie" to held))
+        }
+        val id = runCatching { org.json.JSONObject(String(request.body)).optString("id") }.getOrDefault("")
+        return when (val result = auth.check(id, request.cookie(pairCookie(id)).orEmpty())) {
+            WebAuth.Check.Waiting -> HttpResponse.json(200, """{"state":"waiting"}""")
+            WebAuth.Check.Gone -> HttpResponse.json(200, """{"state":"gone"}""")
+            is WebAuth.Check.Approved -> {
+                onActivity()
+                HttpResponse(200, JSON, """{"state":"approved"}""".toByteArray(), mapOf("Set-Cookie" to cookie(result.token)))
+            }
+        }
+    }
+
+    private fun pairCookie(id: String) = "saayu_pair_" + id.filter { it in "0123456789abcdef" }.take(16)
+
+    private fun browserName(agent: String): String {
+        val browser = when { "Edg/" in agent -> "Edge"; "Chrome/" in agent -> "Chrome"; "Firefox/" in agent -> "Firefox"; "Safari/" in agent -> "Safari"; else -> "A browser" }
+        val system = when { "Mac OS X" in agent -> " on a Mac"; "Windows" in agent -> " on Windows"; "Linux" in agent -> " on Linux"; else -> "" }
+        return browser + system
     }
 
     private suspend fun api(request: HttpRequest): HttpResponse {
@@ -89,8 +148,10 @@ class WebApp(
     }
 
     companion object {
+        const val IDLE_HEADER = "x-saayu-idle"
         const val MAX_JSON = 1024 * 1024
         const val MAX_UPLOAD = 20 * 1024 * 1024
+        private const val JSON = "application/json; charset=utf-8"
         private val SAFE_PATH = Regex("[A-Za-z0-9_./-]+")
     }
 }

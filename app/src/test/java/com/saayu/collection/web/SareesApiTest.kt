@@ -53,7 +53,7 @@ class SareesApiTest {
     private fun call(method: String, path: String, body: String = "", query: Map<String, String> = emptyMap(), bytes: ByteArray? = null): HttpResponse = runBlocking {
         val headers = mutableMapOf("host" to "192.168.1.5:8080")
         if (method != "GET") headers["x-saayu-web"] = "1"
-        app.handle(HttpRequest(method, path, query, headers, bytes ?: body.toByteArray(), "192.168.1.8"))
+        app.signedIn(HttpRequest(method, path, query, headers, bytes ?: body.toByteArray(), "192.168.1.8"))
     }
 
     private fun obj(r: HttpResponse) = JSONObject(String(r.body))
@@ -211,9 +211,9 @@ class SareesApiTest {
     }
 
     @Test fun everyChangeNeedsOurHeaderAndAHomeHost() = runBlocking {
-        val noHeader = app.handle(HttpRequest("POST", "/api/sarees", emptyMap(), mapOf("host" to "192.168.1.5"), "{}".toByteArray(), "192.168.1.8"))
+        val noHeader = app.signedIn(HttpRequest("POST", "/api/sarees", emptyMap(), mapOf("host" to "192.168.1.5"), "{}".toByteArray(), "192.168.1.8"))
         assertEquals(403, noHeader.status)
-        val evil = app.handle(HttpRequest("GET", "/api/sarees", emptyMap(), mapOf("host" to "evil.com"), ByteArray(0), "192.168.1.8"))
+        val evil = app.signedIn(HttpRequest("GET", "/api/sarees", emptyMap(), mapOf("host" to "evil.com"), ByteArray(0), "192.168.1.8"))
         assertEquals(403, evil.status)
     }
 
@@ -229,7 +229,7 @@ class SareesApiTest {
         assertEquals(200, whole.status)
         assertEquals(100, whole.body.size)
         val part = HttpResponse::class.java.let {
-            runBlocking { app.handle(HttpRequest("GET", "/video", mapOf("p" to path), mapOf("host" to "192.168.1.5:8080", "range" to "bytes=10-19"), ByteArray(0), "192.168.1.8")) }
+            runBlocking { app.signedIn(HttpRequest("GET", "/video", mapOf("p" to path), mapOf("host" to "192.168.1.5:8080", "range" to "bytes=10-19"), ByteArray(0), "192.168.1.8")) }
         }
         assertEquals(206, part.status)
         assertEquals(10, part.body.size)

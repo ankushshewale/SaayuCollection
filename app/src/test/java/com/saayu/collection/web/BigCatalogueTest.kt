@@ -72,7 +72,7 @@ class BigCatalogueTest {
 
     private fun get(path: String): Triple<Int, Int, Long> {
         val t = System.nanoTime()
-        val r = runBlocking { app.handle(HttpRequest("GET", path, emptyMap(), mapOf("host" to "192.168.1.5:8080"), ByteArray(0), "192.168.1.8")) }
+        val r = runBlocking { app.signedIn(HttpRequest("GET", path, emptyMap(), mapOf("host" to "192.168.1.5:8080"), ByteArray(0), "192.168.1.8")) }
         return Triple(r.status, r.body.size, (System.nanoTime() - t) / 1_000_000)
     }
 
@@ -88,7 +88,7 @@ class BigCatalogueTest {
     }
 
     @Test fun listHasEverySaree() {
-        val arr = JSONObject(String(runBlocking { app.handle(HttpRequest("GET", "/api/sarees", emptyMap(), mapOf("host" to "192.168.1.5:8080"), ByteArray(0), "192.168.1.8")) }.body)).getJSONArray("sarees")
+        val arr = JSONObject(String(runBlocking { app.signedIn(HttpRequest("GET", "/api/sarees", emptyMap(), mapOf("host" to "192.168.1.5:8080"), ByteArray(0), "192.168.1.8")) }.body)).getJSONArray("sarees")
         assertEquals(500, arr.length())
     }
 }

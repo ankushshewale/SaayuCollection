@@ -34,7 +34,7 @@ class HomeApiTest {
     @After fun tearDown() = db.close()
 
     private fun home(query: Map<String, String> = emptyMap()): HttpResponse = runBlocking {
-        app.handle(HttpRequest("GET", "/api/home", query, mapOf("host" to "192.168.1.5:8080"), ByteArray(0), "192.168.1.8"))
+        app.signedIn(HttpRequest("GET", "/api/home", query, mapOf("host" to "192.168.1.5:8080"), ByteArray(0), "192.168.1.8"))
     }
 
     private fun order(w: Long, wholesale: Int, status: OrderStatus, sent: Boolean, paidIn: Int = 0, paidOut: Int = 0, delivered: Boolean = false) = runBlocking {

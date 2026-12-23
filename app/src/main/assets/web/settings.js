@@ -91,6 +91,7 @@ page('settings', {
           for (let n = 0; n < info.parts; n++) {
             $('bNote').textContent = `Downloading... ${Math.round(n / info.parts * 100)}%`;
             const r = await fetch('/api/backup/part?n=' + n);
+            if (r.status === 401) showLogin();
             if (!r.ok) throw new Error('The download stopped. Try again.');
             parts.push(await r.arrayBuffer());
           }

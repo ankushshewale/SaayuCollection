@@ -36,7 +36,7 @@ class WholesalersApiTest {
     private fun call(method: String, path: String, body: String = ""): HttpResponse = runBlocking {
         val headers = mutableMapOf("host" to "192.168.1.5:8080")
         if (method != "GET") headers["x-saayu-web"] = "1"
-        app.handle(HttpRequest(method, path, emptyMap(), headers, body.toByteArray(), "192.168.1.8"))
+        app.signedIn(HttpRequest(method, path, emptyMap(), headers, body.toByteArray(), "192.168.1.8"))
     }
 
     private fun obj(r: HttpResponse) = JSONObject(String(r.body))

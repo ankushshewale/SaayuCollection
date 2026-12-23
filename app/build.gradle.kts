@@ -39,6 +39,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging {
+        resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    }
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -54,6 +57,10 @@ ksp {
 }
 
 dependencies {
+    // Builds the laptop view's certificates; Android has no way to do that itself.
+    implementation(libs.bouncycastle.pkix)
+    // The laptop sign-in QR scanner; it runs in Google Play services and needs no camera permission.
+    implementation(libs.play.services.code.scanner)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)

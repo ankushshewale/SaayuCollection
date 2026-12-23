@@ -36,6 +36,7 @@ async function downloadVideo(v, name, onPart) {
     let res;
     try { res = await fetch('/video?p=' + encodeURIComponent(v.path), { headers: { Range: `bytes=${at}-` }, cache: 'no-store' }); }
     catch (e) { throw new Error('Cannot reach the phone. Check it is on the same Wi-Fi and Laptop view is on, then try again.'); }
+    if (res.status === 401) showLogin();
     if (res.status !== 206) throw new Error(res.status === 404 ? 'This video is not on the phone' : 'The video could not be downloaded');
     total = Number(res.headers.get('Content-Range').split('/')[1]); type = res.headers.get('Content-Type') || type;
     const b = await res.blob();
