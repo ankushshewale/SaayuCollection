@@ -91,4 +91,4 @@ WhatsApp cannot send automatically: open it with a share intent or wa.me link wi
 - No backup needed before an ordinary `install -r`; ask about one only when data is at risk (schema or migration, backup/restore changes, code that deletes or rewrites data, uninstall).
 - Run tests and build before committing. The repo has no `gradlew`; use the cached Gradle 8.9 (`~/.gradle/wrapper/dists/gradle-8.9-bin/*/gradle-8.9/bin/gradle`) with JDK 21 (`JAVA_HOME` set to Temurin 21).
 - If the phone shows "no devices", reconnect it (wireless debugging drops) and retry.
-- Install on the phone with `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+- Install on the phone with `adb install -r app/build/outputs/apk/phone/app-phone.apk` (`assemblePhone`: the debug app, same id and key, with only arm64-v8a libraries; 94 MB against 140 MB). Do not add `abiFilters` anywhere else: emulator, demo and debug builds and a Play Store bundle keep every processor type.

@@ -27,6 +27,13 @@ android {
             buildConfigField("boolean", "DEMO", "true")
             matchingFallbacks += listOf("debug")
         }
+        // The APK for Saayu's phone: the debug app (same id and key, so it installs over it) with only the
+        // 64-bit ARM libraries. The other builds and any Play Store bundle keep every processor type.
+        create("phone") {
+            initWith(getByName("debug"))
+            ndk { abiFilters += "arm64-v8a" }
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -79,6 +86,7 @@ dependencies {
     implementation(libs.androidx.palette)
     implementation(libs.androidx.work)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    "phoneImplementation"(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
