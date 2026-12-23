@@ -22,3 +22,8 @@ Separate from the Saree Inbox. Design: `docs/mockups/shipping_inbox_review.html`
 3. Phone: share chooser asks "Parcel labels or Sarees" first; Shipping Inbox list and four-step review; entry from Orders and Home; optional photo on manual shipping; Shipment card (track, reshare, correct, undo).
 4. Laptop: `ShippingApi` and `shipping.js` (split view), Home and Orders entries, Shipment card.
 5. Verify on the emulator demo build and in a browser.
+
+## Seen while verifying (2026-12-23, made-up labels)
+- ML Kit dropped digits from two of three synthetic Code 39 barcodes (Code 39 has no checksum). Such a read is never filled in: the docket stays empty until a person chooses. Real courier labels have not been tried.
+- The same photo read correctly in airplane mode, so nothing is downloaded to read a label.
+- ML Kit reports usage and performance figures (not photos or text) to Google when online; no documented switch.

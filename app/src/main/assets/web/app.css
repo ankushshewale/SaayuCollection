@@ -256,7 +256,7 @@ button.thumb{padding:0}
 .sright>.scol{flex:1}
 .sfoot{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px;max-height:55%;overflow-y:auto}
 .swarn{display:flex;flex-direction:column;gap:6px}
-.srow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sflex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .smsg{border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.5;margin:6px 0}
 .sfoot .smsg,.squeue .smsg{margin:0}
 .smsg.ok,.pill-s.ok{background:#E4F2EA;color:#1E6B45}
