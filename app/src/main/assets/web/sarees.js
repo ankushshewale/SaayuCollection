@@ -71,7 +71,7 @@ function listCard(s) {
     <div class="ph">${s.cover ? `<img loading="lazy" src="${photoUrl(s.cover, 420)}" alt="">` : noPhoto('')}
       <span class="tick" data-tick="${s.id}" title="Select">${on ? TICK : ''}</span>
       ${s.photoCount ? `<span class="cnt">${s.photoCount} photo${s.photoCount > 1 ? 's' : ''}</span>` : ''}</div>
-    <div class="b"><div style="font-weight:700;font-size:16px">${esc(s.name)}</div>
+    <div class="b"><div class="nm" title="${esc(s.name)}">${esc(s.name)}</div>
       <div class="mut" style="font-size:13px">${s.code ? 'Code ' + esc(s.code) : 'No code'}</div>
       <div class="mut" style="font-size:12px">Added on ${addedOn(s.createdAt)}</div>
       <div style="margin:8px 0 10px"><b style="color:var(--plum);font-size:19px">${rupees(s.price)}</b> <span class="mut" style="font-size:13px">cost ${rupees(s.wholesalePrice)}</span></div>
