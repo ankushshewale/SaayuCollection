@@ -30,7 +30,6 @@ class SettingsApi(
             m == "PUT" && p == "/api/settings" -> options(request)
             m == "PUT" && p == "/api/settings/terms" -> { service.saveTerms(text(request)); ok() }
             m == "PUT" && p == "/api/settings/template" -> { service.saveTemplate(text(request)); ok() }
-            m == "POST" && p == "/api/settings/clean" -> json(JSONObject().put("cleaned", service.cleanNow()))
             m == "POST" && p == "/api/template-preview" -> preview(request)
             m == "POST" && p == "/api/backup/prepare" -> prepare()
             m == "GET" && p == "/api/backup/part" -> part(request)
@@ -46,15 +45,14 @@ class SettingsApi(
         val v = service.view()
         val backups = JSONArray()
         v.backups.forEach { backups.put(JSONObject().put("time", it.time).put("name", it.fileName).put("size", it.sizeBytes).put("sarees", it.sarees).put("photos", it.photos).put("wholesalers", it.wholesalers).put("customers", it.customers).put("orders", it.orders).put("payments", it.payments)) }
-        return json(JSONObject().put("terms", v.terms).put("template", v.template).put("ownerMobile", v.ownerMobile).put("autoClean", v.autoClean)
+        return json(JSONObject().put("terms", v.terms).put("template", v.template).put("ownerMobile", v.ownerMobile)
             .put("includeVideos", v.includeVideos).put("lastBackup", v.lastBackup).put("photos", v.photos).put("bytes", v.bytes)
-            .put("cleanableSarees", v.cleanableSarees).put("backups", backups))
+            .put("backups", backups))
     }
 
     private fun options(request: HttpRequest): HttpResponse {
         val b = body(request)
         if (b.has("ownerMobile")) service.setOwnerMobile(b.getString("ownerMobile"))
-        if (b.has("autoClean")) service.setAutoClean(b.getBoolean("autoClean"))
         if (b.has("includeVideos")) service.setIncludeVideos(b.getBoolean("includeVideos"))
         return ok()
     }

@@ -106,6 +106,7 @@ object Routes {
     const val PAY_WHOLESALER = "payWholesaler/{id}"
     const val STORAGE = "storage"
     const val BACKUP = "backup"
+    const val UNUSED_PHOTOS = "unused_photos"
     const val ORDER_DETAIL = "order/{id}"
     const val ORDER_PAY = "orderPay/{id}"
     const val ORDER_SEND = "orderSend/{id}"
@@ -434,11 +435,13 @@ fun AppNav(
                 onTerms = { nav.navigate(Routes.terms(it, false)) },
                 onTemplate = { nav.navigate(Routes.template(0L)) },
                 onBackup = { nav.navigate(Routes.BACKUP) },
+                onUnusedPhotos = { nav.navigate(Routes.UNUSED_PHOTOS) },
                 onAddWholesaler = { nav.navigate(Routes.wholesalerEdit(0)) },
                 onManage = { nav.navigate(Routes.WHOLESALERS) },
             )
         }
         composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.UNUSED_PHOTOS) { com.saayu.collection.ui.settings.UnusedPhotosScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.TEMPLATE, arguments = listOf(idArg)) { entry ->
             TemplateScreen(
                 sareeId = entry.arguments?.getLong("id") ?: 0L,

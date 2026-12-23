@@ -31,7 +31,4 @@ class LedgerTest {
         assertEquals(0, Ledger.owed(order(OrderStatus.CANCELLED), 0))
     }
 
-    @Test fun cleanCutoffIsThirtyDaysBack() {
-        assertEquals(100 * OrderRules.DAY_MS - 30 * OrderRules.DAY_MS, Ledger.cleanCutoff(100 * OrderRules.DAY_MS))
-    }
 }

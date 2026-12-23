@@ -163,6 +163,7 @@ fun StorageScreen(
     onTerms: (Long) -> Unit,
     onTemplate: () -> Unit,
     onBackup: () -> Unit,
+    onUnusedPhotos: () -> Unit,
     onAddWholesaler: () -> Unit,
     onManage: () -> Unit,
 ) {
@@ -170,12 +171,12 @@ fun StorageScreen(
     val wholesalers by vm.wholesalers.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
-    val autoClean by vm.autoClean.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var confirmClean by remember { mutableStateOf(false) }
+    // The Trash may have changed while the unused photos page was open.
+    LaunchedEffect(Unit) { vm.refresh() }
     LaunchedEffect(message) {
         message?.let {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
@@ -232,18 +233,8 @@ fun StorageScreen(
                         Text("${storage.photos} photos", color = Muted)
                     }
                     Text("Photos are shrunk to about 1280 px when you add them, so each takes a few hundred KB.", color = Muted, fontSize = 13.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Remove sold-out photos after 30 days", fontWeight = FontWeight.SemiBold)
-                            Text("Details and accounts are kept", color = Muted, fontSize = 13.sp)
-                        }
-                        Switch(checked = autoClean, onCheckedChange = vm::setAutoClean)
-                    }
-                    OutlinedButton(
-                        enabled = storage.cleanableSarees > 0,
-                        onClick = { confirmClean = true },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) { Text("Clean old photos (${storage.cleanableSarees} sarees)", fontWeight = FontWeight.SemiBold) }
+                    if (storage.trashBytes > 0) Text("Includes ${formatSize(storage.trashBytes)} in Trash", color = Muted, fontSize = 13.sp)
+                    OutlinedButton(onClick = onUnusedPhotos, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Unused photos and Trash", fontWeight = FontWeight.SemiBold) }
                 }
             }
 
@@ -277,16 +268,6 @@ fun StorageScreen(
             }
             Box(Modifier.height(16.dp))
         }
-    }
-
-    if (confirmClean) {
-        AlertDialog(
-            onDismissRequest = { confirmClean = false },
-            title = { Text("Clean old photos?") },
-            text = { Text("Photos of ${storage.cleanableSarees} sold-out sarees added over 30 days ago will be deleted from this phone. The sarees, prices and accounts stay. This cannot be undone.") },
-            confirmButton = { TextButton(onClick = { confirmClean = false; vm.cleanNow() }) { Text("Delete photos") } },
-            dismissButton = { TextButton(onClick = { confirmClean = false }) { Text("Cancel") } },
-        )
     }
 }
 

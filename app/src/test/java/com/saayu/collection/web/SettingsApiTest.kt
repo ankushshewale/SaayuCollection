@@ -41,7 +41,7 @@ class SettingsApiTest {
         val photos = PhotoStore(context)
         val videos = VideoStore(context)
         work = File(context.cacheDir, "work").apply { deleteRecursively(); mkdirs() }
-        val service = SettingsService(db, settings, photos, videos, { emptyList() }, { 0 })
+        val service = SettingsService(db, settings, photos, videos)
         app = WebApp({ null }, handlers = listOf(SettingsApi(service, BackupManager(context, db, settings), work) { restored++ }))
     }
 
@@ -56,18 +56,17 @@ class SettingsApiTest {
     private fun send(method: String, path: String, json: String = "") = call(method, path, json.toByteArray())
     private fun obj(r: HttpResponse) = JSONObject(String(r.body))
 
-    @Test fun textsAndOptionsAreSavedAndCleaned() {
+    @Test fun textsAndOptionsAreSaved() {
         assertEquals(200, send("PUT", "/api/settings/terms", """{"text":"  No returns.\nShipping in 6 days.  "}""").status)
         assertEquals(200, send("PUT", "/api/settings/template", """{"text":"Hi! {name} costs {price}"}""").status)
-        assertEquals(200, send("PUT", "/api/settings", """{"ownerMobile":"98 5432-10","autoClean":true,"includeVideos":true}""").status)
+        assertEquals(200, send("PUT", "/api/settings", """{"ownerMobile":"98 5432-10","includeVideos":true}""").status)
         val v = obj(send("GET", "/api/settings"))
         assertEquals("No returns.\nShipping in 6 days.", v.getString("terms"))
         assertEquals("Hi! {name} costs {price}", v.getString("template"))
         assertEquals("98 543210", v.getString("ownerMobile"))
-        assertTrue(v.getBoolean("autoClean")); assertTrue(v.getBoolean("includeVideos"))
+        assertTrue(v.getBoolean("includeVideos"))
         assertEquals(400, send("PUT", "/api/settings/terms", JSONObject().put("text", "x".repeat(20_001)).toString()).status)
         assertEquals(400, send("PUT", "/api/settings/terms", "{}").status)
-        assertEquals(0, obj(send("POST", "/api/settings/clean")).getInt("cleaned"))
     }
 
     @Test fun ownerMobileKeepsOnlyDigitsPlusAndSpaces() {

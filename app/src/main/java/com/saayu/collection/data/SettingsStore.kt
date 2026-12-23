@@ -25,15 +25,6 @@ class SettingsStore(context: Context) {
         _ownerMobile.value = number
     }
 
-    private val _autoClean = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CLEAN, false))
-    /** When on, photos of sarees sold out for 30 days are removed at app start. */
-    val autoCleanSoldOut: StateFlow<Boolean> = _autoClean.asStateFlow()
-
-    fun setAutoClean(on: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_CLEAN, on).apply()
-        _autoClean.value = on
-    }
-
     private val _backupVideos = MutableStateFlow(prefs.getBoolean(KEY_BACKUP_VIDEOS, false))
     /** When on, backups also include saree videos (they can make the file very large). Off by default. */
     val backupIncludeVideos: StateFlow<Boolean> = _backupVideos.asStateFlow()
@@ -100,6 +91,5 @@ class SettingsStore(context: Context) {
         const val KEY_BACKUPS = "backup_history"
 
         const val KEY_CURRENT = "current_wholesaler"
-        const val KEY_AUTO_CLEAN = "auto_clean_sold_out"
     }
 }

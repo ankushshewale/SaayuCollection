@@ -49,10 +49,6 @@ interface SareeDao {
     @Query("SELECT * FROM saree WHERE (:wholesalerId = 0 OR wholesalerId = :wholesalerId) ORDER BY createdAt DESC")
     suspend fun getAll(wholesalerId: Long): List<Saree>
 
-    /** Sold-out sarees added before the given time; their photos can be cleaned. */
-    @Query("SELECT * FROM saree WHERE status = 'SOLD_OUT' AND createdAt < :before")
-    suspend fun soldOutBefore(before: Long): List<Saree>
-
     @Query("SELECT wholesalerId, COUNT(*) AS count FROM saree GROUP BY wholesalerId")
     fun observeCounts(): Flow<List<SareeCount>>
 

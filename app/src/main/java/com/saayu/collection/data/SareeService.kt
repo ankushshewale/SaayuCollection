@@ -130,6 +130,8 @@ class SareeService(
         var removedVideos: List<SareeVideo> = emptyList()
         var conflict = false
         val id = db.withTransaction {
+            // Checked again here: clean-up moves files only while it holds the database.
+            if (d.photoPaths.any { it !in known && !photos.file(it).isFile }) return@withTransaction -3L
             val current = if (d.id == 0L) null else sarees.get(d.id)
             if (d.id != 0L) {
                 if (current == null) return@withTransaction -1L
@@ -167,6 +169,7 @@ class SareeService(
             sid
         }
         if (conflict) return SaveResult.Conflict
+        if (id == -3L) return SaveResult.Invalid("A photo is missing from the phone. Add it again.")
         if (id == -1L) return SaveResult.Invalid("This saree was deleted")
         // Files go only after the rows are safely saved.
         removedFiles.forEach { photos.delete(it) }

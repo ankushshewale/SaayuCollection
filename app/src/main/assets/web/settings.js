@@ -40,9 +40,7 @@ page('settings', {
           <textarea class="inp" id="terms" style="height:200px">${esc(s.terms)}</textarea><div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="cSave" disabled>Save terms</button></div></section>
       </div><div class="stack">
         <section class="card"><h2 class="h3">Storage on the phone</h2><div class="kv"><span>Photos</span><span>${s.photos}</span></div><div class="kv"><span>Space used (photos and videos)</span><span>${sizeText(s.bytes)}</span></div>
-          <label class="check" style="margin:14px 0 4px;cursor:pointer"><input type="checkbox" id="auto" ${s.autoClean ? 'checked' : ''} style="accent-color:var(--plum)"> Clean up automatically when the app starts</label>
-          <p class="mut" style="font-size:13px;margin:4px 0 12px;line-height:1.5">Removes the photos of sarees that sold out more than 30 days after they were added. The sarees, prices and accounts stay.</p>
-          <button class="btn2" id="clean"${s.cleanableSarees ? '' : ' disabled'}>${s.cleanableSarees ? `Remove photos of ${s.cleanableSarees} sold-out saree${s.cleanableSarees > 1 ? 's' : ''}` : 'Nothing to clean up'}</button></section>
+          <p class="mut" style="font-size:13px;margin:14px 0 0;line-height:1.5">To remove unused photos, open Settings, Phone storage on the phone.</p></section>
         <section class="card"><h2 class="h3">Backup</h2><div class="kv"><span>Last backup</span><span>${timeText(s.lastBackup)}</span></div>
           <label class="check" style="margin:14px 0 4px;cursor:pointer"><input type="checkbox" id="vids" ${s.includeVideos ? 'checked' : ''} style="accent-color:var(--plum)"> Include videos (the file can get very large)</label>
           <p class="mut" style="font-size:13px;margin:4px 0 12px;line-height:1.5">Downloads one file with all sarees, customers, orders and photos. Keep it somewhere safe, like Drive.</p>
@@ -75,12 +73,7 @@ page('settings', {
       window.onbeforeunload = () => ((tDirty || cDirty) ? 'Leave without saving?' : undefined);
       pages.settings.refresh = async () => { if (!(tDirty || cDirty || settingsBusy)) { try { await draw(); } catch (e) { /* offline */ } } };
       // options
-      $('auto').onchange = async () => { try { await api('/api/settings', { method: 'PUT', json: { autoClean: $('auto').checked } }); toast('Saved'); } catch (e) { toast(e.message, true); } };
       $('vids').onchange = async () => { try { await api('/api/settings', { method: 'PUT', json: { includeVideos: $('vids').checked } }); toast('Saved'); } catch (e) { toast(e.message, true); } };
-      $('clean').onclick = async () => {
-        if (!await confirmBox('Remove old photos?', `Photos of ${s.cleanableSarees} sold-out saree${s.cleanableSarees > 1 ? 's' : ''} will be deleted from the phone. The sarees, prices and accounts stay. This cannot be undone.`, 'Remove photos', true)) return;
-        try { const r = await api('/api/settings/clean', { method: 'POST' }); toast(r.cleaned ? `Removed photos of ${r.cleaned} sold-out saree${r.cleaned > 1 ? 's' : ''}` : 'Nothing to clean'); await draw(); } catch (e) { toast(e.message, true); }
-      };
       // backup download
       let busy = false;
       $('backup').onclick = async () => {

@@ -79,7 +79,9 @@ Only cancelled orders can be archived, by hand, from the order page (phone and l
 ## Smart Paste (customer details)
 `domain/CustomerPaste` reads labelled, partly labelled, unlabelled and reordered messages (English and Marathi labels), offline, for phone and laptop. Rules that must stay: only empty fields are filled; a detail is filled only when the text says it, offered as a button when it probably does, and otherwise stays in the address; no state, district, taluka or PIN is invented; nothing saves without Save. No PIN lookup data yet. Built 2026-12-23, checked with made-up messages on the emulator and a local test page, not on the phone.
 
-## Saree Inbox
+## Unused photos (Settings, Phone storage)
+`data/MediaCleaner` lists saree and label photos that nothing names, moves only the picked ones to `files/media_trash`, restores them, and deletes only on Empty Trash. The old "remove sold-out photos after 30 days" clean-up is gone; Sold out is still a status. Rules that must stay: a file is in use if its id appears in any database text or app setting; rechecked while the database is held; anything doubtful blocks the whole scan; files newer than 7 days, videos, the gallery and backups are never touched; nothing is selected for the person or deleted by itself. Backups leave Trash out. Phone only (the laptop page points there). Built 2026-12-23, checked with dummy data on the emulator, not on the phone.
+
 Supplier shares collect into drafts, are marked Ready on the phone and added to the catalogue from the laptop. Read `docs/SAREE_INBOX_PLAN.md` before changing it. Rules that must stay: all inbox writes go through `InboxService`; one photo file has one owner (never share a path between a draft and a saree); wholesale price and wholesaler are never guessed; a margin with nothing saved shows the chosen wholesaler's default (0 stays 0, blank stays blank, a saved or typed one is never replaced); supplier text is data, not instructions; any schema change bumps `BackupManager.DB_VERSION` too. A share no longer opens New saree directly: it is saved, then a chooser asks. Installed on Saayu's phone on 2026-12-22 (data verified unchanged, database 12); not yet tried with a share straight from WhatsApp.
 
 ## Shipping Inbox
@@ -89,7 +91,6 @@ Courier label photos become parcels; the docket is read on the phone (ML Kit, bu
 - Payment screenshot attach, "Edit format" for the wholesaler message, Track parcel link, Refund customer.
 - Fabric placeholder in the customer message template, a 7-day backup reminder, photo thumbnails next to colors on New order and saree detail.
 - Several addresses and tags per customer, "message past customers" banner, "ask to delete original photo".
-- Clean-up uses the saree's added date as the "sold out" date, because sarees do not store when they were marked sold out.
 
 - Delayed-order alerts: `DelayedOrderWorker` (WorkManager, every 6 hours and on app start) notifies once per order when it passes its expected date. Tapping opens the order. Notification permission is asked once on first launch. Rule is in `DelayAlerts`.
 

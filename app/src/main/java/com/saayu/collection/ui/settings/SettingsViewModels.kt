@@ -149,10 +149,9 @@ class StorageViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val currentId: StateFlow<Long> = c.settings.currentWholesalerId
-    val autoClean: StateFlow<Boolean> = c.settings.autoCleanSoldOut
     val lastBackup: StateFlow<Long> = c.settings.lastBackupAt
 
-    data class Storage(val bytes: Long = 0, val photos: Int = 0, val cleanableSarees: Int = 0)
+    data class Storage(val bytes: Long = 0, val photos: Int = 0, val trashBytes: Long = 0)
     private val _storage = MutableStateFlow(Storage())
     val storage: StateFlow<Storage> = _storage.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
@@ -167,22 +166,14 @@ class StorageViewModel(private val c: AppContainer) : ViewModel() {
             val all = c.sareePhotos.getAll()
             val bytes = all.sumOf { c.photos.file(it.filePath).let { f -> if (f.exists()) f.length() else 0L } }
             val videoBytes = c.videos.file(com.saayu.collection.data.VideoStore.DIR).listFiles()?.sumOf { it.length() } ?: 0L
-            _storage.value = Storage(bytes + videoBytes, all.size, c.cleanableSarees().size)
+            val labelBytes = c.photos.file(com.saayu.collection.data.ParcelStore.DIR).listFiles()?.sumOf { it.length() } ?: 0L
+            val trash = c.mediaCleaner.trashBytes()
+            _storage.value = Storage(bytes + videoBytes + labelBytes + trash, all.size, trash)
         }
     }
-
-    fun setAutoClean(on: Boolean) = c.settings.setAutoClean(on)
 
     val ownerMobile: StateFlow<String> = c.settings.ownerMobile
     fun setOwnerMobile(v: String) = c.settingsService.setOwnerMobile(v)
-
-    fun cleanNow() {
-        viewModelScope.launch {
-            val n = c.settingsService.cleanNow()
-            _message.value = if (n == 0) "Nothing to clean" else "Removed photos of $n sold-out ${if (n == 1) "saree" else "sarees"}"
-            refresh()
-        }
-    }
 
     fun backup(target: Uri) {
         viewModelScope.launch {

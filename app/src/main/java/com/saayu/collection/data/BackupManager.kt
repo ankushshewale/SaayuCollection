@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -21,7 +22,9 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
         db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM $table").use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     /** Writes the backup to [target]. On success the result carries a record of what was saved. */
-    suspend fun backup(target: Uri): Result = withContext(Dispatchers.IO) {
+    suspend fun backup(target: Uri): Result = MediaCleaner.lock.withLock { writeBackup(target) }
+
+    private suspend fun writeBackup(target: Uri): Result = withContext(Dispatchers.IO) {
         try {
             // Fold the write-ahead log into the main database file first.
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
@@ -58,7 +61,9 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
     }
 
     /** Writes the backup zip to [file] (for the laptop view to download in parts). Returns an error message, or null on success. */
-    suspend fun backupToFile(file: File): String? = withContext(Dispatchers.IO) {
+    suspend fun backupToFile(file: File): String? = MediaCleaner.lock.withLock { writeBackupFile(file) }
+
+    private suspend fun writeBackupFile(file: File): String? = withContext(Dispatchers.IO) {
         try {
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
             file.outputStream().use { BackupZip.write(it, dbFile, photosDir, thumbsDir, if (settings.backupIncludeVideos.value) videosDir else null, parcelsDir) }
@@ -87,7 +92,9 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
      */
     suspend fun restore(source: Uri): String? = restoreFrom { context.contentResolver.openInputStream(source) }
 
-    private suspend fun restoreFrom(open: () -> java.io.InputStream?): String? = withContext(Dispatchers.IO) {
+    private suspend fun restoreFrom(open: () -> java.io.InputStream?): String? = MediaCleaner.lock.withLock { replaceWith(open) }
+
+    private suspend fun replaceWith(open: () -> java.io.InputStream?): String? = withContext(Dispatchers.IO) {
         val tmp = File(context.cacheDir, "restore")
         try {
             tmp.deleteRecursively()
@@ -103,6 +110,8 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
             }
             if (version > DB_VERSION) return@withContext "This backup was made by a newer version of the app"
 
+            // Stays behind if the restore stops half way, so clean-up does not act on a mixed state.
+            val unfinished = File(context.filesDir, MediaCleaner.RESTORE_MARKER).apply { createNewFile() }
             db.close()
             File(dbFile.path + "-wal").delete()
             File(dbFile.path + "-shm").delete()
@@ -121,6 +130,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
                 videosDir.deleteRecursively()
                 newVideos.copyRecursively(videosDir, overwrite = true)
             }
+            unfinished.delete()
             null
         } catch (e: Exception) {
             "Restore failed: ${e.message ?: "unknown error"}"
