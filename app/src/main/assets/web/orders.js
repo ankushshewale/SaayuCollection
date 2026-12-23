@@ -208,7 +208,7 @@ function addToCartDialog(s) {
 }
 
 /* =========================== ORDERS LIST =========================== */
-const OFILTERS = [['ALL', 'All', null], ['TO_SEND', 'To send', ['TO_SEND']], ['WITH', 'With wholesaler', ['SENT', 'CONFIRMED', 'READY_TO_SHIP']], ['READY', 'Ready to ship', ['READY_TO_SHIP']], ['SHIPPED', 'Shipped', ['SHIPPED']], ['DELAYED', 'Delayed', ['DELAYED']], ['ISSUES', 'Issues', ['ISSUE']]];
+const OFILTERS = [['ALL', 'All', null], ['TO_SEND', 'To send', ['TO_SEND']], ['WITH', 'With wholesaler', ['SENT', 'CONFIRMED', 'READY_TO_SHIP']], ['READY', 'Ready to ship', ['READY_TO_SHIP']], ['SHIPPED', 'Shipped', ['SHIPPED']], ['DELAYED', 'Delayed', ['DELAYED']], ['ISSUES', 'Issues', ['ISSUE']], ['ARCHIVED', 'Archived', null]];
 const ol = { all: [], filter: 'ALL', q: '' };
 const stateColors = { BALANCE_DUE: ['#FDF0D2', '#6B4A00'], TO_SEND: ['#E4F2EA', '#1E6B45'], DELAYED: ['#FDE3E1', '#B3261E'], ISSUE: ['#FDE3E1', '#B3261E'], CANCELLED: ['#EFE9EC', '#6F5F67'], DELIVERED: ['#E4F2EA', '#1E6B45'], CONFIRMED: ['#FDF0D2', '#6B4A00'] };
 const statePill = (state, label) => { const [bg, fg] = stateColors[state] || ['var(--blush)', 'var(--plumd)']; return `<span class="pill-s" style="background:${bg};color:${fg}">${esc(label)}</span>`; };
@@ -225,9 +225,9 @@ function olDraw(el) {
   const wid = store.wholesaler;
   const q = ol.q.trim().toLowerCase();
   const visible = ol.all.filter(o => !wid || o.wholesalerId === wid);
-  const inFilter = (o, f) => { const def = OFILTERS.find(x => x[0] === f); return !def[2] || def[2].includes(o.state); };
+  const inFilter = (o, f) => { const def = OFILTERS.find(x => x[0] === f); return f === 'ARCHIVED' ? o.archived : !o.archived && (!def[2] || def[2].includes(o.state)); };
   const shown = visible.filter(o => inFilter(o, ol.filter) && (!q || o.customerName.toLowerCase().includes(q) || o.sareeName.toLowerCase().includes(q) || String(o.id) === q));
-  const chips = OFILTERS.map(([k, label]) => `<button class="chip${ol.filter === k ? '' : ' off'}" data-f="${k}" style="${ol.filter === k ? 'background:var(--plum);color:#fff' : ''}">${label} ${visible.filter(o => inFilter(o, k)).length}</button>`).join('');
+  const chips = OFILTERS.filter(([k]) => k !== 'ARCHIVED' || ol.filter === k || visible.some(o => o.archived)).map(([k, label]) => `<button class="chip${ol.filter === k ? '' : ' off'}" data-f="${k}" style="${ol.filter === k ? 'background:var(--plum);color:#fff' : ''}">${label} ${visible.filter(o => inFilter(o, k)).length}</button>`).join('');
   const days = [];
   shown.forEach(o => { const key = new Date(o.orderedAt).toDateString(); let g = days[days.length - 1]; if (!g || g.key !== key) { g = { key, ms: o.orderedAt, rows: [] }; days.push(g); } g.rows.push(o); });
   const body = !ol.all.length ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No orders yet</h2><p class="mut" style="margin:0 0 16px">Add sarees to the cart and check out.</p><a class="btn" href="#/sarees">Browse Catalogue</a></div>`
@@ -264,7 +264,7 @@ function stateBanner(d) {
     SHIPPED: [`In transit${d.expectedAt ? '. Expected by ' + dateText(d.expectedAt) : ''}. Mark delivered when the customer confirms.`, 'var(--blush)', 'var(--plumd)'],
     DELAYED: [`Late. It was expected by ${d.expectedAt ? dateText(d.expectedAt) : '-'}. Ask the wholesaler or courier for an update.`, '#FDE3E1', '#B3261E'],
     ISSUE: [d.issueNote, '#FDE3E1', '#B3261E'],
-    CANCELLED: ['This order was cancelled.', '#EFE9EC', '#6F5F67'],
+    CANCELLED: [d.archived ? 'This order was cancelled. It is archived.' : 'This order was cancelled.', '#EFE9EC', '#6F5F67'],
     DELIVERED: [`Delivered${d.deliveredAt ? ' on ' + dateText(d.deliveredAt) : ''}.`, '#E4F2EA', '#1E6B45'],
   };
   const [t, bg, fg] = map[d.state] || map.TO_SEND;
@@ -315,6 +315,7 @@ async function orderDetail(el, id) {
         else if (d.status === 'CONFIRMED') L.push(d.canShip ? ['Add shipping details', shipDialog, 'primary'] : [`Pay wholesaler ${wDue}`, payWholesaler, 'primary']);
         else L.push(['Mark as delivered', markDelivered, 'primary'], ['Copy tracking number', async () => toast(await copyText(d.tracking) ? 'Tracking number copied' : 'Could not copy', false), 'secondary']);
         break;
+      case 'CANCELLED': L.push(d.archived ? ['Unarchive order', () => act('unarchive', {}, 'Order unarchived'), 'primary'] : ['Archive order', () => act('archive', {}, 'Order archived'), 'primary']); break;
       case 'DELIVERED': L.push(['Report a problem', reportDialog, 'quiet-plum']); break;
       case 'ISSUE': L.push(['Send claim to wholesaler', claim, 'primary'], ['Mark issue resolved', () => act('resolve', {}, 'Marked resolved'), 'secondary']); break;
     }

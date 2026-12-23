@@ -50,7 +50,7 @@ class MigrationAndBackupTest {
     }
 
     private fun openApp(): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, BackupManager.DB_NAME)
-        .addMigrations(AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13).allowMainThreadQueries().build().also { db = it }
+        .addMigrations(AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14).allowMainThreadQueries().build().also { db = it }
 
     @Test fun version11DataSurvivesAndTheInboxWorks() = runBlocking {
         createVersion11(context.getDatabasePath(BackupManager.DB_NAME))
@@ -105,6 +105,60 @@ class MigrationAndBackupTest {
         assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(zip))
         assertEquals("Old saree", openApp().sareeDao().get(7)?.name)
         assertTrue(!stray.exists())
+    }
+
+    /** A version 13 file with one cancelled order, its item and a payment. */
+    private fun createVersion13WithACancelledOrder(file: File) {
+        createVersion(13, file)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            fun insert(table: String, vararg given: Pair<String, Any>) {
+                val values = android.content.ContentValues()
+                // Columns not named here get an empty value of their type.
+                sql.rawQuery("PRAGMA table_info(`$table`)", null).use { c ->
+                    while (c.moveToNext()) if (c.getInt(3) == 1 && c.getInt(5) == 0) {
+                        if (c.getString(2) == "INTEGER") values.put(c.getString(1), 0) else values.put(c.getString(1), "")
+                    }
+                }
+                given.forEach { (k, v) -> if (v is Int) values.put(k, v) else values.put(k, v.toString()) }
+                sql.insertOrThrow(table, null, values)
+            }
+            insert("customer", "id" to 1, "name" to "Demo Customer")
+            insert("orders", "id" to 3, "customerId" to 1, "sareeId" to 7, "status" to "CANCELLED", "sellingPrice" to 600)
+            insert("order_item", "orderId" to 3, "sareeId" to 7, "quantity" to 2)
+            insert("payment", "orderId" to 3, "direction" to "IN", "amount" to 100, "method" to "UPI")
+        }
+    }
+
+    @Test fun aVersion13OrderArrivesUnarchivedAndStaysWholeWhenArchived() = runBlocking {
+        createVersion13WithACancelledOrder(context.getDatabasePath(BackupManager.DB_NAME))
+        val db = openApp()
+        val before = db.orderDao().get(3)!!
+        assertNull(before.archivedAt)
+        val service = OrderService(db, CartStore(db.cartDao(), db.sareeDao()))
+        assertTrue(service.setArchived(3, true) is OrderResult.Ok)
+        val archived = db.orderDao().get(3)!!
+        assertEquals(before, archived.copy(archivedAt = null))
+        assertEquals(2, db.orderItemDao().getForOrder(3).single().quantity)
+        assertEquals(100, db.paymentDao().totalReceived(3))
+        assertTrue(service.setArchived(3, false) is OrderResult.Ok)
+        assertEquals(before, db.orderDao().get(3))
+    }
+
+    @Test fun aVersion13BackupRestoresWithNothingArchivedAndANewBackupKeepsIt() = runBlocking {
+        val old = File(context.cacheDir, "old13/saayu.db")
+        createVersion13WithACancelledOrder(old)
+        val zip = File(context.cacheDir, "old13.zip")
+        zip.outputStream().use { BackupZip.write(it, old, File(context.cacheDir, "old13/photos").apply { mkdirs() }) }
+        assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(zip))
+        val restored = openApp()
+        assertNull(restored.orderDao().get(3)?.archivedAt)
+        restored.orderDao().update(restored.orderDao().get(3)!!.copy(archivedAt = 5L))
+        restored.close()
+
+        val newer = File(context.cacheDir, "new14.zip")
+        newer.outputStream().use { BackupZip.write(it, context.getDatabasePath(BackupManager.DB_NAME), File(context.cacheDir, "old13/photos")) }
+        assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(newer))
+        assertEquals(5L, openApp().orderDao().get(3)?.archivedAt)
     }
 
     @Test fun aBackupKeepsParcelsAndTheirPhotos() = runBlocking {

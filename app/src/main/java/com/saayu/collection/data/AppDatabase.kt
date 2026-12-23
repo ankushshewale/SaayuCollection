@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ParcelOrder::class,
         ShipmentEvent::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -50,6 +50,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun shippingDao(): ShippingDao
 
     companion object {
+        /** Cancelled orders can be archived. Every existing order stays unarchived. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE orders ADD COLUMN archivedAt INTEGER")
+            }
+        }
+
         /** The Shipping Inbox: four new tables. Nothing that already exists is touched. */
         val MIGRATION_12_13 = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {

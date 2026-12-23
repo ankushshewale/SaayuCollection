@@ -227,6 +227,12 @@ class OrderService(
         orders.update(o.copy(status = OrderStatus.CANCELLED)); OrderResult.Ok()
     }
 
+    /** Puts a cancelled order away from the order list, or brings it back. Only cancelled orders can be archived. */
+    suspend fun setArchived(id: Long, archived: Boolean): OrderResult = step(id) { o ->
+        if (o.status != OrderStatus.CANCELLED || (o.archivedAt != null) == archived) return@step changed
+        orders.update(o.copy(archivedAt = if (archived) System.currentTimeMillis() else null)); OrderResult.Ok()
+    }
+
     suspend fun markDelivered(id: Long): OrderResult = step(id) { o ->
         if (o.status != OrderStatus.SHIPPED) return@step changed
         orders.update(o.copy(status = OrderStatus.DELIVERED, deliveredAt = System.currentTimeMillis())); OrderResult.Ok()

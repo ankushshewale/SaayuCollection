@@ -191,7 +191,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
             run {
                 Column {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        items(OrderFilter.entries.toList()) { f ->
+                        items(OrderFilter.entries.filter { it != OrderFilter.ARCHIVED || filter == it || (counts[it] ?: 0) > 0 }) { f ->
                             OrderTab(f.label, counts[f] ?: 0, filter == f) { vm.setFilter(f) }
                         }
                     }
@@ -206,7 +206,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
             if (orders.isEmpty()) {
                 item {
                     Text(
-                        if ((counts[OrderFilter.ALL] ?: 0) == 0) "No orders yet. Tap + when a customer orders a saree."
+                        if ((counts[OrderFilter.ALL] ?: 0) == 0 && (counts[OrderFilter.ARCHIVED] ?: 0) == 0) "No orders yet. Tap + when a customer orders a saree."
                         else "No orders here.",
                         color = Muted,
                         modifier = Modifier.padding(vertical = 24.dp),
@@ -683,6 +683,7 @@ fun OrderDetailScreen(
                         },
                         onCancel = { confirmCancel = true },
                         onDelivered = vm::markDelivered,
+                        onArchive = vm::setArchived,
                         onReportIssue = { reportIssue = true },
                         onClaim = {
                             val text = "Hi, there is a problem with an order.\nOrder #${d.order.id}: ${d.itemsShort}\nCustomer: ${d.customer?.name.orEmpty()}\nIssue: ${d.order.issueNote}\nI will share the unboxing video."
@@ -794,7 +795,7 @@ private fun stateBanner(d: OrderDetail): Triple<String, Color, Color>? {
         OrderState.SHIPPED -> Triple("In transit${o.expectedAt?.let { ". Expected by ${formatDay(it)}" } ?: ""}. Mark delivered when the customer confirms.", soft, MaterialTheme_onSurface)
         OrderState.DELAYED -> Triple("Late. It was expected by ${o.expectedAt?.let { formatDay(it) }}. Ask the wholesaler or courier for an update.", RedSoft, Red)
         OrderState.ISSUE -> Triple(o.issueNote, RedSoft, Red)
-        OrderState.CANCELLED -> Triple("This order was cancelled.", GreySoft, Grey)
+        OrderState.CANCELLED -> Triple(if (o.archivedAt == null) "This order was cancelled." else "This order was cancelled. It is archived.", GreySoft, Grey)
         OrderState.DELIVERED -> Triple("Delivered${o.deliveredAt?.let { " on ${formatDay(it)}" } ?: ""}.", GreenSoft, Green)
     }
 }
@@ -814,6 +815,7 @@ private fun OrderActions(
     onReminder: () -> Unit,
     onCancel: () -> Unit,
     onDelivered: () -> Unit,
+    onArchive: (Boolean) -> Unit,
     onReportIssue: () -> Unit,
     onClaim: () -> Unit,
     onResolve: () -> Unit,
@@ -867,7 +869,9 @@ private fun OrderActions(
             primary("Send claim to wholesaler", onClaim)
             secondary("Mark issue resolved", onResolve)
         }
-        OrderState.CANCELLED -> {}
+        OrderState.CANCELLED ->
+            if (d.order.archivedAt == null) primary("Archive order") { onArchive(true) }
+            else primary("Unarchive order") { onArchive(false) }
     }
 
     // The main action sits on the right, the lesser one beside it, and "Cancel order" (or a quiet link) below.

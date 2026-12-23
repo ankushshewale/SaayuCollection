@@ -42,6 +42,12 @@ enum class OrderFilter(val label: String, val states: Set<OrderState>?) {
     SHIPPED("Shipped", setOf(OrderState.SHIPPED)),
     DELAYED("Delayed", setOf(OrderState.DELAYED)),
     ISSUES("Issues", setOf(OrderState.ISSUE)),
+    ARCHIVED("Archived", null),
+    ;
+
+    /** Archived orders are listed only under Archived. */
+    fun shows(order: SareeOrder, state: OrderState): Boolean =
+        if (this == ARCHIVED) order.archivedAt != null else order.archivedAt == null && (states == null || state in states)
 }
 
 data class OrderRow(
@@ -92,11 +98,11 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val counts: StateFlow<Map<OrderFilter, Int>> = visible.combine(_filter) { list, _ ->
-        OrderFilter.entries.associateWith { f -> if (f.states == null) list.size else list.count { it.state in f.states } }
+        OrderFilter.entries.associateWith { f -> list.count { f.shows(it.order, it.state) } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val orders: StateFlow<List<OrderRow>> = combine(visible, _filter) { list, f ->
-        if (f.states == null) list else list.filter { it.state in f.states }
+        list.filter { f.shows(it.order, it.state) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }
 
@@ -228,6 +234,8 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     fun cancel() { viewModelScope.launch { service.cancel(orderId) } }
 
     fun markDelivered() { viewModelScope.launch { service.markDelivered(orderId) } }
+
+    fun setArchived(archived: Boolean) { viewModelScope.launch { service.setArchived(orderId, archived) } }
 
     fun reportIssue(note: String) { viewModelScope.launch { service.reportIssue(orderId, note) } }
 
