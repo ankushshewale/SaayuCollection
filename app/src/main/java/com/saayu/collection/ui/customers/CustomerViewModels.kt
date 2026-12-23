@@ -142,12 +142,18 @@ class CustomerEditViewModel(private val c: AppContainer, private val id: Long) :
     }
 
     /** Fills the form from copied text in the customer's reply format. Only the details that were found are replaced. */
-    fun paste(p: com.saayu.collection.domain.PastedCustomer) {
-        val f = _form.value
-        _form.value = f.copy(
-            name = p.name.ifBlank { f.name }, mobile = p.mobile.ifBlank { f.mobile }, address = p.address.ifBlank { f.address },
-            taluka = p.taluka.ifBlank { f.taluka }, district = p.district.ifBlank { f.district }, state = p.state.ifBlank { f.state },
-            pincode = p.pincode.ifBlank { f.pincode },
+    /** The form as the paste reader sees it, and back again. */
+    fun pasteValues() = _form.value.let {
+        com.saayu.collection.domain.PastedCustomer(
+            name = it.name, mobile = it.mobile, address = it.address, city = it.city,
+            taluka = it.taluka, district = it.district, state = it.state, pincode = it.pincode,
+        )
+    }
+
+    fun applyPaste(p: com.saayu.collection.domain.PastedCustomer) {
+        _form.value = _form.value.copy(
+            name = p.name, mobile = p.mobile, address = p.address, city = p.city,
+            taluka = p.taluka, district = p.district, state = p.state, pincode = p.pincode,
         )
         _error.value = null
     }

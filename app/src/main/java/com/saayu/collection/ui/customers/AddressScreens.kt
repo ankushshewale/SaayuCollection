@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.customers
 
+import androidx.compose.runtime.setValue
 import com.saayu.collection.ui.FormSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,12 +62,18 @@ class AddressEditViewModel(private val c: AppContainer, private val customerId: 
         _error.value = null
     }
 
-    fun paste(p: com.saayu.collection.domain.PastedCustomer) {
-        val f = _form.value
-        _form.value = f.copy(
-            receiverName = p.name.ifBlank { f.receiverName }, receiverMobile = p.mobile.ifBlank { f.receiverMobile }, address = p.address.ifBlank { f.address },
-            taluka = p.taluka.ifBlank { f.taluka }, district = p.district.ifBlank { f.district }, state = p.state.ifBlank { f.state },
-            pincode = p.pincode.ifBlank { f.pincode },
+    /** The form as the paste reader sees it: the receiver is the person. */
+    fun pasteValues() = _form.value.let {
+        com.saayu.collection.domain.PastedCustomer(
+            name = it.receiverName, mobile = it.receiverMobile, address = it.address, city = it.city,
+            taluka = it.taluka, district = it.district, state = it.state, pincode = it.pincode,
+        )
+    }
+
+    fun applyPaste(p: com.saayu.collection.domain.PastedCustomer) {
+        _form.value = _form.value.copy(
+            receiverName = p.name, receiverMobile = p.mobile, address = p.address, city = p.city,
+            taluka = p.taluka, district = p.district, state = p.state, pincode = p.pincode,
         )
         _error.value = null
     }
@@ -89,13 +96,19 @@ fun AddressEditScreen(customerId: Long, addressId: Long, onBack: () -> Unit) {
     val vm = appViewModel(key = "address-$customerId-$addressId") { AddressEditViewModel(it, customerId, addressId) }
     val form by vm.form.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    var review by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.saayu.collection.domain.PasteReview?>(null) }
     FormSheet(
         title = if (addressId == 0L) "New address" else "Edit address",
         button = "Save address",
         onButton = { vm.save(onBack) },
         onDismiss = onBack,
     ) {
-        PasteDetailsButton(label = "Paste details") { vm.paste(it) }
+        PasteDetailsButton(label = "Paste details") { p ->
+            val read = com.saayu.collection.domain.CustomerPaste.review(vm.pasteValues(), p)
+            vm.applyPaste(read.values)
+            review = read
+        }
+        PasteReviewPanel(review, vm.pasteValues(), vm::applyPaste) { review = it }
         Field("Name of this address", form.label, { v -> vm.change { it.copy(label = v) } }, supportingText = "For example Home, Office, Mother's house")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field("Receiver name", form.receiverName, { v -> vm.change { it.copy(receiverName = v) } }, Modifier.weight(1f))

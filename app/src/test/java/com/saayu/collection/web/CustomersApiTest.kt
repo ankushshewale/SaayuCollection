@@ -166,6 +166,12 @@ class CustomersApiTest {
         assertEquals("Meena Joshi", r.getString("name"))
         assertEquals("9822012345", r.getString("mobile"))
         assertEquals("411002", r.getString("pincode"))
+        val kept = obj(call("POST", "/api/customer-parse", """{"text":"Demo Customer\n9000000000\n1 Demo Road 411001, alt 8000000000","current":{"mobile":"9111111111"}}"""))
+        assertEquals("9111111111", kept.getString("mobile"))
+        assertEquals("Demo Customer", kept.getString("name"))
+        assertEquals("1 Demo Road", kept.getString("address"))
+        val offered = kept.getJSONArray("chips").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("field") + "=" + a.getJSONObject(it).getString("value") } }
+        assertTrue(offered.toString(), offered.containsAll(listOf("mobile=9000000000", "mobile=8000000000", "add=8000000000")))
         assertFalse(obj(call("POST", "/api/customer-parse", """{"text":"hello"}""")).getBoolean("found"))
     }
 }

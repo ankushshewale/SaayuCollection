@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.customers
 
+import androidx.compose.runtime.remember
 import com.saayu.collection.ui.SectionTitle
 import com.saayu.collection.ui.FillFromRow
 import com.saayu.collection.ui.ConfirmSheet
@@ -328,6 +329,7 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
     val form by vm.form.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val imported by vm.imported.collectAsStateWithLifecycle()
+    var review by remember { androidx.compose.runtime.mutableStateOf<com.saayu.collection.domain.PasteReview?>(null) }
 
     FormSheet(
         title = if (customerId == 0L) "New customer" else "Edit customer",
@@ -337,8 +339,13 @@ fun CustomerEditScreen(customerId: Long, onBack: () -> Unit, onSaved: (Long) -> 
     ) {
         FillFromRow(
             onContact = { info, mobile -> vm.importContact(info, mobile) },
-            onPaste = if (customerId == 0L) ({ vm.paste(it) }) else null,
+            onPaste = if (customerId == 0L) ({ p ->
+                val read = com.saayu.collection.domain.CustomerPaste.review(vm.pasteValues(), p)
+                vm.applyPaste(read.values)
+                review = read
+            }) else null,
         )
+        PasteReviewPanel(review, vm.pasteValues(), vm::applyPaste) { review = it }
         if (imported) {
             Text(
                 "Filled from your contacts. Please check the details.",
