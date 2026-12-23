@@ -75,9 +75,26 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
         }
     }
 
-    fun newDraft(share: Long, onDone: (Long) -> Unit) = choose({ c.inbox.keepAsNewDraft(share) }, onDone)
+    fun newDraft(share: Long, onDone: (Long) -> Unit) = choose({ c.inbox.keepAsNewDraft(share).also { c.shipping.sweepShares() } }, onDone)
 
-    fun addTo(share: Long, target: Long, onDone: (Long) -> Unit) = choose({ c.inbox.addToDraft(share, target) }, onDone)
+    fun addTo(share: Long, target: Long, onDone: (Long) -> Unit) = choose({ c.inbox.addToDraft(share, target).also { c.shipping.sweepShares() } }, onDone)
+
+    /** True while a share is being turned into parcels, so it is not chosen twice. */
+    var sorting by mutableStateOf(false)
+        private set
+
+    fun toParcels(share: Long, onDone: () -> Unit) {
+        if (sorting) return
+        sorting = true
+        viewModelScope.launch {
+            val added = c.shipping.takeShare(share)
+            sorting = false
+            if (added > 0) {
+                c.shipping.readInBackground()
+                onDone()
+            } else error = "The photos could not be added to the Shipping Inbox"
+        }
+    }
 
     fun addSareeNow(share: Long, onReady: () -> Unit) {
         viewModelScope.launch {
@@ -91,6 +108,7 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
     fun discard(share: Long) {
         viewModelScope.launch {
             c.inbox.delete(share)
+            c.shipping.sweepShares()
             error = null
         }
     }

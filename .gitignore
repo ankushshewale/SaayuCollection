@@ -12,3 +12,4 @@ build/
 *.jks
 *.keystore
 .app_bundle.tgz
+.kotlin/

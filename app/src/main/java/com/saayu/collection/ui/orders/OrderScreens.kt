@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.orders
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.BorderStroke
@@ -102,13 +103,13 @@ import com.saayu.collection.ui.theme.Grey
 import com.saayu.collection.ui.theme.GreySoft
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
+import com.saayu.collection.ui.theme.Red
+import com.saayu.collection.ui.theme.RedSoft
 import com.saayu.collection.ui.theme.PlumDark
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Red = Color(0xFF9B1C1C)
-private val RedSoft = Color(0xFFFBE4E1)
 
 fun formatDay(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
 
@@ -154,7 +155,7 @@ fun formatDayTime(millis: Long): String = "${formatDay(millis)} \u00B7 ${formatT
 /** The Orders tab: filters and the orders, grouped by the day they were placed, with profit. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () -> Unit = {}) {
+fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () -> Unit = {}, onOpenParcels: () -> Unit = {}) {
     val vm = appViewModel { OrdersViewModel(it) }
     val orders by vm.orders.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
@@ -171,7 +172,10 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
     // The tab bar scaffold already pads for the system bars.
     androidx.compose.material3.ProvideTextStyle(TightText) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { padding ->
-        Column(Modifier.padding(padding)) {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        val header = com.saayu.collection.ui.sarees.rememberHidingHeader(list, hold = false)
+        androidx.compose.runtime.LaunchedEffect(filter) { header.show() }
+        Column(Modifier.padding(padding).nestedScroll(header.connection)) {
         // Title and filters stay put while the orders scroll under them.
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
             run {
@@ -183,10 +187,11 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
                     }
                 }
             }
+            Column(header.collapse) { com.saayu.collection.ui.shipping.ShippingEntry(onOpenParcels) }
             run {
                 Column {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        items(OrderFilter.entries.toList()) { f ->
+                        items(OrderFilter.entries.filter { it != OrderFilter.ARCHIVED || filter == it || (counts[it] ?: 0) > 0 }) { f ->
                             OrderTab(f.label, counts[f] ?: 0, filter == f) { vm.setFilter(f) }
                         }
                     }
@@ -195,13 +200,13 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
             }
         }
         LazyColumn(
-            Modifier.weight(1f),
+            Modifier.weight(1f), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 24.dp),
         ) {
             if (orders.isEmpty()) {
                 item {
                     Text(
-                        if ((counts[OrderFilter.ALL] ?: 0) == 0) "No orders yet. Tap + when a customer orders a saree."
+                        if ((counts[OrderFilter.ALL] ?: 0) == 0 && (counts[OrderFilter.ARCHIVED] ?: 0) == 0) "No orders yet. Tap + when a customer orders a saree."
                         else "No orders here.",
                         color = Muted,
                         modifier = Modifier.padding(vertical = 24.dp),
@@ -641,7 +646,7 @@ fun OrderDetailScreen(
     }
     if (showWholesalerCards && d != null) {
         OrderCardsSheet(
-            title = "Order cards for the wholesaler", key = "order_wholesaler", default = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER,
+            title = "Order cards for the wholesaler", groupableLines = d.items.size, key = "order_wholesaler", default = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER,
             buttonText = "Send reminder", onDismiss = { showWholesalerCards = false },
             onSend = { fields ->
                 showWholesalerCards = false
@@ -678,6 +683,7 @@ fun OrderDetailScreen(
                         },
                         onCancel = { confirmCancel = true },
                         onDelivered = vm::markDelivered,
+                        onArchive = vm::setArchived,
                         onReportIssue = { reportIssue = true },
                         onClaim = {
                             val text = "Hi, there is a problem with an order.\nOrder #${d.order.id}: ${d.itemsShort}\nCustomer: ${d.customer?.name.orEmpty()}\nIssue: ${d.order.issueNote}\nI will share the unboxing video."
@@ -699,7 +705,7 @@ fun OrderDetailScreen(
             return@Scaffold
         }
         Column(
-            Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
+            Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             stateBanner(d)?.let { (text, bg, fg) -> Banner(text, bg, fg) }
@@ -709,6 +715,9 @@ fun OrderDetailScreen(
                 if (diff > 0) Banner("Refund due: ${Pricing.rupees(diff)} to the customer after the price change.", AmberSoft, Amber)
             }
             ProgressCard(d)
+            if (d.order.status == OrderStatus.SHIPPED || d.order.status == OrderStatus.DELIVERED) {
+                com.saayu.collection.ui.shipping.ShipmentCard(orderId, d.order, d.customer?.mobile.orEmpty())
+            }
             SummaryCard(d, onOpenSaree)
             CustomerCard(d, onChange = { pickAddress = true })
             if (pickAddress) {
@@ -786,7 +795,7 @@ private fun stateBanner(d: OrderDetail): Triple<String, Color, Color>? {
         OrderState.SHIPPED -> Triple("In transit${o.expectedAt?.let { ". Expected by ${formatDay(it)}" } ?: ""}. Mark delivered when the customer confirms.", soft, MaterialTheme_onSurface)
         OrderState.DELAYED -> Triple("Late. It was expected by ${o.expectedAt?.let { formatDay(it) }}. Ask the wholesaler or courier for an update.", RedSoft, Red)
         OrderState.ISSUE -> Triple(o.issueNote, RedSoft, Red)
-        OrderState.CANCELLED -> Triple("This order was cancelled.", GreySoft, Grey)
+        OrderState.CANCELLED -> Triple(if (o.archivedAt == null) "This order was cancelled." else "This order was cancelled. It is archived.", GreySoft, Grey)
         OrderState.DELIVERED -> Triple("Delivered${o.deliveredAt?.let { " on ${formatDay(it)}" } ?: ""}.", GreenSoft, Green)
     }
 }
@@ -806,6 +815,7 @@ private fun OrderActions(
     onReminder: () -> Unit,
     onCancel: () -> Unit,
     onDelivered: () -> Unit,
+    onArchive: (Boolean) -> Unit,
     onReportIssue: () -> Unit,
     onClaim: () -> Unit,
     onResolve: () -> Unit,
@@ -859,7 +869,9 @@ private fun OrderActions(
             primary("Send claim to wholesaler", onClaim)
             secondary("Mark issue resolved", onResolve)
         }
-        OrderState.CANCELLED -> {}
+        OrderState.CANCELLED ->
+            if (d.order.archivedAt == null) primary("Archive order") { onArchive(true) }
+            else primary("Unarchive order") { onArchive(false) }
     }
 
     // The main action sits on the right, the lesser one beside it, and "Cancel order" (or a quiet link) below.

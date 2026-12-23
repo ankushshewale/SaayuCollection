@@ -41,6 +41,7 @@ data class OrderFull(
     val items: List<OrderItemFull>, val received: Int, val paidOut: Int, val state: OrderState,
 ) {
     val itemsPhrase: String get() = OrderRules.itemsPhrase(items.mapNotNull { it.saree?.name })
+    val messageItems: List<Pair<String, Int>> get() = items.map { it.saree?.name.orEmpty() to it.item.quantity }
     val itemsShort: String get() = items.mapNotNull { r -> r.saree?.name?.let { if (r.item.quantity > 1) "$it x${r.item.quantity}" else it } }.joinToString(", ")
 }
 
@@ -185,7 +186,7 @@ class OrderService(
     fun paymentReminder(d: OrderFull): String = OrderRules.reminderMessage(d.customer?.name.orEmpty(), d.itemsPhrase, OrderRules.remaining(d.order.sellingPrice, d.received))
 
     fun shippedMessage(d: OrderFull, courier: String, tracking: String, expected: String): String =
-        OrderRules.shippedMessage(d.customer?.name.orEmpty(), d.itemsPhrase, courier.ifBlank { "the courier" }, tracking.ifBlank { "..." }, expected)
+        OrderRules.shippedMessage(d.customer?.name.orEmpty(), d.messageItems, courier, tracking, expected)
 
     fun claimMessage(d: OrderFull): String =
         "Hi, there is a problem with an order.\nOrder #${d.order.id}: ${d.itemsShort}\nCustomer: ${d.customer?.name.orEmpty()}\nIssue: ${d.order.issueNote}\nI will share the unboxing video."
@@ -224,6 +225,12 @@ class OrderService(
     suspend fun cancel(id: Long): OrderResult = step(id) { o ->
         if (o.status in setOf(OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED)) return@step changed
         orders.update(o.copy(status = OrderStatus.CANCELLED)); OrderResult.Ok()
+    }
+
+    /** Puts a cancelled order away from the order list, or brings it back. Only cancelled orders can be archived. */
+    suspend fun setArchived(id: Long, archived: Boolean): OrderResult = step(id) { o ->
+        if (o.status != OrderStatus.CANCELLED || (o.archivedAt != null) == archived) return@step changed
+        orders.update(o.copy(archivedAt = if (archived) System.currentTimeMillis() else null)); OrderResult.Ok()
     }
 
     suspend fun markDelivered(id: Long): OrderResult = step(id) { o ->

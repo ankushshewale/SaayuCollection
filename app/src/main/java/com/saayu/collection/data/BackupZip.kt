@@ -13,8 +13,9 @@ object BackupZip {
     const val PHOTOS_DIR = "photos"
     const val VIDEOS_DIR = "videos"
     const val THUMBS_DIR = "video_thumbs"
+    const val PARCELS_DIR = "parcels"
 
-    fun write(out: OutputStream, dbFile: File, photosDir: File, thumbsDir: File? = null, videosDir: File? = null) {
+    fun write(out: OutputStream, dbFile: File, photosDir: File, thumbsDir: File? = null, videosDir: File? = null, parcelsDir: File? = null) {
         ZipOutputStream(out).use { zip ->
             zip.putNextEntry(ZipEntry(DB_ENTRY))
             dbFile.inputStream().use { it.copyTo(zip) }
@@ -27,6 +28,11 @@ object BackupZip {
             // Thumbnails are small and always saved; the videos themselves only when asked for.
             thumbsDir?.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
                 zip.putNextEntry(ZipEntry("$THUMBS_DIR/${f.name}"))
+                f.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            parcelsDir?.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
+                zip.putNextEntry(ZipEntry("$PARCELS_DIR/${f.name}"))
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
             }

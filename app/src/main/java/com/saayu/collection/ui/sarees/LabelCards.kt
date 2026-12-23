@@ -38,6 +38,9 @@ enum class CardStyle {
     WHOLESALER,
 }
 
+/** One set of cards at a time: each build empties the folder. */
+internal val labelCardLock = Any()
+
 private val PLUM = Color.parseColor("#7A1F4B")
 private val CREAM = Color.parseColor("#FBF7F2")
 private val GRAY = Color.parseColor("#5E5E5E")
@@ -47,11 +50,11 @@ private val INK = Color.parseColor("#2B2B2B")
  * Draws each photo with a label strip under it (name, code, color) and saves it as a JPEG in the cache
  * folder. The original photos are never touched. Call from a background thread.
  */
-fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, fields: CardFields = CardFields.SAREE): List<File> {
+fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, fields: CardFields = CardFields.SAREE): List<File> = synchronized(labelCardLock) {
     val dir = File(context.cacheDir, "label_cards").also { it.mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val stamp = System.currentTimeMillis()
-    return specs.mapIndexedNotNull { index, spec ->
+    specs.mapIndexedNotNull { index, spec ->
         val photo = BitmapFactory.decodeFile(spec.photo.path) ?: return@mapIndexedNotNull null
         val card = drawCard(photo, spec, style, fields)
         photo.recycle()
@@ -165,17 +168,7 @@ private fun labelLines(spec: CardSpec, style: CardStyle, f: CardFields): List<Li
         else if (i == 0 && style == CardStyle.WHOLESALER && !line.dot) Line(line.text, 56f, INK, line.dot)
         else line
     }
-    // Each detail of the delivery block has its own label, shown only when ticked.
-    fun labelled(on: Boolean, label: String, value: String) = value.takeIf { on && it.isNotBlank() }?.let { "$label: $it" }
-    val deliver = listOfNotNull(
-        labelled(f.customerName, "Name", spec.customerName),
-        labelled(f.contact, "Mobile", spec.contact),
-        labelled(f.address, "Address", spec.address),
-        labelled(f.taluka, "Taluka", spec.taluka),
-        labelled(f.district, "District", spec.district),
-        labelled(f.state, "State", spec.state),
-        labelled(f.pincode, "Pin code", spec.pincode),
-    )
+    val deliver = deliveryText(f, spec.customerName, spec.contact, spec.address, spec.taluka, spec.district, spec.state, spec.pincode)
     val priceLine = if (f.price && spec.price > 0) Line("Price: ₹${java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(spec.price)}", 40f, GRAY) else null
     val qty = if (f.quantity) Line("Quantity: ${spec.quantity}", 40f, GRAY) else null
     val tail = buildList {
@@ -187,6 +180,20 @@ private fun labelLines(spec: CardSpec, style: CardStyle, f: CardFields): List<Li
         }
     }
     return base + tail
+}
+
+/** The delivery block of a card: each detail with its own label, shown only when ticked. */
+fun deliveryText(f: CardFields, name: String, mobile: String, address: String, taluka: String, district: String, state: String, pincode: String): List<String> {
+    fun labelled(on: Boolean, label: String, value: String) = value.takeIf { on && it.isNotBlank() }?.let { "$label: $it" }
+    return listOfNotNull(
+        labelled(f.customerName, "Name", name),
+        labelled(f.contact, "Mobile", mobile),
+        labelled(f.address, "Address", address),
+        labelled(f.taluka, "Taluka", taluka),
+        labelled(f.district, "District", district),
+        labelled(f.state, "State", state),
+        labelled(f.pincode, "Pin code", pincode),
+    )
 }
 
 private fun parseHex(hex: String): Int = try {

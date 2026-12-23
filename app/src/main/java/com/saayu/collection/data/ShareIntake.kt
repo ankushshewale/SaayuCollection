@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.withLock
 class ShareIntake(context: Context, private val inbox: InboxService) {
     private val resolver = context.contentResolver
     private val videos = VideoStore(context)
+    private val originals = ParcelStore(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val oneAtATime = Mutex()
 
@@ -47,7 +48,15 @@ class ShareIntake(context: Context, private val inbox: InboxService) {
         try {
             inbox.addText(id, text)
             // A file that fails stays counted as missing, so the person is told.
-            photos.forEach { uri -> runCatching { read(uri)?.let { inbox.addPhoto(id, it) } } }
+            photos.forEach { uri ->
+                runCatching {
+                    read(uri)?.let { bytes ->
+                        // Kept unchanged until the share is sorted, in case it turns out to be a parcel label.
+                        originals.keepShareOriginal(id, bytes)
+                        inbox.addPhoto(id, bytes)
+                    }
+                }
+            }
             videoUris.forEach { uri -> runCatching { videos.import(uri)?.let { inbox.addVideo(id, it) } } }
         } finally {
             _busy.update { it - id }

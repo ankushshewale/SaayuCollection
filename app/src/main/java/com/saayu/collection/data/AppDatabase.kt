@@ -23,8 +23,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppText::class,
         InboxDraft::class,
         InboxItem::class,
+        Parcel::class,
+        ParcelPhoto::class,
+        ParcelOrder::class,
+        ShipmentEvent::class,
     ],
-    version = 12,
+    version = 14,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -43,8 +47,30 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun paymentDao(): PaymentDao
     abstract fun appTextDao(): AppTextDao
     abstract fun inboxDao(): InboxDao
+    abstract fun shippingDao(): ShippingDao
 
     companion object {
+        /** Cancelled orders can be archived. Every existing order stays unarchived. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE orders ADD COLUMN archivedAt INTEGER")
+            }
+        }
+
+        /** The Shipping Inbox: four new tables. Nothing that already exists is touched. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `parcel` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `state` TEXT NOT NULL, `courier` TEXT NOT NULL, `docket` TEXT NOT NULL, `barcodeValue` TEXT NOT NULL, `textValue` TEXT NOT NULL, `labelText` TEXT NOT NULL, `typed` INTEGER NOT NULL, `isRead` INTEGER NOT NULL, `keptSeparate` INTEGER NOT NULL, `rev` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `parcel_photo` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `parcelId` INTEGER NOT NULL, `filePath` TEXT NOT NULL, `hash` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, FOREIGN KEY(`parcelId`) REFERENCES `parcel`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_parcel_photo_parcelId` ON `parcel_photo` (`parcelId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_parcel_photo_hash` ON `parcel_photo` (`hash`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `parcel_order` (`orderId` INTEGER NOT NULL, `parcelId` INTEGER NOT NULL, PRIMARY KEY(`orderId`), FOREIGN KEY(`parcelId`) REFERENCES `parcel`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`orderId`) REFERENCES `orders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_parcel_order_parcelId` ON `parcel_order` (`parcelId`)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `shipment_event` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `orderId` INTEGER NOT NULL, `at` INTEGER NOT NULL, `actor` TEXT NOT NULL, `action` TEXT NOT NULL, `oldValue` TEXT NOT NULL, `newValue` TEXT NOT NULL, `reason` TEXT NOT NULL, FOREIGN KEY(`orderId`) REFERENCES `orders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_shipment_event_orderId` ON `shipment_event` (`orderId`)")
+            }
+        }
+
         /** The Saree Inbox: two new tables. Nothing that already exists is touched. */
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {

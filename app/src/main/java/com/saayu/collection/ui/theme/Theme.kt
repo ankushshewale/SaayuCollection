@@ -30,6 +30,8 @@ val Amber = Color(0xFF6B4600)
 val AmberSoft = Color(0xFFFDF0D5)
 val Grey = Color(0xFF5A5A5A)
 val GreySoft = Color(0xFFEDEDED)
+val Red = Color(0xFF9B1C1C)
+val RedSoft = Color(0xFFFBE4E1)
 
 private val colors = lightColorScheme(
     primary = Plum,

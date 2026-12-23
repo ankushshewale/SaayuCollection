@@ -77,6 +77,16 @@ internal fun CustomerSheet(customers: List<Customer>, onDismiss: () -> Unit, onP
     var name by remember { mutableStateOf("") }
     var mobile by remember { mutableStateOf("") }
     var address by remember { mutableStateOf(AddressDraft()) }
+    var review by remember { mutableStateOf<com.saayu.collection.domain.PasteReview?>(null) }
+    fun pasteValues() = com.saayu.collection.domain.PastedCustomer(
+        name = name, mobile = mobile, address = address.address, city = address.city,
+        taluka = address.taluka, district = address.district, state = address.state, pincode = address.pincode,
+    )
+    fun applyPaste(p: com.saayu.collection.domain.PastedCustomer) {
+        name = p.name
+        mobile = p.mobile
+        address = address.copy(address = p.address, city = p.city, taluka = p.taluka, district = p.district, state = p.state, pincode = p.pincode)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -148,15 +158,12 @@ internal fun CustomerSheet(customers: List<Customer>, onDismiss: () -> Unit, onP
                             )
                         },
                         onPaste = { p ->
-                            name = p.name.ifBlank { name }
-                            mobile = p.mobile.ifBlank { mobile }
-                            address = address.copy(
-                                address = p.address.ifBlank { address.address }, taluka = p.taluka.ifBlank { address.taluka },
-                                district = p.district.ifBlank { address.district }, state = p.state.ifBlank { address.state },
-                                pincode = p.pincode.ifBlank { address.pincode },
-                            )
+                            val read = com.saayu.collection.domain.CustomerPaste.review(pasteValues(), p)
+                            applyPaste(read.values)
+                            review = read
                         },
                     )
+                    com.saayu.collection.ui.customers.PasteReviewPanel(review, pasteValues(), ::applyPaste) { review = it }
                     SectionTitle("Person")
                     Field("Name", name, { name = it })
                     Field("Mobile", mobile, { mobile = digitsOnly(it) }, keyboardType = KeyboardType.Phone)

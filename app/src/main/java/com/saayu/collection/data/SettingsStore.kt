@@ -25,15 +25,6 @@ class SettingsStore(context: Context) {
         _ownerMobile.value = number
     }
 
-    private val _autoClean = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CLEAN, false))
-    /** When on, photos of sarees sold out for 30 days are removed at app start. */
-    val autoCleanSoldOut: StateFlow<Boolean> = _autoClean.asStateFlow()
-
-    fun setAutoClean(on: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_CLEAN, on).apply()
-        _autoClean.value = on
-    }
-
     private val _backupVideos = MutableStateFlow(prefs.getBoolean(KEY_BACKUP_VIDEOS, false))
     /** When on, backups also include saree videos (they can make the file very large). Off by default. */
     val backupIncludeVideos: StateFlow<Boolean> = _backupVideos.asStateFlow()
@@ -78,6 +69,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt("color_columns", 3)
         set(value) = prefs.edit().putInt("color_columns", value).apply()
 
+    /** Send the wholesaler one card for several sarees instead of one each. Off until chosen. */
+    var groupWholesalerCards: Boolean
+        get() = prefs.getBoolean("group_wholesaler_cards", false)
+        set(value) = prefs.edit().putBoolean("group_wholesaler_cards", value).apply()
+
     fun cardFields(key: String, default: com.saayu.collection.domain.CardFields): com.saayu.collection.domain.CardFields =
         if (prefs.contains("card_fields2_$key")) com.saayu.collection.domain.CardFields.fromBits(prefs.getInt("card_fields2_$key", 0)) else default
 
@@ -95,6 +91,5 @@ class SettingsStore(context: Context) {
         const val KEY_BACKUPS = "backup_history"
 
         const val KEY_CURRENT = "current_wholesaler"
-        const val KEY_AUTO_CLEAN = "auto_clean_sold_out"
     }
 }

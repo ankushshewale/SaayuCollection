@@ -74,7 +74,8 @@ class WebService : Service() {
                 SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext), container.videos, cacheDir),
                 InboxApi(container.inbox, container.database.inboxDao(), container.database.sareePhotoDao()),
                 CustomersApi(container.customerService),
-                OrdersApi(container.orderService, container.photos),
+                OrdersApi(container.orderService, container.photos, container.shipping),
+                ShippingApi(container.shipping, container.database.shippingDao(), container.database.inboxDao()),
                 WholesalersApi(container.wholesalerService),
                 HomeApi(container.homeService),
                 SettingsApi(container.settingsService, container.backup, cacheDir) {

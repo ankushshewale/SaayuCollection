@@ -21,7 +21,11 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /** The cart, checkout and order pages' API. Every step calls [OrderService], the same code the phone uses. */
-class OrdersApi(private val service: OrderService, private val photos: PhotoStore) : ApiHandler {
+class OrdersApi(
+    private val service: OrderService,
+    private val photos: PhotoStore,
+    private val shipping: com.saayu.collection.data.ShippingService? = null,
+) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
         val p = request.path
@@ -88,7 +92,7 @@ class OrdersApi(private val service: OrderService, private val photos: PhotoStor
             val o = it.order
             arr.put(JSONObject().put("id", o.id).put("customerId", o.customerId).put("customerName", it.customerName).put("sareeName", it.sareeName).put("extraItems", it.extraItems)
                 .put("cover", it.cover ?: JSONObject.NULL).put("price", o.sellingPrice).put("wholesalePrice", o.wholesalePrice).put("received", it.received)
-                .put("state", it.state.name).put("stateLabel", it.state.label).put("cancelled", o.status == OrderStatus.CANCELLED)
+                .put("state", it.state.name).put("stateLabel", it.state.label).put("cancelled", o.status == OrderStatus.CANCELLED).put("archived", o.archivedAt != null)
                 .put("orderedAt", o.orderedAt).put("wholesalerId", it.wholesalerId))
         }
         return json(JSONObject().put("orders", arr))
@@ -114,9 +118,11 @@ class OrdersApi(private val service: OrderService, private val photos: PhotoStor
             "confirm" -> result(service.confirm(id))
             "cancel" -> result(service.cancel(id))
             "delivered" -> result(service.markDelivered(id))
+            "archive" -> result(service.setArchived(id, true))
+            "unarchive" -> result(service.setArchived(id, false))
             "issue" -> result(service.reportIssue(id, b.optString("note", "")))
             "resolve" -> result(service.resolveIssue(id))
-            "ship" -> result(service.ship(id, b.optString("courier", ""), b.optString("tracking", "")))
+            "ship" -> ship(id, b.optString("courier", ""), b.optString("tracking", ""))
             "pay-wholesaler" -> result(service.payWholesaler(id, method(), b.optString("note", "")))
             "address" -> result(service.changeAddress(id, b.optLong("addressId")))
             "prices" -> {
@@ -125,6 +131,15 @@ class OrdersApi(private val service: OrderService, private val photos: PhotoStor
                 result(service.editPrices(id, edits, b.optBoolean("changeCustomer", false), b.optBoolean("confirm", false)))
             }
             else -> null
+        }
+    }
+
+    /** Shipping by hand also goes into the shipment history. */
+    private suspend fun ship(id: Long, courier: String, tracking: String): HttpResponse {
+        val s = shipping ?: return result(service.ship(id, courier, tracking))
+        return when (val r = s.shipManually(id, courier, tracking, null, "Laptop")) {
+            is com.saayu.collection.data.ShippingResult.Ok -> ok()
+            is com.saayu.collection.data.ShippingResult.Refused -> err(if (r.message.startsWith("Order #")) 409 else 400, r.message)
         }
     }
 
@@ -154,7 +169,7 @@ class OrdersApi(private val service: OrderService, private val photos: PhotoStor
             .put("remaining", OrderRules.remaining(o.sellingPrice, d.received)).put("wholesalerDue", OrderRules.wholesalerDue(o, d.paidOut))
             .put("orderedAt", o.orderedAt).put("sentAt", o.sentToWholesalerAt ?: JSONObject.NULL).put("shippedAt", o.shippedAt ?: JSONObject.NULL)
             .put("deliveredAt", o.deliveredAt ?: JSONObject.NULL).put("expectedAt", o.expectedAt ?: JSONObject.NULL)
-            .put("courier", o.courier).put("tracking", o.trackingNumber).put("issueNote", o.issueNote)
+            .put("courier", o.courier).put("tracking", o.trackingNumber).put("issueNote", o.issueNote).put("archived", o.archivedAt != null)
             .put("deliveryDays", d.wholesaler?.deliveryDays ?: 6)
             .put("items", items).put("payments", pays)
             .put("delivery", JSONObject().put("label", delivery.label).put("name", delivery.name).put("mobile", delivery.mobile).put("address", delivery.address))

@@ -186,6 +186,8 @@ data class SareeOrder(
     val expectedAt: Long? = null,
     /** Not empty while the order has an open problem, such as a damaged saree. */
     val issueNote: String = "",
+    /** Set while a cancelled order is put away from the order list. Nothing else about the order changes. */
+    val archivedAt: Long? = null,
 )
 
 /** A saree waiting in the cart. There is one cart; the customer is chosen at checkout. */

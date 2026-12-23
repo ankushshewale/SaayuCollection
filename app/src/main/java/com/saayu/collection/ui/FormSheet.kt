@@ -32,7 +32,7 @@ import com.saayu.collection.ui.theme.Plum
 /** A form in a sheet from the bottom: title, scrolling fields, and one button that stays in view. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FormSheet(title: String, button: String, onButton: () -> Unit, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun FormSheet(title: String, button: String, onButton: () -> Unit, onDismiss: () -> Unit, enabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     // The sheet brings its own shade, so the navigation dialog that hosts it must not add a second one.
     (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
     ModalBottomSheet(
@@ -50,7 +50,7 @@ fun FormSheet(title: String, button: String, onButton: () -> Unit, onDismiss: ()
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 content = content,
             )
-            Button(onClick = onButton, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(button, fontWeight = FontWeight.SemiBold) }
+            Button(onClick = onButton, enabled = enabled, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(button, fontWeight = FontWeight.SemiBold) }
         }
     }
 }

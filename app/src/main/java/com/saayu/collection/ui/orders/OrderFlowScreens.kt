@@ -161,14 +161,20 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
     val generated = detail?.let { vm.message(it, cardFields) }.orEmpty()
     var edited by remember(generated, myMobile) { mutableStateOf(generated) }
     val message = edited
-    val photos by androidx.compose.runtime.produceState(emptyList<java.io.File>(), detail, cardFields) { value = detail?.let { vm.cards(context, it, cardFields) }.orEmpty() }
+    val grouped by vm.grouped.collectAsStateWithLifecycle()
+    // Null while the cards are being drawn, so a card from before a change is never shared.
+    val built by androidx.compose.runtime.produceState<List<java.io.File>?>(null, detail, cardFields, grouped) {
+        value = null
+        value = detail?.let { vm.cards(context, it, cardFields) }.orEmpty()
+    }
+    val photos = built.orEmpty()
 
     Scaffold(
         topBar = { BackTopBar("Send to wholesaler", onBack) },
         bottomBar = {
             BottomActions {
                 Button(
-                    enabled = canSend,
+                    enabled = canSend && (!attach || built != null),
                     onClick = {
                         val number = detail?.wholesaler?.whatsappNumber.orEmpty()
                         // Cards go together as one group. WhatsApp turns text sent with several images into one message
@@ -224,10 +230,11 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
             if (myMobile.isBlank()) Text("Your mobile number is not in the message. Add it under Wholesalers & storage (gear on Home).", color = Muted, fontSize = 12.sp)
             com.saayu.collection.ui.sarees.NotesEditor(edited, label = "", minLines = 6) { edited = it }
             com.saayu.collection.ui.sarees.CardFieldsPicker(cardFields, showCustomer = true, onChange = setCardFields)
-            if (photos.isNotEmpty()) {
+            if (detail.items.size >= 2 && attach) CardLayoutChoice(detail.items.size, grouped, vm::setGrouped)
+            if (built == null || photos.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (photos.size > 1) "Attach ${photos.size} order cards" else "Attach order card", fontWeight = FontWeight.Bold)
+                        Text(if (built == null) "Preparing the cards\u2026" else if (photos.size > 1) "Attach ${photos.size} order cards" else "Attach order card", fontWeight = FontWeight.Bold)
                         Text("Photo with the details ticked above", color = Muted, fontSize = 13.sp)
                     }
                     Switch(checked = attach, onCheckedChange = vm::setAttach)
@@ -248,11 +255,16 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit, onOpen
     val context = LocalContext.current
     var tell by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var otherCourier by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val photo by vm.photo.collectAsStateWithLifecycle()
+    val sameNumber by vm.sameNumber.collectAsStateWithLifecycle()
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.photo.value = com.saayu.collection.ui.shipping.readPickedPhoto(context, uri)
+    }
     val detail = d
     val couriers = listOf("India Post", "Shree Anjani Courier")
     val expected = (detail?.order?.expectedAt ?: detail?.let { OrderRules.expectedAt(System.currentTimeMillis(), it.wholesaler?.deliveryDays ?: 6) })?.let { formatDay(it) } ?: "-"
     val customerMessage = detail?.let {
-        OrderRules.shippedMessage(it.customer?.name.orEmpty(), it.itemsPhrase, courier.ifBlank { "the courier" }, tracking.ifBlank { "..." }, expected)
+        OrderRules.shippedMessage(it.customer?.name.orEmpty(), it.messageItems, courier, tracking, expected)
     }.orEmpty()
 
     Scaffold(
@@ -286,8 +298,21 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit, onOpen
                     }
                     if (otherCourier) Field("Courier name", courier, vm::setCourier)
                     Field("Tracking number", tracking, vm::setTracking)
+                    sameNumber?.let { com.saayu.collection.ui.shipping.Message("warn", "This number is already on order #$it.") }
                     Text("Expected by $expected (${detail.wholesaler?.deliveryDays ?: 6} days from shipping). You get an alert if it passes.", color = Muted, fontSize = 13.sp)
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Parcel photo (optional)", fontWeight = FontWeight.Bold)
+                    Text(if (photo == null) "It can only be added now, not after shipping." else "Added. It is saved with the order.", color = Muted, fontSize = 13.sp)
+                }
+                TextButton(
+                    onClick = {
+                        if (photo != null) vm.photo.value = null
+                        else picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                ) { Text(if (photo == null) "Add photo" else "Remove") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

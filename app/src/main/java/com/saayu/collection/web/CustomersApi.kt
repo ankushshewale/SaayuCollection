@@ -1,5 +1,7 @@
 package com.saayu.collection.web
 
+import com.saayu.collection.domain.PastedCustomer
+import com.saayu.collection.domain.PasteField
 import com.saayu.collection.data.AddressDraft
 import com.saayu.collection.data.CustomerAddress
 import com.saayu.collection.data.CustomerDraft
@@ -9,6 +11,11 @@ import com.saayu.collection.data.CustomerService
 import com.saayu.collection.domain.CustomerPaste
 import org.json.JSONArray
 import org.json.JSONObject
+
+private val FIELDS = listOf(
+    "name" to PasteField.NAME, "mobile" to PasteField.MOBILE, "address" to PasteField.ADDRESS, "city" to PasteField.CITY,
+    "taluka" to PasteField.TALUKA, "district" to PasteField.DISTRICT, "state" to PasteField.STATE, "pincode" to PasteField.PINCODE,
+)
 
 /** The customer pages' API: list, detail, save, delete, delivery addresses and the "paste customer details" reader. */
 class CustomersApi(private val service: CustomerService) : ApiHandler {
@@ -116,12 +123,26 @@ class CustomersApi(private val service: CustomerService) : ApiHandler {
         }
     }
 
-    /** Reads a message the customer filled in (Name, Mobile, Address, Taluka ...). */
+    /**
+     * Reads a message the customer sent. [current] is what the form holds: only its empty fields are filled, and
+     * anything else comes back as a suggestion.
+     */
     private fun parse(request: HttpRequest): HttpResponse {
-        val p = CustomerPaste.parse(body(request).optString("text", ""))
-        return json(JSONObject().put("found", p.found).put("name", p.name).put("mobile", p.mobile).put("address", p.address)
-            .put("taluka", p.taluka).put("district", p.district).put("state", p.state).put("pincode", p.pincode))
+        val b = body(request)
+        val held = b.optJSONObject("current") ?: JSONObject()
+        val current = FIELDS.fold(PastedCustomer()) { c, (key, field) -> c.with(field, held.optString(key, "")) }
+        val read = CustomerPaste.parse(b.optString("text", ""))
+        val review = CustomerPaste.review(current, read)
+        val out = JSONObject().put("found", read.found)
+        FIELDS.forEach { (key, field) -> out.put(key, review.values.get(field)) }
+        out.put("notes", JSONArray(review.notes))
+        out.put("chips", JSONArray().also { arr ->
+            review.chips.forEach { arr.put(JSONObject().put("field", if (it.field == PasteField.ADD_TO_ADDRESS) "add" else key(it.field)).put("value", it.value).put("label", it.label)) }
+        })
+        return json(out)
     }
+
+    private fun key(field: PasteField) = FIELDS.first { it.second == field }.first
 
     private fun body(request: HttpRequest): JSONObject = JSONObject(String(request.body, Charsets.UTF_8).ifBlank { "{}" })
     private fun json(o: JSONObject) = HttpResponse.json(200, o.toString())

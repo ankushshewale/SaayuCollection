@@ -98,7 +98,42 @@ const readAddr = (el, p = '') => Object.fromEntries(['address', 'city', 'taluka'
 function pasteBox() {
   return `<section class="card" style="background:var(--blush);border-color:#E9C9DA"><h2 class="h3" style="color:var(--plumd)">Paste customer details</h2>
     <textarea class="inp" id="paste" style="height:92px;font-size:14px" placeholder="Paste the message the customer filled in: Name, Mobile, Address, Taluka, District, State, Pin code"></textarea>
-    <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button class="btn2" id="read" style="height:40px;font-size:14px">Read details</button><span class="mut" id="readNote" style="font-size:13px"></span></div></section>`;
+    <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button class="btn2" id="read" style="height:40px;font-size:14px">Read details</button><span class="mut" id="readNote" style="font-size:13px"></span></div><div id="pasteOut"></div></section>`;
+}
+
+/**
+ * Reads the pasted message into the form. Only empty fields are filled; the rest is offered as buttons.
+ * [ids] maps the reader's field names to this form's inputs.
+ */
+async function readPaste(el, ids, changed) {
+  const $ = s => el.querySelector(s);
+  const text = $('#paste').value.trim();
+  if (!text) { toast('Paste the message first', true); return; }
+  const input = k => $('#' + ids[k]);
+  const current = Object.fromEntries(Object.keys(ids).map(k => [k, input(k).value]));
+  const p = await api('/api/customer-parse', { method: 'POST', json: { text, current } });
+  if (!p.found) { $('#readNote').textContent = 'Nothing found in this message.'; $('#pasteOut').innerHTML = ''; return; }
+  Object.keys(ids).forEach(k => { input(k).value = p[k] || ''; });
+  changed();
+  $('#readNote').textContent = 'Filled empty fields. Please check them.';
+  let chips = p.chips;
+  const draw = () => {
+    $('#pasteOut').innerHTML = p.notes.map(n => `<div style="font-size:13px;margin-top:8px">${esc(n)}</div>`).join('')
+      + `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:${chips.length ? 10 : 0}px">${chips.map((c, i) => `<button class="btn2" data-chip="${i}" style="height:auto;min-height:34px;font-size:13px">${esc(c.label)}</button>`).join('')}</div>`;
+    el.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => {
+      const chip = chips[Number(b.dataset.chip)];
+      chips = chips.filter(c => c !== chip);
+      if (chip.field === 'add') { const a = input('address'); a.value = a.value.trim() ? a.value + ', ' + chip.value : chip.value; }
+      else {
+        const box = input(chip.field), old = box.value;
+        box.value = chip.value;
+        if (old && old.toLowerCase() !== chip.value.toLowerCase()) chips.push({ field: chip.field, value: old, label: `Put back: ${old}` });
+      }
+      changed();
+      draw();
+    });
+  };
+  draw();
 }
 
 async function customerForm(el, id) {
@@ -119,15 +154,7 @@ async function customerForm(el, id) {
   el.querySelectorAll('input,textarea').forEach(i => i.addEventListener('input', () => { dirty = true; }));
   $('#mobile').oninput = e => { e.target.value = e.target.value.replace(/[^\d+ ]/g, ''); };
   if (!id) {
-    $('#read').onclick = async () => {
-      const text = $('#paste').value.trim();
-      if (!text) { toast('Paste the message first', true); return; }
-      const p = await api('/api/customer-parse', { method: 'POST', json: { text } });
-      if (!p.found) { $('#readNote').textContent = 'Nothing found. Check the message has Name, Mobile and Address lines.'; return; }
-      const set = (k, v) => { if (v) $('#' + k).value = v; };
-      set('name', p.name); set('mobile', p.mobile); set('address', p.address); set('taluka', p.taluka); set('district', p.district); set('state', p.state); set('pincode', p.pincode);
-      dirty = true; $('#readNote').textContent = 'Filled from the message. Please check the details.';
-    };
+    $('#read').onclick = () => readPaste(el, { name: 'name', mobile: 'mobile', address: 'address', city: 'city', taluka: 'taluka', district: 'district', state: 'state', pincode: 'pincode' }, () => { dirty = true; });
   }
   leaveGuard = () => !dirty || confirm('Leave without saving?');
   window.onbeforeunload = () => (dirty ? 'Leave without saving?' : undefined);
@@ -161,15 +188,7 @@ async function addressForm(el, customerId, addressId) {
     <div id="err" class="err"></div><div class="mut" style="font-size:12px;margin-top:10px">Changing an address later does not change orders already placed.</div></section></div>`;
   const $ = s => el.querySelector(s);
   el.querySelectorAll('input,textarea').forEach(i => i.addEventListener('input', () => { dirty = true; }));
-  $('#read').onclick = async () => {
-    const text = $('#paste').value.trim();
-    if (!text) { toast('Paste the message first', true); return; }
-    const p = await api('/api/customer-parse', { method: 'POST', json: { text } });
-    if (!p.found) { $('#readNote').textContent = 'Nothing found.'; return; }
-    const set = (k, v) => { if (v) $('#' + k).value = v; };
-    set('rname', p.name); set('rmobile', p.mobile); set('address', p.address); set('taluka', p.taluka); set('district', p.district); set('state', p.state); set('pincode', p.pincode);
-    dirty = true; $('#readNote').textContent = 'Filled from the message. Please check the details.';
-  };
+  $('#read').onclick = () => readPaste(el, { name: 'rname', mobile: 'rmobile', address: 'address', city: 'city', taluka: 'taluka', district: 'district', state: 'state', pincode: 'pincode' }, () => { dirty = true; });
   leaveGuard = () => !dirty || confirm('Leave without saving?');
   window.onbeforeunload = () => (dirty ? 'Leave without saving?' : undefined);
   document.getElementById('save').onclick = async () => {

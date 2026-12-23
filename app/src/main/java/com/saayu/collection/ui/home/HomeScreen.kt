@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -124,8 +125,11 @@ fun HomeScreen(
     onOpenCart: () -> Unit,
     onOpenOrders: (OrderFilter) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenParcels: () -> Unit = {},
 ) {
     val vm = appViewModel { HomeViewModel(it) }
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.saayu.collection.SaayuApp
+    val parcels by remember { com.saayu.collection.ui.shipping.pendingParcels(app.container) }.collectAsStateWithLifecycle(0)
     val state by vm.state.collectAsStateWithLifecycle()
     val n = state.numbers
     val today = SimpleDateFormat("EEE d MMM yyyy", Locale.ENGLISH).format(Date())
@@ -167,8 +171,12 @@ fun HomeScreen(
                 AttentionRow("Orders to send", n.toSend) { onOpenOrders(OrderFilter.TO_SEND) }
                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AttentionRow("Awaiting shipment", n.awaitingShipment) { onOpenOrders(OrderFilter.READY_TO_SHIP) }
+                if (parcels > 0) {
+                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    AttentionRow("Parcel labels to review", parcels, onClick = onOpenParcels)
+                }
             }
-            if (state.loaded && n.allCaughtUp) Text("All caught up!", color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (state.loaded && n.allCaughtUp && parcels == 0) Text("All caught up!", color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
 
         Section("Quick actions") {

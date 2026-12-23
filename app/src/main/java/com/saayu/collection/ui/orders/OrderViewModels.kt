@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.saayu.collection.data.AppText
@@ -41,6 +42,12 @@ enum class OrderFilter(val label: String, val states: Set<OrderState>?) {
     SHIPPED("Shipped", setOf(OrderState.SHIPPED)),
     DELAYED("Delayed", setOf(OrderState.DELAYED)),
     ISSUES("Issues", setOf(OrderState.ISSUE)),
+    ARCHIVED("Archived", null),
+    ;
+
+    /** Archived orders are listed only under Archived. */
+    fun shows(order: SareeOrder, state: OrderState): Boolean =
+        if (this == ARCHIVED) order.archivedAt != null else order.archivedAt == null && (states == null || state in states)
 }
 
 data class OrderRow(
@@ -91,11 +98,11 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val counts: StateFlow<Map<OrderFilter, Int>> = visible.combine(_filter) { list, _ ->
-        OrderFilter.entries.associateWith { f -> if (f.states == null) list.size else list.count { it.state in f.states } }
+        OrderFilter.entries.associateWith { f -> list.count { f.shows(it.order, it.state) } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val orders: StateFlow<List<OrderRow>> = combine(visible, _filter) { list, f ->
-        if (f.states == null) list else list.filter { it.state in f.states }
+        list.filter { f.shows(it.order, it.state) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }
 
@@ -103,8 +110,25 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
  * One label card per saree of the order: its photo in the chosen color, name, code, color, quantity and where
  * it is delivered. The wholesaler's cards also carry the customer's mobile number so the parcel can be sent to her.
  */
-suspend fun buildOrderCards(c: AppContainer, context: android.content.Context, d: OrderDetail, style: CardStyle, fields: com.saayu.collection.domain.CardFields): List<java.io.File> {
+suspend fun buildOrderCards(
+    c: AppContainer, context: android.content.Context, d: OrderDetail, style: CardStyle, fields: com.saayu.collection.domain.CardFields,
+    grouped: Boolean = false,
+): List<java.io.File> {
     val delivery = d.order.delivery(d.customer)
+    // Grouping is for the wholesaler and only when there is more than one line; every line is listed, in message order.
+    if (grouped && style == CardStyle.WHOLESALER && d.items.size >= 2) {
+        val lines = d.items.map { r ->
+            val colors = r.saree?.let { c.sareeColors.get(it.id) }.orEmpty()
+            val color = colors.firstOrNull { it.colorName == r.item.colorName }
+            val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover
+            com.saayu.collection.ui.sarees.GroupLine(
+                path?.let { c.photos.file(it) }?.takeIf { it.exists() }, r.saree?.name.orEmpty(), r.saree?.code.orEmpty(),
+                r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, r.item.unitWholesalePrice,
+            )
+        }
+        val deliver = com.saayu.collection.ui.sarees.deliveryText(fields, delivery.name, delivery.mobile, delivery.street, delivery.taluka, delivery.district, delivery.state, delivery.pincode)
+        return withContext(Dispatchers.IO) { com.saayu.collection.ui.sarees.buildGroupCards(context, lines, deliver, fields) }
+    }
     val specs = d.items.mapNotNull { r ->
         val saree = r.saree ?: return@mapNotNull null
         val colors = c.sareeColors.get(saree.id)
@@ -134,6 +158,10 @@ data class OrderDetail(
 
     /** "Silk saree", or "2 sarees (Silk, Cotton)" for messages to the customer. */
     val itemsPhrase: String get() = OrderRules.itemsPhrase(items.mapNotNull { it.saree?.name }.ifEmpty { listOfNotNull(saree?.name) })
+
+    /** Name and quantity of each line, for the shipment message. */
+    val messageItems: List<Pair<String, Int>> get() = items.map { it.saree?.name.orEmpty() to it.item.quantity }
+        .ifEmpty { listOfNotNull(saree?.name).map { it to 1 } }
 
     /** Names with quantity for short labels, such as "Silk x2, Cotton". */
     val itemsShort: String get() = items.mapNotNull { r -> r.saree?.name?.let { if (r.item.quantity > 1) "$it x${r.item.quantity}" else it } }
@@ -189,7 +217,7 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
 
     /** Label cards for the customer: photo, name, code, color and the delivery address. */
     suspend fun cards(context: android.content.Context, d: OrderDetail, fields: com.saayu.collection.domain.CardFields, style: CardStyle = CardStyle.CUSTOMER) =
-        buildOrderCards(c, context, d, style, fields)
+        buildOrderCards(c, context, d, style, fields, grouped = c.settings.groupWholesalerCards)
 
     /** The customer's addresses to choose from when the delivery address of this order is changed. */
     val addresses: StateFlow<List<com.saayu.collection.data.CustomerAddress>> = c.orders.observe(orderId).flatMapLatest { o ->
@@ -206,6 +234,8 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     fun cancel() { viewModelScope.launch { service.cancel(orderId) } }
 
     fun markDelivered() { viewModelScope.launch { service.markDelivered(orderId) } }
+
+    fun setArchived(archived: Boolean) { viewModelScope.launch { service.setArchived(orderId, archived) } }
 
     fun reportIssue(note: String) { viewModelScope.launch { service.reportIssue(orderId, note) } }
 
@@ -255,6 +285,13 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
         _attach.value = v
     }
 
+    private val _grouped = MutableStateFlow(c.settings.groupWholesalerCards)
+    val grouped: StateFlow<Boolean> = _grouped.asStateFlow()
+    fun setGrouped(v: Boolean) {
+        c.settings.groupWholesalerCards = v
+        _grouped.value = v
+    }
+
     /** Saayu's own number, shown in the message; empty until she saves it in Wholesalers & storage. */
     val ownerMobile: StateFlow<String> = c.settings.ownerMobile
 
@@ -265,7 +302,7 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
 
     /** One card per saree in the order (photo, name, code, color, quantity, delivery address), for the wholesaler. */
     suspend fun cards(context: android.content.Context, d: OrderDetail, fields: com.saayu.collection.domain.CardFields): List<java.io.File> =
-        buildOrderCards(c, context, d, CardStyle.WHOLESALER, fields)
+        buildOrderCards(c, context, d, CardStyle.WHOLESALER, fields, grouped = c.settings.groupWholesalerCards)
 
     /** Marks the order as sent. Refused unless the customer has paid in full. */
     fun markSent(onDone: () -> Unit) {
@@ -292,13 +329,21 @@ class ShippingViewModel(private val c: AppContainer, private val orderId: Long) 
         _error.value = null
     }
 
+    /** An optional photo of the parcel, kept with the order when it is saved. */
+    val photo = MutableStateFlow<ByteArray?>(null)
+
+    /** Another order that already has the typed number; only a warning here. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val sameNumber = _tracking.mapLatest { c.shipping.docketOnOrder(it, orderId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     fun save(onDone: (courier: String, tracking: String) -> Unit) {
         val courier = _courier.value.trim()
         val tracking = _tracking.value.trim()
         viewModelScope.launch {
-            when (val r = c.orderService.ship(orderId, courier, tracking)) {
-                is com.saayu.collection.data.OrderResult.Invalid -> if (r.message.startsWith("Choose") || r.message.startsWith("Enter")) _error.value = r.message
-                else -> onDone(courier, tracking)
+            when (val r = c.shipping.shipManually(orderId, courier, tracking, photo.value, "Phone")) {
+                is com.saayu.collection.data.ShippingResult.Refused -> _error.value = r.message
+                is com.saayu.collection.data.ShippingResult.Ok -> onDone(courier, tracking)
             }
         }
     }

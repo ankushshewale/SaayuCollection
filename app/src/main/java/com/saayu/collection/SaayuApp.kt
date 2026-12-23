@@ -8,8 +8,6 @@ import com.saayu.collection.data.BackupManager
 import com.saayu.collection.data.PhotoStore
 import com.saayu.collection.data.SettingsStore
 import com.saayu.collection.data.VideoStore
-import com.saayu.collection.data.Saree
-import com.saayu.collection.domain.Ledger
 import com.saayu.collection.domain.ParsedSaree
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +15,7 @@ import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14)
         .build()
     val settings = SettingsStore(context)
     val wholesalers = database.wholesalerDao()
@@ -45,12 +43,18 @@ class AppContainer(context: Context) {
     /** The one place that saves and deletes sarees; the phone screens and the laptop view both use it. */
     val orderService = com.saayu.collection.data.OrderService(database, cart) { settings.ownerMobile.value }
     val wholesalerService = com.saayu.collection.data.WholesalerService(database)
-    val settingsService = com.saayu.collection.data.SettingsService(database, settings, photos, videos, { cleanableSarees() }, { cleanOldPhotos() })
+    val settingsService = com.saayu.collection.data.SettingsService(database, settings, photos, videos)
+    val mediaCleaner by lazy { com.saayu.collection.data.MediaCleaner(context, database, { shareIntake.busy.value.isNotEmpty() }) }
     val homeService = com.saayu.collection.data.HomeService(database)
     val customerService = com.saayu.collection.data.CustomerService(database)
     val sareeService = com.saayu.collection.data.SareeService(database, photos, videos, com.saayu.collection.data.WebUploads(context))
     val inbox = com.saayu.collection.data.InboxService(database, photos, videos, sareeService)
     val shareIntake by lazy { com.saayu.collection.data.ShareIntake(context.applicationContext, inbox) }
+
+    val shipping = com.saayu.collection.data.ShippingService(
+        database, orderService, com.saayu.collection.data.ParcelStore(context), inbox, com.saayu.collection.data.MlKitLabelReader(com.saayu.collection.data.ParcelStore(context)),
+        { settings.ownerMobile.value },
+    )
 
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */
     var pendingDraft: ParsedSaree? = null
@@ -60,22 +64,6 @@ class AppContainer(context: Context) {
 
     /** "Add saree now" from a saved share: copies of its files, already in the app, for the add-saree screen. */
     var pendingStagedShare: com.saayu.collection.data.StagedForSaree? = null
-
-    /** Sold-out sarees (added over 30 days ago) that still have photos. */
-    suspend fun cleanableSarees(now: Long = System.currentTimeMillis()): List<Saree> =
-        sarees.soldOutBefore(Ledger.cleanCutoff(now)).filter { sareePhotos.get(it.id).isNotEmpty() || sareeVideos.get(it.id).isNotEmpty() }
-
-    /** Deletes the photos and videos of those sarees; the sarees and their accounts are kept. Returns how many sarees were cleaned. */
-    suspend fun cleanOldPhotos(): Int {
-        val list = cleanableSarees()
-        list.forEach { s ->
-            sareePhotos.get(s.id).forEach { photos.delete(it.filePath) }
-            sareePhotos.deleteForSaree(s.id)
-            sareeVideos.get(s.id).forEach { videos.delete(it.filePath, it.thumbPath) }
-            sareeVideos.deleteForSaree(s.id)
-        }
-        return list.size
-    }
 }
 
 class SaayuApp : Application() {
@@ -88,7 +76,8 @@ class SaayuApp : Application() {
         if (BuildConfig.DEMO) kotlinx.coroutines.runBlocking(Dispatchers.IO) { DemoData.seedIfNeeded(this@SaayuApp, container) }
         DelayedOrderWorker.schedule(this)
         CoroutineScope(Dispatchers.IO).launch {
-            if (container.settings.autoCleanSoldOut.value) container.cleanOldPhotos()
+            container.shipping.sweepShares()
+            container.shipping.readPending()
         }
     }
 }
