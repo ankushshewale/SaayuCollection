@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.orders
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.BorderStroke
@@ -171,7 +172,10 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
     // The tab bar scaffold already pads for the system bars.
     androidx.compose.material3.ProvideTextStyle(TightText) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0)) { padding ->
-        Column(Modifier.padding(padding)) {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        val header = com.saayu.collection.ui.sarees.rememberHidingHeader(list, hold = false)
+        androidx.compose.runtime.LaunchedEffect(filter) { header.show() }
+        Column(Modifier.padding(padding).nestedScroll(header.connection)) {
         // Title and filters stay put while the orders scroll under them.
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
             run {
@@ -183,7 +187,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
                     }
                 }
             }
-            com.saayu.collection.ui.shipping.ShippingEntry(onOpenParcels)
+            Column(header.collapse) { com.saayu.collection.ui.shipping.ShippingEntry(onOpenParcels) }
             run {
                 Column {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -196,7 +200,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
             }
         }
         LazyColumn(
-            Modifier.weight(1f),
+            Modifier.weight(1f), state = list,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 24.dp),
         ) {
             if (orders.isEmpty()) {

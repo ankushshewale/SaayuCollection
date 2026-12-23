@@ -41,4 +41,4 @@ This replaces the earlier "no late attachment" rule, on Order Details only (phon
 - Only photos added this way can be removed, with a reason. History ("Label photo added later") marks them; no schema change.
 - The sheet has the same viewer as the Inbox, with **Read number from this view**. Numbers are offered to tap, none preselected; a tap only fills a box that is waiting. Parts read before attaching are read again with the whole photo, so a later read cannot hide another order's docket or a mismatch.
 - Shipment card: Track shipment and Reshare sit side by side (stacked when narrow or with large text); Add label photo is a small text action.
-
+- On Orders, the Shipping Inbox row hides on scrolling down and returns on scrolling up (same as the Saree Inbox row on the Catalogue, `HidingHeader`; the row gives its room back because the day headings stick).
