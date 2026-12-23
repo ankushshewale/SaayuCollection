@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -68,8 +69,8 @@ import com.saayu.collection.ui.theme.Blush
 import com.saayu.collection.ui.theme.Plum
 import kotlinx.coroutines.launch
 
-/** One color of a saree as a picture to pick. [photo] is null for a color that has no photo of its own. */
-data class ColorTile(val name: String, val hex: String, val photo: String?, val photoCount: Int = 0)
+/** One color of a saree as a picture to pick. [photo] is null for a color that has no photo of its own. A video tile shows its first frame. */
+data class ColorTile(val name: String, val hex: String, val photo: String?, val photoCount: Int = 0, val isVideo: Boolean = false)
 
 /**
  * One tile per color name, showing that color's first photo. A saree with a single color and no
@@ -146,8 +147,13 @@ fun ColorPhotoGrid(
                 Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(shape).background(Blush)) {
                     if (tile.photo != null) {
                         PhotoImage(tile.photo, Modifier.fillMaxSize(), maxSide = 500)
-                    } else {
+                    } else if (!tile.isVideo) {
                         Box(Modifier.align(Alignment.Center)) { Swatch(tile.hex, 40) }
+                    }
+                    if (tile.isVideo) {
+                        Box(Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        }
                     }
                     if (on) Box(Modifier.fillMaxSize().border(3.dp, Plum, shape))
                     if (ticks) {
@@ -159,13 +165,13 @@ fun ColorPhotoGrid(
                             if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                         }
                     }
-                    if (tile.photo != null) {
+                    if (tile.photo != null || tile.isVideo) {
                         Box(
                             Modifier.align(Alignment.TopStart).padding(6.dp).size(30.dp).clip(RoundedCornerShape(8.dp))
                                 .background(Color(0x80000000)).clickable(role = Role.Button) { onExpand(tile) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.OpenInFull, contentDescription = "See full photo of ${tile.name}", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.OpenInFull, contentDescription = if (tile.isVideo) "Play ${tile.name}" else "See full photo of ${tile.name}", tint = Color.White, modifier = Modifier.size(16.dp))
                         }
                     }
                     if (onAdd != null) {

@@ -215,7 +215,17 @@ fun SareesScreen(
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
 
     fun shareToStatus(ids: Set<Long>) {
-        vm.statusShare(ids) { items -> PostedPrompt.expect(ids); shareToWhatsAppStatus(context, items); selected = emptySet() }
+        vm.statusShare(ids) { items, withPhotos ->
+            val left = ids.size - withPhotos.size
+            if (withPhotos.isEmpty()) {
+                android.widget.Toast.makeText(context, "No photos to share. Share a video from its saree.", android.widget.Toast.LENGTH_LONG).show()
+                return@statusShare
+            }
+            if (left > 0) android.widget.Toast.makeText(context, "$left without photos left out", android.widget.Toast.LENGTH_SHORT).show()
+            PostedPrompt.expect(withPhotos)
+            shareToWhatsAppStatus(context, items)
+            selected = emptySet()
+        }
     }
 
     // The tab bar scaffold already pads for the system bars.
@@ -819,11 +829,17 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                     onFullscreen = { fullscreenVideo = it },
                 )
             }
-            if (sareeColors.isNotEmpty()) {
-                // Tapping a color only shows that color's photo. What to share is chosen in the Share sheet.
+            // A single video with nothing else to swipe to needs no circle.
+            val videoCircles = if (photoPaths.size + videos.size > 1) videos else emptyList()
+            if (sareeColors.isNotEmpty() || videoCircles.isNotEmpty()) {
+                // Tapping a color or video only shows it above. What to share is chosen in the Share sheet.
                 ColorSwatches(
                     colors = sareeColors.distinctBy { it.colorName },
+                    cover = photoPaths.firstOrNull(),
                     shownPhoto = photoPaths.getOrNull(pager.currentPage),
+                    videos = videoCircles,
+                    shownVideo = pager.currentPage - photoPaths.size,
+                    onVideo = { i -> scope.launch { pager.animateScrollToPage(photoPaths.size + i) } },
                     onTap = { c ->
                         val index = photoPaths.indexOf(c.photoPath)
                         if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
@@ -1174,7 +1190,7 @@ private fun VideoPlayer(file: java.io.File, modifier: Modifier = Modifier) {
 
 /** Full-screen video with a close button. */
 @Composable
-private fun VideoViewer(file: java.io.File, onClose: () -> Unit) {
+internal fun VideoViewer(file: java.io.File, onClose: () -> Unit) {
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -1484,27 +1500,48 @@ private fun PhotoColorRow(
 @Composable
 private fun ColorSwatches(
     colors: List<SareeColor>,
+    cover: String?,
     shownPhoto: String?,
+    videos: List<SareeVideo>,
+    /** Index of the video on screen; anything else means a photo is showing. */
+    shownVideo: Int,
+    onVideo: (Int) -> Unit,
     onTap: (SareeColor) -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
         colors.forEach { c ->
-            val shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto
-            Column(Modifier.width(60.dp).clickable { onTap(c) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .border(if (shown) 2.dp else 0.dp, if (shown) Plum else Color.Transparent, CircleShape)
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Swatch(c.colorHex, 32)
-                }
-                Text(
-                    c.colorName, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    color = if (shown) Plum else Muted, fontWeight = if (shown) FontWeight.Bold else FontWeight.Normal,
-                )
+            DetailCircle(c.colorName, shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto, onTap = { onTap(c) }) {
+                // A typed name the app has no color value for shows its photo instead of a white circle.
+                val photo = c.photoPath.ifBlank { cover.takeIf { colors.size == 1 }.orEmpty() }
+                if (swatchColor(c.colorHex) == null && photo.isNotEmpty()) PhotoImage(photo, Modifier.size(32.dp).clip(CircleShape), maxSide = 200)
+                else Swatch(c.colorHex, 32)
             }
         }
+        videos.forEachIndexed { i, v ->
+            DetailCircle(if (videos.size == 1) "Video" else "Video ${i + 1}", shown = i == shownVideo, onTap = { onVideo(i) }) {
+                if (v.thumbPath.isNotEmpty()) PhotoImage(v.thumbPath, Modifier.size(32.dp).clip(CircleShape), maxSide = 200)
+                Box(Modifier.size(32.dp).background(if (v.thumbPath.isEmpty()) Plum else Color.Black.copy(alpha = 0.3f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+/** One circle with its name under the saree photo; the one on screen has a plum ring. */
+@Composable
+private fun DetailCircle(label: String, shown: Boolean, onTap: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.width(60.dp).clickable(onClick = onTap), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .border(if (shown) 2.dp else 0.dp, if (shown) Plum else Color.Transparent, CircleShape)
+                .padding(4.dp),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+        Text(
+            label, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            color = if (shown) Plum else Muted, fontWeight = if (shown) FontWeight.Bold else FontWeight.Normal,
+        )
     }
 }

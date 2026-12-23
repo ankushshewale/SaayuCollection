@@ -101,20 +101,22 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
 
     /**
      * Photos and Status caption for the chosen sarees, in list order. With several sarees the
-     * captions are joined with a divider line. Never includes the price.
+     * captions are joined with a divider line. Never includes the price. Videos are shared from the saree's own
+     * Share sheet. [onReady] also gets the ids of the sarees that had a photo to share.
      */
-    fun statusShare(ids: Set<Long>, onReady: (List<Pair<java.io.File, String>>) -> Unit) {
+    fun statusShare(ids: Set<Long>, onReady: (List<Pair<java.io.File, String>>, Set<Long>) -> Unit) {
         viewModelScope.launch {
             val chosen = sarees.value.filter { it.id in ids }
             val items = mutableListOf<Pair<java.io.File, String>>()
+            val withPhotos = mutableSetOf<Long>()
             for (s in chosen) {
                 val names = c.sareeColors.observe(s.id).first().map { it.colorName }.distinct()
                 val caption = CustomerMessage.statusCaption(s.name, s.code, emptyList(), s.notes)
-                val files = c.sareePhotos.observe(s.id).first().map { c.photos.file(it.filePath) } +
-                    c.sareeVideos.observe(s.id).first().map { c.videos.file(it.filePath) }
-                items += files.filter { it.exists() }.map { it to caption }
+                val files = c.sareePhotos.observe(s.id).first().map { c.photos.file(it.filePath) }.filter { it.exists() }
+                if (files.isNotEmpty()) withPhotos += s.id
+                items += files.map { it to caption }
             }
-            onReady(items)
+            onReady(items, withPhotos)
         }
     }
 }
@@ -420,9 +422,6 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
 
     val videos: StateFlow<List<SareeVideo>> = c.sareeVideos.observe(sareeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** Full paths of the videos that are on the phone, for sharing. */
-    fun videoFiles(): List<java.io.File> = videos.value.map { c.videos.file(it.filePath) }.filter { it.exists() }
 
     fun videoFile(v: SareeVideo): java.io.File = c.videos.file(v.filePath)
 

@@ -12,7 +12,7 @@ import java.io.File
 private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
 
 /**
- * Opens WhatsApp with all the photos and videos in one share, ready to post. WhatsApp drops any text sent
+ * Opens WhatsApp with these files in one share, ready to post. Photos and videos are sent separately. WhatsApp drops any text sent
  * with several files (it then opens its text composer and loses the media), so the caption is copied to the
  * clipboard instead: long-press the caption box and Paste. With several sarees the captions are joined.
  */
@@ -86,8 +86,8 @@ fun shareCardsToWhatsApp(context: Context, cards: List<File>, text: String, numb
     context.startActivity(Intent.createChooser(intent(null), "Share saree"))
 }
 
-fun copyMessage(context: Context, text: String) {
+fun copyMessage(context: Context, text: String, toast: String = "Message copied") {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("Customer message", text))
-    Toast.makeText(context, "Message copied", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
 }
