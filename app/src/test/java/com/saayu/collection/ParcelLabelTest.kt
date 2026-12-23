@@ -72,4 +72,10 @@ class ParcelLabelTest {
         assertEquals(0, ParcelMatch.candidates("411999", listOf(asha)).size)
         assertEquals(0, ParcelMatch.candidates("", listOf(asha)).size)
     }
+
+    @Test fun aPhoneAndPinOnOneLineAreBothRead() {
+        listOf("9000000002 422999", "422 999 +91 90000 00002", "Ph 90000-00002, 422999").forEach { line ->
+            assertEquals(line, "Phone and PIN match", ParcelMatch.candidates(line, listOf(meera)).single().why)
+        }
+    }
 }

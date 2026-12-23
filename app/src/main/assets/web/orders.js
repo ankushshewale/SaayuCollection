@@ -241,12 +241,16 @@ function olDraw(el) {
           <div style="font-weight:700">${rupees(o.price)}</div><div>${statePill(o.state, o.stateLabel)}</div>
           <div class="mut" style="font-size:13px;text-align:right">${o.cancelled ? '' : 'Profit ' + rupees(o.price - o.wholesalePrice)}</div></div>`).join('')}</div>`;
     }).join('');
-  el.innerHTML = `<div class="tabs" style="margin-bottom:16px">${chips}</div>${body}`;
+  el.innerHTML = `<a class="card sentry" href="#/parcels">${icon('parcels')}<b style="flex:1">Shipping Inbox</b><span>${ol.parcels ? ol.parcels + ' to review' : ''} &rsaquo;</span></a><div class="tabs" style="margin-bottom:16px">${chips}</div>${body}`;
   el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { ol.filter = b.dataset.f; olDraw(el); });
   el.querySelectorAll('[data-id]').forEach(r => r.onclick = () => { location.hash = '#/orders/' + r.dataset.id; });
 }
 
-async function olLoad(el) { ol.all = (await api('/api/orders')).orders; olDraw(el); }
+async function olLoad(el) {
+  ol.all = (await api('/api/orders')).orders;
+  ol.parcels = (await api('/api/shipping/count')).count;
+  olDraw(el);
+}
 
 /* =========================== ORDER DETAIL =========================== */
 function stateBanner(d) {
@@ -328,6 +332,7 @@ async function orderDetail(el, id) {
       <section class="card"><h2 class="h3">Items</h2>${d.items.map(i => `<div class="cline" style="grid-template-columns:76px minmax(0,1fr) 90px 110px">${thumb(i.photo, 160, 96)}<div><div style="font-weight:700">${esc(i.name)}</div><div class="mut" style="font-size:13px">${i.code ? 'Code ' + esc(i.code) : ''}${i.color ? ' &middot; ' + esc(i.color) : ''}</div></div><div>&times; ${i.quantity}</div><div style="text-align:right;font-weight:700">${rupees(i.unitPrice * i.quantity)}<div class="mut" style="font-size:12px;font-weight:400">cost ${rupees(i.unitWholesalePrice * i.quantity)}</div></div></div>`).join('')}</section></div>
       <div class="stack"><section class="card acts">${btns.map(([label, , kind], i) => kind === 'primary' ? `<button class="btn" data-a="${i}">${esc(label)}</button>` : kind === 'secondary' ? `<button class="btn2" data-a="${i}">${esc(label)}</button>` : `<button class="btnq" data-a="${i}" style="${kind === 'quiet' ? 'color:var(--bad)' : ''}">${esc(label)}</button>`).join('') || '<div class="mut">Nothing more to do on this order.</div>'}
         ${d.status !== 'CANCELLED' ? '<hr style="border:0;border-top:1px solid var(--line2);width:100%;margin:4px 0"><button class="btn2" id="custMsg">Send details + terms to customer</button>' : ''}</section>
+      <section class="card" id="shipCard" hidden></section>
       <section class="card"><h2 class="h3">Money</h2><div class="kv"><span>Order total</span><span>${rupees(d.price)}</span></div><div class="kv"><span>Customer paid</span><span>${rupees(d.received)}</span></div>${d.remaining ? `<div class="kv"><span>Still to receive</span><span style="color:var(--bad)">${rupees(d.remaining)}</span></div>` : ''}
         <div class="kv"><span>Wholesaler price</span><span>${rupees(d.wholesalePrice)}</span></div><div class="kv"><span>Paid to wholesaler</span><span>${rupees(d.paidOut)}</span></div>
         ${d.status !== 'CANCELLED' ? `<div style="border-top:1px solid var(--line2);margin-top:6px;padding-top:10px;display:flex;align-items:center"><span style="flex:1;font-weight:700;color:var(--ok)">Profit</span><span style="font-size:22px;font-weight:700;color:var(--ok)">${rupees(profit)}</span></div>` : ''}
@@ -338,6 +343,7 @@ async function orderDetail(el, id) {
     el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => handlers[Number(b.dataset.a)]());
     const cm = document.getElementById('custMsg'); if (cm) cm.onclick = () => messageDialog('Details and terms for the customer', 'Send this once the customer has decided to order.', d.customerMessage, d.customerWa || null);
     const ca = document.getElementById('chAddr'); if (ca) ca.onclick = changeAddress;
+    if (d.status === 'SHIPPED' || d.status === 'DELIVERED') shipmentCard(document.getElementById('shipCard'), id, d.customerWa, async () => { await load(); draw(); });
   };
 
   /* ---- dialogs ---- */
@@ -403,13 +409,24 @@ async function orderDetail(el, id) {
     let courier = '';
     const couriers = ['India Post', 'Shree Anjani Courier'];
     const m = formDialog('Shipping details', `<label class="lbl">Courier</label><div style="display:flex;gap:8px;flex-wrap:wrap" id="cour">${[...couriers, 'Other'].map(c => `<button type="button" class="chip off" data-c="${c}">${c}</button>`).join('')}</div>
-      <input class="inp" id="other" placeholder="Courier name" style="margin-top:10px;display:none"><label class="lbl" style="margin-top:14px">Tracking number</label><input class="inp" id="trk">`, 'Mark as shipped',
+      <input class="inp" id="other" placeholder="Courier name" style="margin-top:10px;display:none"><label class="lbl" style="margin-top:14px">Tracking number</label><input class="inp" id="trk"><div class="smsg warn" id="sdup" hidden></div>
+      <label class="lbl" style="margin-top:14px">Parcel photo (optional; it cannot be added after shipping)</label><input type="file" id="sfile" accept="image/*,.heic,.heif">`, 'Mark as shipped',
       async m => {
         const name = (courier === 'Other' ? m.el.querySelector('#other').value : courier).trim(), tracking = m.el.querySelector('#trk').value.trim();
-        await post('ship', { courier: name, tracking }); m.close(); toast('Marked as shipped'); await load(); draw();
+        const file = m.el.querySelector('#sfile').files[0];
+        if (file) await api(`/api/upload/ship?order=${id}&courier=${encodeURIComponent(name)}&tracking=${encodeURIComponent(tracking)}`, { method: 'POST', body: file });
+        else await post('ship', { courier: name, tracking });
+        m.close(); toast('Marked as shipped'); await load(); draw();
         const sm = await api(`/api/orders/${id}/shipped-message?courier=${encodeURIComponent(name)}&tracking=${encodeURIComponent(tracking)}`);
         messageDialog('Tell the customer', 'The order is shipped. You can send this message to the customer.', sm.text, d.customerWa || null);
       }, { intro: `Expected delivery in about ${d.deliveryDays} days.` });
+    m.el.querySelector('#trk').onchange = async e => {
+      const note = m.el.querySelector('#sdup');
+      try {
+        const other = (await api(`/api/shipping/docket?number=${encodeURIComponent(e.target.value)}&except=${id}`)).orderId;
+        note.hidden = !other; note.textContent = other ? `This number is already on order #${other}.` : '';
+      } catch (x) { note.hidden = true; }
+    };
     m.el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
       courier = b.dataset.c; m.el.querySelectorAll('[data-c]').forEach(x => { x.className = 'chip' + (x === b ? '' : ' off'); });
       m.el.querySelector('#other').style.display = courier === 'Other' ? 'block' : 'none';

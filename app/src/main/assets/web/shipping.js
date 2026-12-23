@@ -1,0 +1,325 @@
+'use strict';
+/* Shipping Inbox: the queue on the left, the label in the middle, docket and order on the right.
+   Label text never becomes part of the page: only the docket, shown escaped. Every check is the phone's. */
+
+let parcelCount = 0;
+const shipUrl = (id, max) => `/api/shipping/photo/${id}?max=${max || 1600}`;
+const shipPost = (path, json = {}) => api('/api/shipping/' + path, { method: 'POST', json });
+const shipBadge = (level, text) => `<span class="pill-s ${level}">${esc(text)}</span>`;
+const shipMsg = (level, text) => `<div class="smsg ${level}">${esc(text)}</div>`;
+
+/** How each photo is being looked at. View only: the stored photo is never changed. */
+const shipViews = {};
+const viewOf = id => shipViews[id] || (shipViews[id] = { z: 1, r: 0, x: 0, y: 0, crop: null, cropping: false });
+
+function labelViewer(box, photoId, tall = true) {
+  const v = viewOf(photoId);
+  box.innerHTML = `<div class="sview${tall ? '' : ' short'}"><div class="sin"><img src="${shipUrl(photoId)}" alt="Parcel label" draggable="false"></div><div class="scrop" hidden></div></div>
+    <div class="stools"><button data-t="in">Zoom +</button><button data-t="out">Zoom &minus;</button><button data-t="rot">Rotate</button><button data-t="crop"></button><button data-t="reset">Reset view</button></div>
+    <div class="mut" style="font-size:12px" data-note></div>`;
+  const view = box.querySelector('.sview'), inner = box.querySelector('.sin'), mark = box.querySelector('.scrop');
+  const apply = () => {
+    let t = `translate(${v.x}px,${v.y}px) scale(${v.z}) rotate(${v.r}deg)`;
+    const c = v.crop;
+    if (c && !v.cropping) { const k = Math.min(100 / c.w, 100 / c.h); t = `scale(${k}) translate(${50 - c.x - c.w / 2}%,${50 - c.y - c.h / 2}%) ` + t; }
+    inner.style.transform = t;
+    mark.hidden = !(v.cropping && c);
+    if (v.cropping && c) Object.assign(mark.style, { left: c.x + '%', top: c.y + '%', width: c.w + '%', height: c.h + '%' });
+    box.querySelector('[data-t="crop"]').textContent = v.cropping ? 'Apply crop' : 'Crop';
+    box.querySelector('[data-note]').textContent = v.cropping ? 'Drag on the photo to mark the part to look at.' : 'View only: the original photo is kept unchanged.';
+    view.style.cursor = v.cropping ? 'crosshair' : 'grab';
+  };
+  box.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
+    const t = b.dataset.t;
+    if (t === 'in') v.z = Math.min(5, v.z * 1.3);
+    if (t === 'out') { v.z = Math.max(1, v.z / 1.3); if (v.z === 1) { v.x = 0; v.y = 0; } }
+    if (t === 'rot') v.r = (v.r + 90) % 360;
+    if (t === 'crop') { v.cropping = !v.cropping; if (v.cropping) { v.z = 1; v.x = 0; v.y = 0; v.crop = null; } }
+    if (t === 'reset') Object.assign(v, { z: 1, r: 0, x: 0, y: 0, crop: null, cropping: false });
+    apply();
+  });
+  view.onpointerdown = e => {
+    const rect = view.getBoundingClientRect(), from = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y };
+    const pct = ev => ({ x: Math.max(0, Math.min(100, (ev.clientX - rect.left) / rect.width * 100)), y: Math.max(0, Math.min(100, (ev.clientY - rect.top) / rect.height * 100)) });
+    const start = pct(e);
+    view.setPointerCapture(e.pointerId);
+    view.onpointermove = ev => {
+      if (v.cropping) {
+        const now = pct(ev);
+        const c = { x: Math.min(start.x, now.x), y: Math.min(start.y, now.y), w: Math.abs(now.x - start.x), h: Math.abs(now.y - start.y) };
+        v.crop = c.w > 5 && c.h > 5 ? c : null;
+      } else { v.x = from.vx + ev.clientX - from.x; v.y = from.vy + ev.clientY - from.y; }
+      apply();
+    };
+    view.onpointerup = () => { view.onpointermove = null; };
+  };
+  apply();
+}
+
+/* =========================== THE INBOX =========================== */
+const sinbox = { sel: null, picks: {}, photo: {}, all: false, later: new Set(), success: null, upload: null, timer: 0 };
+
+page('parcels', {
+  title: 'Shipping Inbox', crumb: '',
+  async render(el) {
+    let b = null, stale = false;
+    clearInterval(sinbox.timer); sinbox.success = null;
+    const here = () => el.isConnected && current === pages.parcels;
+    const parcel = () => b.pending.find(p => p.id === sinbox.sel);
+    const ready = id => b.ready.find(o => o.id === id);
+    const picksOf = p => (sinbox.picks[p.id] || (p.preselected ? [p.preselected] : [])).filter(ready);
+
+    /** Gets the queue, and what stops a confirm of the parcel on screen. */
+    const load = async () => {
+      b = await api('/api/shipping');
+      if (!b.pending.some(p => p.id === sinbox.sel)) sinbox.sel = (b.pending.find(p => !sinbox.later.has(p.id)) || b.pending[0] || {}).id || null;
+      const p = parcel();
+      if (p) b = await api(`/api/shipping?parcel=${p.id}&picks=${picksOf(p).join(',')}`);
+    };
+    const reload = async () => { await load(); draw(); };
+    const change = async (path, json) => {
+      try { await shipPost(path, json); } catch (e) { toast(e.message, true); }
+      await reload();
+    };
+
+    const upload = async files => {
+      const images = [...files].filter(f => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
+      if (!images.length) { toast('Choose picture files', true); return; }
+      let failed = 0;
+      for (let i = 0; i < images.length; i++) {
+        sinbox.upload = `Uploading ${i + 1} of ${images.length} to the phone`; draw();
+        try { await api('/api/upload/parcel', { method: 'POST', body: images[i] }); } catch (e) { failed++; }
+      }
+      sinbox.upload = null;
+      if (failed) toast(`${failed} could not be added`, true);
+      await reload();
+    };
+
+    const orderCard = (o, on, why, level) => `<button class="scand${on ? ' on' : ''}" data-pick="${o.id}" aria-pressed="${on}">${o.cover ? `<img src="${photoUrl(o.cover, 160)}" alt="">` : '<span class="nothumb"></span>'}
+      <span><b>#${o.id} ${esc(o.name)}</b><br>${esc(o.items)}<br><span class="mut">${esc(o.address)} &middot; ${esc(o.mobile)}</span><br>${shipBadge(level, why)}</span></button>`;
+
+    const facts = (p, o) => {
+      const paid = (a, c) => `${rupees(a)} of ${rupees(c)} ${a >= c ? '&#10003;' : '&#10007;'}`;
+      return `<div class="sfacts"><div class="kv"><span><b>#${o.id} ${esc(o.name)}</b></span><span>${esc(o.items)}</span></div>
+        <div class="kv"><span>Customer paid</span><span>${paid(o.received, o.price)}</span></div><div class="kv"><span>Paid to wholesaler</span><span>${paid(o.paidOut, o.wholesalePrice)}</span></div>
+        <div class="kv"><span>After confirm</span><span>Shipped &middot; ${esc(p.courier || '-')} ${esc(p.docket || '-')}</span></div></div>`;
+    };
+
+    const queue = () => {
+      const unsorted = b.unsorted.map(u => `<div class="smsg warn"><b>Shared, not sorted yet: ${u.count} ${u.count === 1 ? 'image' : 'images'}</b>
+        <button class="btn2 small" data-sort="${u.id}" style="margin-top:8px">These are parcel labels</button><div style="font-size:12px;margin-top:6px">For sarees, sort them on the phone.</div></div>`).join('');
+      const progress = b.done ? `<div><b>${b.done} of ${b.total} shipped</b><div class="sbar"><i style="width:${b.done / b.total * 100}%"></i></div></div>` : '';
+      const status = p => !p.isRead ? shipBadge('warn', 'Reading') : p.duplicate ? shipBadge('bad', 'Duplicate docket') : sinbox.later.has(p.id) ? shipBadge('warn', 'Decide later') : p.level === 'bad' ? shipBadge('bad', p.confidence) : shipBadge('ok', 'To review');
+      return `<div class="scol squeue">${unsorted}${sinbox.upload ? shipMsg('info', sinbox.upload) : ''}${b.reading ? shipMsg('info', `Reading labels on the phone: ${b.reading.done} of ${b.reading.total}`) : ''}${progress}
+        ${b.pending.map((p, i) => `<button class="scand${p.id === sinbox.sel && !sinbox.success ? ' on' : ''}" data-open="${p.id}">${p.photos.length ? `<img src="${shipUrl(p.photos[0], 160)}" alt="">` : '<span class="nothumb"></span>'}<span><b>Parcel ${i + 1}</b><br><span class="mut">${esc(p.docket || 'No docket')}</span><br>${status(p)}</span></button>`).join('')}
+        ${b.shipped.map(s => `<a class="btnq slink" href="#/orders/${s.id}">Shipped: #${s.id} ${esc(s.name)}</a>`).join('')}</div>`;
+    };
+
+    const review = p => {
+      const picks = picksOf(p);
+      const ids = p.candidates.map(c => c.orderId);
+      const cands = p.candidates.map(c => ({ o: ready(c.orderId), why: c.why })).filter(c => c.o);
+      const canCombine = cands.length > 1 && cands.every(c => c.o.key === cands[0].o.key);
+      const others = b.ready.filter(o => !ids.includes(o.id));
+      const check = b.check || { blocker: 'Checking', warnings: [] };
+      const docket = `<div class="card"><h2 class="h3">Courier and docket</h2><div class="srow">${[...b.couriers, 'Other'].map(c => `<button class="chip${(c === 'Other' ? p.courier && !b.couriers.includes(p.courier) : p.courier === c) ? ' picked' : ' off'}" data-courier="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+        ${p.courier && !b.couriers.includes(p.courier) ? `<input class="inp" id="scourier" value="${p.courier === 'Other' ? '' : esc(p.courier)}" placeholder="Courier name" aria-label="Courier name" style="margin-top:10px">` : ''}
+        <div class="srow" style="margin-top:10px;flex-wrap:nowrap"><input class="inp" id="sdocket" value="${esc(p.docket)}" placeholder="Type the docket number" aria-label="Docket number"><button class="btn2" id="scopy"${p.docket ? '' : ' disabled'}>Copy</button></div>
+        <div style="margin-top:8px">${shipBadge(p.level, p.confidence)}</div>
+        ${p.conflict ? `${shipMsg('bad', 'Neither is filled in. Look at the label and choose.')}<div class="srow"><button class="chip off" data-use="${esc(p.barcode)}">Barcode: ${esc(p.barcode)}</button><button class="chip off" data-use="${esc(p.text)}">Text: ${esc(p.text)}</button></div>` : ''}
+        ${p.isRead && !p.docket && !p.conflict ? `${shipMsg('bad', 'The number could not be read. Type it from the parcel, or add a clearer photo.')}<button class="btn2 small" id="sclearer">Add a clearer photo</button>` : ''}
+        ${p.duplicate ? `${shipMsg('bad', `This docket is already on shipped order #${p.duplicate}. It cannot be attached again.`)}<a class="btn2 small" href="#/orders/${p.duplicate}">Open that order</a>` : ''}</div>`;
+      let order;
+      if (p.sameAs) order = `<div class="card">${shipMsg('warn', `Looks like parcel ${b.pending.findIndex(q => q.id === p.sameAs) + 1}. Is this another photo of the same parcel?`)}<div class="srow"><button class="btn2 small" id="sgroup">Yes, group them</button><button class="btnq" id="ssep">No, keep separate</button></div></div>`;
+      else if (p.duplicate) order = '<div class="card"><h2 class="h3">Order</h2><p class="mut" style="margin:0">Fix the duplicate docket first.</p></div>';
+      else {
+        const extra = picks.filter(i => !ids.includes(i)).map(ready);
+        order = `<div class="card"><h2 class="h3">Ready-to-ship orders</h2>${cands.length > 1 ? shipMsg('warn', `${cands.length} orders match. Check the saree and colour; ${p.preselected ? 'check the choice.' : 'none is preselected.'}`) : ''}
+          ${cands.map(c => orderCard(c.o, picks.includes(c.o.id), c.why, 'ok')).join('')}
+          ${canCombine ? `<button class="btn2 small" id="scombine">${picks.length > 1 ? '&#10003; One parcel holds all ' + picks.length + ' orders (undo)' : `These ${cands.length} orders are in this one parcel`}</button>` : ''}
+          ${!cands.length ? shipMsg('info', `${p.isRead ? 'No ready-to-ship order matches this label.' : 'The label has not been read yet.'} The photo stays here and is matched again later. Orders that are not ready are never offered.`) : ''}
+          ${extra.map(o => orderCard(o, true, 'Picked from all ready orders', 'warn')).join('')}
+          <button class="btnq" id="sall">${sinbox.all ? 'Hide' : 'Choose another ready order'}</button>
+          ${sinbox.all ? others.filter(o => !picks.includes(o.id)).map(o => orderCard(o, false, 'Not matched by the label', 'warn')).join('') || '<div class="mut">No other ready orders.</div>' : ''}</div>`;
+      }
+      const shown = Math.min(sinbox.photo[p.id] || 0, p.photos.length - 1);
+      return `<div class="scol smid"><div id="sviewer"></div>
+        <div class="srow">${p.photos.length > 1 ? p.photos.map((_, i) => `<button class="chip${i === shown ? ' picked' : ' off'}" data-photo="${i}">Photo ${i + 1}</button>`).join('') : ''}<span style="flex:1"></span><button class="btnq" id="sdiscard">Discard this parcel</button></div></div>
+        <div class="sright"><div class="scol">${docket}${order}</div>
+        <div class="sfoot"><div class="swarn">${check.warnings.map(w => shipMsg(w.level, w.text)).join('')}</div>${picks.map(i => facts(p, ready(i))).join('')}
+        <div class="srow"><button class="btnq" id="slater">Decide later</button><span style="flex:1"></span><button class="btn" id="sreview"${check.blocker ? ' disabled' : ''}>Review and mark shipped</button></div>
+        ${check.blocker ? `<div class="mut" style="font-size:12px;text-align:right">${esc(check.blocker)}</div>` : ''}</div></div>`;
+    };
+
+    const next = () => b.pending.find(p => !sinbox.later.has(p.id));
+    const success = s => {
+      const n = next();
+      return `<div class="scol smid" style="grid-column:2/-1;align-items:center"><div class="card" style="max-width:520px;width:100%;text-align:center"><div style="font-size:34px;color:var(--ok)">&#10003;</div>
+        <h2 class="h3">Order ${s.ids.map(i => '#' + i).join(' and ')} marked shipped</h2><p class="mut">${esc(s.courier)} ${esc(s.docket)}. Photo saved. Nothing was sent to the customer.</p>
+        ${b.done ? `<p><b>${b.done} of ${b.total} shipped</b></p>` : ''}
+        ${n ? `${s.count ? shipMsg('info', `Opening the next parcel for review in ${s.count}s. It will not be confirmed for you.`) : ''}<div class="srow" style="justify-content:center"><button class="btn" id="snext">Next pending parcel</button>${s.count ? '<button class="btn2" id="sstay">Stay here</button>' : ''}</div>` : `<p>${b.pending.length} still pending.</p>`}
+        <div class="srow" style="justify-content:center;margin-top:10px"><a class="btn2" href="#/orders/${s.ids[0]}">View order</a></div></div></div>`;
+    };
+
+    const stop = () => { clearInterval(sinbox.timer); if (sinbox.success) sinbox.success.count = 0; };
+    const goNext = () => { stop(); const n = next(); sinbox.success = null; sinbox.sel = n ? n.id : null; sinbox.all = false; reload(); };
+
+    const confirmParcel = p => {
+      // What was on screen is what is sent: a change since then is refused by the phone.
+      const picks = picksOf(p).map(ready), rev = p.rev, check = b.check;
+      const m = modal(`<h2 class="h3">Mark ${picks.length > 1 ? 'orders ' + picks.map(o => '#' + o.id).join(' and ') : 'order #' + picks[0].id} as shipped?</h2>
+        <div class="srow">${p.photos.map(i => `<img class="sthumb" src="${shipUrl(i, 160)}" alt="Parcel photo">`).join('')}<span class="mut">The original photo is saved with the order.</span></div>
+        ${check.warnings.map(w => shipMsg(w.level, w.text)).join('') || shipMsg('ok', 'No warnings')}${picks.map(o => facts(p, o)).join('')}
+        <p class="mut">No message is sent to the customer.</p><div class="row-end"><button class="btnq" data-x>Back</button><button class="btn" data-ok>Confirm and mark shipped</button></div>`, { width: 520 });
+      m.el.querySelector('[data-x]').onclick = m.close;
+      const ok = m.el.querySelector('[data-ok]');
+      ok.onclick = async () => {
+        ok.disabled = true;
+        try {
+          await shipPost(`parcel/${p.id}/confirm`, { rev, picks: picks.map(o => ({ id: o.id, key: o.key })) });
+        } catch (e) {
+          m.el.innerHTML = `${shipMsg('bad', `Not saved. ${e.message} The photo is still in the Shipping Inbox and nothing was changed.`)}<div class="row-end"><button class="btn" data-x>OK</button></div>`;
+          m.el.querySelector('[data-x]').onclick = m.close;
+          await reload(); return;
+        }
+        m.close();
+        delete sinbox.picks[p.id];
+        sinbox.success = { ids: picks.map(o => o.id), courier: p.courier, docket: p.docket, count: 5 };
+        await reload();
+        clearInterval(sinbox.timer);
+        sinbox.timer = setInterval(() => {
+          if (!here() || !sinbox.success || !next()) { stop(); return; }
+          if (--sinbox.success.count <= 0) goNext(); else draw();
+        }, 1000);
+      };
+    };
+
+    const pickFiles = done => {
+      const input = document.createElement('input');
+      input.type = 'file'; input.accept = 'image/*,.heic,.heif'; input.multiple = true;
+      input.onchange = () => done(input.files);
+      input.click();
+    };
+
+    function draw() {
+      if (!here()) return;
+      // Do not take a half typed number away; draw again when the box is left.
+      const active = document.activeElement;
+      if (active && el.contains(active) && active.matches('input')) { stale = true; return; }
+      stale = false;
+      setTop({ title: 'Shipping Inbox', actions: '<button class="btn2" id="sadd">Add label photos</button>' });
+      document.getElementById('sadd').onclick = () => pickFiles(upload);
+      const p = parcel();
+      const scrolls = [...el.querySelectorAll('.scol')].map(c => c.scrollTop);
+      el.innerHTML = `<div class="ship">${queue()}${sinbox.success ? success(sinbox.success) : p ? review(p) : `<div class="scol smid" style="grid-column:2/-1">${shipMsg('ok', 'No parcels pending.')}<p class="mut">Add label photos here or share them to the app on the phone. You can also drop pictures on this page.</p></div>`}</div>`;
+      el.querySelectorAll('.scol').forEach((c, i) => { c.scrollTop = scrolls[i] || 0; });
+      const q = s => el.querySelector(s), on = (s, f) => el.querySelectorAll(s).forEach(x => { x.onclick = () => f(x); });
+      on('[data-open]', x => { stop(); sinbox.success = null; sinbox.sel = Number(x.dataset.open); sinbox.all = false; reload(); });
+      on('[data-sort]', x => change('sort', { share: Number(x.dataset.sort) }));
+      on('#snext', goNext);
+      on('#sstay', () => { stop(); draw(); });
+      if (!p || sinbox.success) return;
+      const at = `parcel/${p.id}/`;
+      if (p.photos.length) labelViewer(q('#sviewer'), p.photos[Math.min(sinbox.photo[p.id] || 0, p.photos.length - 1)]);
+      on('[data-photo]', x => { sinbox.photo[p.id] = Number(x.dataset.photo); draw(); });
+      on('[data-courier]', x => change(at + 'courier', { courier: x.dataset.courier }));
+      on('[data-use]', x => change(at + 'docket', { docket: x.dataset.use }));
+      const typed = (box, path, key) => {
+        if (!box) return;
+        const before = box.value;
+        box.onkeydown = e => { if (e.key === 'Enter') box.blur(); };
+        box.onblur = () => { if (box.value.trim() && box.value !== before) change(at + path, { [key]: box.value.trim() }); else if (stale) draw(); };
+      };
+      typed(q('#sdocket'), 'docket', 'docket');
+      typed(q('#scourier'), 'courier', 'courier');
+      on('#scopy', async () => toast(await copyText(p.docket) ? 'Docket copied' : 'Could not copy'));
+      on('#sclearer', () => pickFiles(async files => {
+        if (!files[0]) return;
+        try { await api('/api/upload/parcel-photo?parcel=' + p.id, { method: 'POST', body: files[0] }); sinbox.photo[p.id] = p.photos.length; } catch (e) { toast(e.message, true); }
+        await reload();
+      }));
+      on('[data-pick]', x => { sinbox.picks[p.id] = [Number(x.dataset.pick)]; reload(); });
+      on('#scombine', () => { sinbox.picks[p.id] = picksOf(p).length > 1 ? [] : p.candidates.map(c => c.orderId); reload(); });
+      on('#sall', () => { sinbox.all = !sinbox.all; draw(); });
+      on('#sgroup', () => change(at + 'group', { into: p.sameAs }));
+      on('#ssep', () => change(at + 'keep-separate'));
+      on('#slater', () => { sinbox.later.add(p.id); const n = next(); sinbox.sel = n ? n.id : p.id; reload(); });
+      on('#sdiscard', async () => { if (await confirmBox('Discard this parcel?', 'Its photo is deleted from the phone. No order is changed.', 'Discard', true)) change(at + 'discard'); });
+      on('#sreview', () => confirmParcel(p));
+    }
+
+    el.ondragover = e => { if (here()) e.preventDefault(); };
+    el.ondrop = e => { if (!here()) return; e.preventDefault(); upload(e.dataTransfer.files); };
+    await reload();
+    pages.parcels.refresh = async () => { if (here() && !sinbox.upload) await reload(); };
+  },
+  async refresh() {},
+});
+
+/* =========================== THE ORDER PAGE'S SHIPMENT CARD =========================== */
+async function shipmentCard(box, orderId, customerWa, changed) {
+  let s;
+  try { s = (await api('/api/shipping/order/' + orderId)).shipment; } catch (e) { return; }
+  if (!s || !box.isConnected) return;
+  box.hidden = false;
+  box.innerHTML = `<h2 class="h3">Shipment</h2><div class="kv"><span>${esc(s.courier)}</span><span>${esc(s.docket)}</span></div>
+    ${s.photos.length ? `<div class="srow" style="margin:8px 0">${s.photos.map(i => `<button class="sthumbb" data-photo="${i}" aria-label="Open parcel photo"><img class="sthumb" src="${shipUrl(i, 160)}" alt="Parcel photo"></button>`).join('')}</div>` : '<div class="mut" style="font-size:13px;margin:8px 0">No parcel photo.</div>'}
+    ${s.sameParcel.length ? `<div class="mut" style="font-size:13px;margin-bottom:8px">Same parcel as ${s.sameParcel.map(i => `<a href="#/orders/${i}">#${i}</a>`).join(', ')}</div>` : ''}
+    <div class="srow"><button class="btn" id="strack">Track shipment</button><button class="btn2" id="sshare">Reshare with customer</button></div>
+    ${s.canFix ? '<button class="btnq" id="sfix">Correct docket or undo shipped</button>' : ''}
+    ${s.history.length ? `<div class="mut" style="font-size:12px;line-height:1.6;margin-top:10px"><b>History</b><br>${s.history.map(esc).join('<br>')}</div>` : ''}`;
+  box.querySelectorAll('[data-photo]').forEach(x => x.onclick = () => {
+    const m = modal('<div data-v></div><div class="row-end"><button class="btn" data-x>Close</button></div>', { width: 720 });
+    labelViewer(m.el.querySelector('[data-v]'), Number(x.dataset.photo));
+    m.el.querySelector('[data-x]').onclick = m.close;
+  });
+  box.querySelector('#strack').onclick = () => trackDialog(s);
+  box.querySelector('#sshare').onclick = () => reshareDialog(s, customerWa);
+  const fix = box.querySelector('#sfix'); if (fix) fix.onclick = () => fixDialog(orderId, s, changed);
+}
+
+function trackDialog(s) {
+  const url = s.trackingUrl;
+  const note = !url ? 'No official page for this courier. Copy the number only.'
+    : url.includes('indiapost') ? 'Copies the number and opens India Post. Paste it in the tracking box and complete the check there.'
+      : 'Opens the courier\'s page with the number filled in. The number is also copied.';
+  const m = modal(`<h2 class="h3">Track shipment</h2><p>${esc(s.courier)} &middot; <b>${esc(s.docket)}</b></p><p class="mut">${note}</p>${url ? `<div class="surl">${esc(url)}</div>` : ''}
+    <div class="row-end" style="margin-top:14px"><button class="btnq" data-x>Close</button><button class="btn2" data-copy>Copy number</button>${url ? '<a class="btn" data-open target="_blank" rel="noopener noreferrer">Copy and open</a>' : ''}</div>`);
+  const copy = async () => toast(await copyText(s.docket) ? 'Number copied' : 'Could not copy', false);
+  m.el.querySelector('[data-x]').onclick = m.close;
+  m.el.querySelector('[data-copy]').onclick = copy;
+  const open = m.el.querySelector('[data-open]'); if (open) { open.href = url; open.addEventListener('click', copy); }
+}
+
+function reshareDialog(s, customerWa) {
+  const m = modal(`<h2 class="h3">Reshare with customer</h2><textarea class="inp" id="mtext" style="height:190px;font-size:14px">${esc(s.message)}</textarea>
+    <label class="check" style="margin-top:10px;cursor:pointer"><input type="checkbox" id="swith"${s.photos.length ? '' : ' disabled'} style="accent-color:var(--plum)"> Include parcel photo</label>
+    <div id="sphoto" hidden>${shipMsg('warn', 'The label shows your supplier\'s name and phone and any handwritten amount. The customer will see them. Download the photo and attach it in WhatsApp yourself.')}
+      <div class="srow">${s.photos.map((i, n) => `<a class="btn2 small" href="/api/shipping/photo/${i}?download=1" download>Download photo${s.photos.length > 1 ? ' ' + (n + 1) : ''}</a>`).join('')}</div></div>
+    <p class="mut" style="font-size:12px">You still press Send in WhatsApp. Nothing on the order changes.</p>
+    <div class="row-end"><button class="btnq" data-x>Close</button><button class="btn2" data-copy>Copy message</button><a class="btn" data-wa target="_blank" rel="noopener">Open WhatsApp</a></div>`, { width: 560 });
+  const area = m.el.querySelector('#mtext');
+  m.el.querySelector('[data-x]').onclick = m.close;
+  m.el.querySelector('#swith').onchange = e => { m.el.querySelector('#sphoto').hidden = !e.target.checked; };
+  m.el.querySelector('[data-copy]').onclick = async () => toast(await copyText(area.value) ? 'Message copied' : 'Could not copy', false);
+  const wa = m.el.querySelector('[data-wa]');
+  wa.onclick = () => { if (!customerWa) { toast('No WhatsApp number saved. Copy the message instead.', true); return; } wa.href = `https://wa.me/${customerWa}?text=${encodeURIComponent(area.value)}`; };
+}
+
+function fixDialog(orderId, s, changed) {
+  const m = modal(`<h2 class="h3">Fix a mistake</h2>${shipMsg('warn', 'If the customer already has this number they keep it. Nothing is sent to them; you can reshare yourself.')}
+    ${s.sameParcel.length ? shipMsg('warn', `Applies to every order in this parcel: this one and ${s.sameParcel.map(i => '#' + i).join(', ')}.`) : ''}
+    <label class="lbl">Reason (required, kept in history)</label><input class="inp" id="swhy">
+    <label class="lbl" style="margin-top:12px">Docket number</label><div class="srow" style="flex-wrap:nowrap"><input class="inp" id="snum" value="${esc(s.docket)}"><button class="btn2" data-save>Correct docket</button></div>
+    <p class="mut" style="font-size:13px;margin-top:14px">Undo returns the order to ready to ship and the photo to the Shipping Inbox. The shipped and expected dates are cleared and kept in history; shipping again sets new ones.</p>
+    <div class="err" id="derr"></div><div class="row-end"><button class="btnq" data-x>Close</button><button class="btn2" data-undo>Undo shipped</button></div>`, { width: 520 });
+  const q = x => m.el.querySelector(x);
+  const send = async (path, json, done) => {
+    q('#derr').textContent = '';
+    try { await shipPost(`order/${orderId}/${path}`, json); m.close(); toast(done); await changed(); }
+    catch (e) { q('#derr').textContent = e.message; }
+  };
+  q('[data-x]').onclick = m.close;
+  q('[data-save]').onclick = () => send('docket', { docket: q('#snum').value, reason: q('#swhy').value }, 'Docket corrected');
+  q('[data-undo]').onclick = () => send('undo', { reason: q('#swhy').value }, 'Back to ready to ship');
+}

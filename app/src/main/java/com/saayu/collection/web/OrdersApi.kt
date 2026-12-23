@@ -21,7 +21,11 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /** The cart, checkout and order pages' API. Every step calls [OrderService], the same code the phone uses. */
-class OrdersApi(private val service: OrderService, private val photos: PhotoStore) : ApiHandler {
+class OrdersApi(
+    private val service: OrderService,
+    private val photos: PhotoStore,
+    private val shipping: com.saayu.collection.data.ShippingService? = null,
+) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
         val p = request.path
@@ -116,7 +120,7 @@ class OrdersApi(private val service: OrderService, private val photos: PhotoStor
             "delivered" -> result(service.markDelivered(id))
             "issue" -> result(service.reportIssue(id, b.optString("note", "")))
             "resolve" -> result(service.resolveIssue(id))
-            "ship" -> result(service.ship(id, b.optString("courier", ""), b.optString("tracking", "")))
+            "ship" -> ship(id, b.optString("courier", ""), b.optString("tracking", ""))
             "pay-wholesaler" -> result(service.payWholesaler(id, method(), b.optString("note", "")))
             "address" -> result(service.changeAddress(id, b.optLong("addressId")))
             "prices" -> {
@@ -125,6 +129,15 @@ class OrdersApi(private val service: OrderService, private val photos: PhotoStor
                 result(service.editPrices(id, edits, b.optBoolean("changeCustomer", false), b.optBoolean("confirm", false)))
             }
             else -> null
+        }
+    }
+
+    /** Shipping by hand also goes into the shipment history. */
+    private suspend fun ship(id: Long, courier: String, tracking: String): HttpResponse {
+        val s = shipping ?: return result(service.ship(id, courier, tracking))
+        return when (val r = s.shipManually(id, courier, tracking, null, "Laptop")) {
+            is com.saayu.collection.data.ShippingResult.Ok -> ok()
+            is com.saayu.collection.data.ShippingResult.Refused -> err(if (r.message.startsWith("Order #")) 409 else 400, r.message)
         }
     }
 
