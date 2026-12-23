@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -837,7 +838,8 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 ColorSwatches(
                     colors = sareeColors.distinctBy { it.colorName },
                     cover = photoPaths.firstOrNull(),
-                    shownPhoto = photoPaths.getOrNull(pager.currentPage),
+                    shownNames = photoPaths.getOrNull(pager.currentPage)
+                        ?.let { p -> sareeColors.filter { it.photoPath == p }.map { it.colorName }.toSet() }.orEmpty(),
                     videos = videoCircles,
                     shownVideo = pager.currentPage - photoPaths.size,
                     onVideo = { i -> scope.launch { pager.animateScrollToPage(photoPaths.size + i) } },
@@ -1502,16 +1504,27 @@ private fun PhotoColorRow(
 private fun ColorSwatches(
     colors: List<SareeColor>,
     cover: String?,
-    shownPhoto: String?,
+    /** Colors of the photo on screen, also when it is a color's second or third photo. */
+    shownNames: Set<String>,
     videos: List<SareeVideo>,
     /** Index of the video on screen; anything else means a photo is showing. */
     shownVideo: Int,
     onVideo: (Int) -> Unit,
     onTap: (SareeColor) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+    // The row follows the photo: the circle on screen moves to the middle. Dragging the row by hand still works.
+    val scroll = rememberScrollState()
+    val active = if (shownVideo in videos.indices) colors.size + shownVideo else colors.indexOfFirst { it.colorName in shownNames }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.LaunchedEffect(active) {
+        if (active < 0) return@LaunchedEffect
+        val view = androidx.compose.runtime.snapshotFlow { scroll.viewportSize }.first { it > 0 }
+        val middle = with(density) { ((CIRCLE_WIDTH + CIRCLE_GAP) * active + CIRCLE_WIDTH / 2).roundToPx() }
+        scroll.animateScrollTo((middle - view / 2).coerceIn(0, scroll.maxValue))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(CIRCLE_GAP), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(scroll)) {
         colors.forEach { c ->
-            DetailCircle(c.colorName, shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto, onTap = { onTap(c) }) {
+            DetailCircle(c.colorName, shown = c.colorName in shownNames, onTap = { onTap(c) }) {
                 // A typed name the app has no color value for shows its photo instead of a white circle.
                 val photo = c.photoPath.ifBlank { cover.takeIf { colors.size == 1 }.orEmpty() }
                 if (swatchColor(c.colorHex) == null && photo.isNotEmpty()) PhotoImage(photo, Modifier.size(32.dp).clip(CircleShape), maxSide = 200)
@@ -1529,13 +1542,16 @@ private fun ColorSwatches(
     }
 }
 
+private val CIRCLE_WIDTH = 60.dp
+private val CIRCLE_GAP = 10.dp
+
 /** "Video", or "Video 1", "Video 2" when a saree has several. */
 internal fun videoName(index: Int, count: Int) = if (count == 1) "Video" else "Video ${index + 1}"
 
 /** One circle with its name under the saree photo; the one on screen has a plum ring. */
 @Composable
 private fun DetailCircle(label: String, shown: Boolean, onTap: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.width(60.dp).clickable(onClick = onTap), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.width(CIRCLE_WIDTH).clickable(onClick = onTap), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Box(
             Modifier
                 .size(40.dp)
