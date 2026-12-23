@@ -131,12 +131,13 @@ class SareesApi(
             .put("photos", ph)
             .put("posts", postsJson(f.saree.id))
             .put("videoCount", f.videos.size)
-            .put("videos", JSONArray().also { arr -> f.videos.forEach { arr.put(videoJson(it.filePath, it.thumbPath, it.durationMs, it.sizeBytes)) } })
+            .put("videos", JSONArray().also { arr -> f.videos.forEach { arr.put(videoJson(it.filePath, it.thumbPath, it.durationMs, it.sizeBytes).put("onPhone", videos?.isStored(it.filePath) == true)) } })
             .put("colors", colors)
             .put("rev", f.rev)
             .put("message", service.customerMessage(f))
             .put("terms", service.terms())
             .put("caption", service.statusCaption(f))
+            .put("details", service.detailsText(f))
     }
 
     // ----- save -----

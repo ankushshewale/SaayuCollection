@@ -50,8 +50,10 @@ Header (date as "Wed 23 Dec 2026", wholesaler chip, gear) stays on top while the
 ## Shipping page (phone)
 "Ship to" card with one row per saree and color (photo, code, quantity; tap opens the saree), then a Courier card (India Post, Shree Anjani Courier, Other; tracking number; expected date). The laptop offers the same couriers (its layout is unchanged). The WhatsApp message and the "8 days from shipping" wording are unchanged. Built 2026-12-23, on the phone since 2026-12-23 03:59.
 
-## Videos on the saree page and in Share (phone)
+## Videos on the saree page and in Share
 Each video has a circle after the colors (first frame, play icon); a typed color with no color value shows its photo in the circle. The Share sheet has a Photos | Video switch when a saree has both: photos and videos are never sent to WhatsApp together, and the Catalogue's "Share N to Status" sends photos only. The copy icon on Details copies them without price lines (`CustomerMessage.detailsOf`). Built 2026-12-23, checked on the emulator (no WhatsApp there), on the phone since 2026-12-23 12:36; the video share into WhatsApp is not yet tried.
+
+Later on 2026-12-23 (checked on the emulator and in a browser, not yet on the phone): both sides of the Share sheet have the same height (`colorGridHeight`, the longer grid decides). Several videos are called "Video 1", "Video 2" everywhere (`videoName`, also in `sarees.js`). The laptop saree page has the same: video chips after the colors that play in the big photo area, a photo in the chip of a color without a value, Photos | Video in Share to Status (Download video fetches 4 MB ranges and joins them), and the copy icon on Details (`details` in the saree API).
 
 Items on the order page open their saree (row with ›), and the Home header has no scroll shadow (2026-12-23, checked on the emulator, on the phone since 2026-12-23 04:35).
 

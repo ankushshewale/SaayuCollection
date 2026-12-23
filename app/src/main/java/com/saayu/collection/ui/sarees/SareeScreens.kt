@@ -80,6 +80,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.foundation.lazy.itemsIndexed as lazyItemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -1046,7 +1047,7 @@ private fun VideoPicker(
             }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            lazyItems(videos, key = { it.path }) { v ->
+            lazyItemsIndexed(videos, key = { _, v -> v.path }) { i, v ->
                 Box(Modifier.size(104.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
                     if (v.thumbPath.isNotEmpty()) PhotoImage(v.thumbPath, Modifier.fillMaxSize(), maxSide = 300)
                     Box(
@@ -1054,7 +1055,7 @@ private fun VideoPicker(
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
                     Text(
-                        VideoStore.formatDuration(v.durationMs),
+                        if (videos.size == 1) VideoStore.formatDuration(v.durationMs) else "${videoName(i, videos.size)} \u00B7 ${VideoStore.formatDuration(v.durationMs)}",
                         color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .align(Alignment.BottomStart).padding(6.dp)
@@ -1110,7 +1111,7 @@ private fun PhotoPager(
                 PhotoImage(paths[page], Modifier.fillMaxSize().clickable { onOpen() }, maxSide = 1280)
             } else {
                 val v = videos[page - paths.size]
-                VideoPage(v, fileOf(v), active = state.currentPage == page, onFullscreen = onFullscreen)
+                VideoPage(v, videoName(page - paths.size, videos.size), fileOf(v), active = state.currentPage == page, onFullscreen = onFullscreen)
             }
         }
         if (total > 1) {
@@ -1131,7 +1132,7 @@ private fun PhotoPager(
 
 /** A video page: first-frame thumbnail with a play button and the length; tapping plays it right here. */
 @Composable
-private fun VideoPage(video: SareeVideo, file: java.io.File, active: Boolean, onFullscreen: (java.io.File) -> Unit) {
+private fun VideoPage(video: SareeVideo, name: String, file: java.io.File, active: Boolean, onFullscreen: (java.io.File) -> Unit) {
     var playing by remember { mutableStateOf(false) }
     // Swiping away stops the video.
     androidx.compose.runtime.LaunchedEffect(active) { if (!active) playing = false }
@@ -1159,7 +1160,7 @@ private fun VideoPage(video: SareeVideo, file: java.io.File, active: Boolean, on
                 }
             }
             Text(
-                "Video \u00B7 " + VideoStore.formatDuration(video.durationMs),
+                "$name \u00B7 " + VideoStore.formatDuration(video.durationMs),
                 color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .align(Alignment.BottomStart).padding(10.dp)
@@ -1518,7 +1519,7 @@ private fun ColorSwatches(
             }
         }
         videos.forEachIndexed { i, v ->
-            DetailCircle(if (videos.size == 1) "Video" else "Video ${i + 1}", shown = i == shownVideo, onTap = { onVideo(i) }) {
+            DetailCircle(videoName(i, videos.size), shown = i == shownVideo, onTap = { onVideo(i) }) {
                 if (v.thumbPath.isNotEmpty()) PhotoImage(v.thumbPath, Modifier.size(32.dp).clip(CircleShape), maxSide = 200)
                 Box(Modifier.size(32.dp).background(if (v.thumbPath.isEmpty()) Plum else Color.Black.copy(alpha = 0.3f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -1527,6 +1528,9 @@ private fun ColorSwatches(
         }
     }
 }
+
+/** "Video", or "Video 1", "Video 2" when a saree has several. */
+internal fun videoName(index: Int, count: Int) = if (count == 1) "Video" else "Video ${index + 1}"
 
 /** One circle with its name under the saree photo; the one on screen has a plum ring. */
 @Composable

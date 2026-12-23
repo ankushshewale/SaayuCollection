@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.semantics.Role
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,6 +93,15 @@ fun rememberStillSheetScroll(): NestedScrollConnection = remember {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = available
         override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
     }
+}
+
+/** How tall [ColorPhotoGrid] is with this many tiles in a bottom sheet with 20dp sides, to keep two grids at one height. */
+@Composable
+fun colorGridHeight(tiles: Int, columns: Int): Dp {
+    val width = minOf(LocalConfiguration.current.screenWidthDp.dp, 640.dp) - 40.dp
+    val tile = (width - 8.dp * (columns - 1)) / columns * 4f / 3f + 4.dp + with(LocalDensity.current) { 15.sp.toDp() } * 2
+    val rows = ((tiles + columns - 1) / columns).coerceAtLeast(1)
+    return tile * rows + 10.dp * (rows - 1) + 6.dp
 }
 
 /** The two or three column choice beside a color grid. */

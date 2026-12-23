@@ -60,6 +60,7 @@ import com.saayu.collection.ui.ColorPhotoGrid
 import com.saayu.collection.ui.ColorTile
 import com.saayu.collection.ui.ColorViewer
 import com.saayu.collection.ui.ColumnSwitch
+import com.saayu.collection.ui.colorGridHeight
 import com.saayu.collection.ui.colorTiles
 import com.saayu.collection.ui.rememberStillSheetScroll
 import com.saayu.collection.ui.theme.Muted
@@ -116,6 +117,10 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
     var columns by remember { mutableStateOf(settings.colorColumns) }
     var viewing by remember { mutableStateOf<ColorTile?>(null) }
     val tiles = colorTiles(colors, photos.firstOrNull()?.filePath)
+    // Photos and Video take the height of the longer grid, so the sheet does not jump when switching.
+    val gridHeight = if (videos.isNotEmpty() && photos.isNotEmpty() && names.isNotEmpty()) {
+        Modifier.height(colorGridHeight(maxOf(tiles.size, videos.size), columns))
+    } else Modifier
     fun toggle(name: String) { unpicked = if (name in unpicked) unpicked - name else unpicked + name }
     val count = if (picked.size == names.size) "Colors: all ${names.size}" else "Colors: ${picked.size} of ${names.size}"
 
@@ -129,7 +134,7 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
             PhotosVideoSwitch(onVideo, Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp)) { videoTab = it }
         }
         if (onVideo) {
-            VideoShare(vm, saree, videos, columns, onColumns = { columns = it; settings.colorColumns = it }, onDone = onDismiss)
+            VideoShare(vm, saree, videos, columns, gridHeight, onColumns = { columns = it; settings.colorColumns = it }, onDone = onDismiss)
         } else if (onColors) {
             Column(
                 Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
@@ -144,7 +149,7 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
                 }
                 ColorPhotoGrid(
                     tiles, columns, picked = { it !in unpicked }, ticks = true, onTap = { toggle(it.name) }, onExpand = { viewing = it },
-                    modifier = Modifier.weight(1f, fill = false).nestedScroll(rememberStillSheetScroll()),
+                    modifier = Modifier.weight(1f, fill = false).then(gridHeight).nestedScroll(rememberStillSheetScroll()),
                 )
                 Button(onClick = { chosen = true }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     Text("Next", fontWeight = FontWeight.SemiBold)
@@ -244,6 +249,7 @@ private fun VideoShare(
     saree: Saree,
     videos: List<SareeVideo>,
     columns: Int,
+    gridHeight: Modifier,
     onColumns: (Int) -> Unit,
     onDone: () -> Unit,
 ) {
@@ -251,7 +257,7 @@ private fun VideoShare(
     // A restore from a backup without videos leaves entries whose file is not on this phone.
     val files = remember(videos) {
         videos.mapIndexed { i, v ->
-            val name = if (videos.size == 1) "Video" else "Video ${i + 1}"
+            val name = videoName(i, videos.size)
             ColorTile("$name \u00B7 ${VideoStore.formatDuration(v.durationMs)}", "", v.thumbPath.ifEmpty { null }, isVideo = true) to vm.videoFile(v)
         }.filter { it.second.exists() }
     }
@@ -264,7 +270,7 @@ private fun VideoShare(
     ) {
         Text(if (videos.size == 1) "Share video" else "Choose videos", fontWeight = FontWeight.Bold, fontSize = 20.sp)
         if (files.isEmpty()) {
-            Text("The video is not on this phone. It was left out of the backup.", color = Muted, fontSize = 13.sp)
+            Text("The video is not on this phone. It was left out of the backup.", color = Muted, fontSize = 13.sp, modifier = gridHeight)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -279,10 +285,9 @@ private fun VideoShare(
                 files.map { it.first }, columns, picked = { it !in unpicked }, ticks = true,
                 onTap = { t -> unpicked = if (t.name in unpicked) unpicked - t.name else unpicked + t.name },
                 onExpand = { t -> playing = files.firstOrNull { it.first.name == t.name }?.second },
-                modifier = Modifier.weight(1f, fill = false).nestedScroll(rememberStillSheetScroll()),
+                modifier = Modifier.weight(1f, fill = false).then(gridHeight).nestedScroll(rememberStillSheetScroll()),
             )
         }
-        Text("Choose My status or a customer in WhatsApp. The caption is copied to paste.", color = Muted, fontSize = 13.sp)
         Button(
             onClick = {
                 val caption = CustomerMessage.statusCaption(saree.name, saree.code, emptyList(), saree.notes)

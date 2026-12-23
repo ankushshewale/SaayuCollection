@@ -239,6 +239,14 @@ class SareesApiTest {
         assertEquals(404, call("GET", "/video", query = mapOf("p" to "videos/${UUID.randomUUID()}.mp4")).status)
     }
 
+    @Test fun detailsToCopyLeaveOutPriceLines() = runBlocking {
+        val body = JSONObject().put("wholesalerId", w1).put("name", "Silk").put("code", "D1").put("price", 500).put("margin", 100)
+            .put("notes", "*Fabric:* Silk\nPrice: 500\nWork: Zari").put("photos", JSONArray().put(photoFile()))
+        val saved = call("POST", "/api/sarees", body.toString())
+        assertEquals(200, saved.status)
+        assertEquals("*Fabric:* Silk\nWork: Zari", obj(call("GET", "/api/sarees/${obj(saved).getLong("id")}")).getString("details"))
+    }
+
     @Test fun videoPartsMustArriveInOrderAndComplete() {
         val id = UUID.randomUUID().toString()
         assertEquals(409, call("POST", "/api/upload/video-part", bytes = ByteArray(5), query = mapOf("id" to id, "n" to "1")).status)
@@ -264,6 +272,7 @@ class SareesApiTest {
         val detail = obj(call("GET", "/api/sarees/$id"))
         assertEquals(1, detail.getJSONArray("videos").length())
         assertEquals(path, detail.getJSONArray("videos").getJSONObject(0).getString("path"))
+        assertTrue(detail.getJSONArray("videos").getJSONObject(0).getBoolean("onPhone"))
         // Saving again without a videos list (an older page) leaves them alone.
         val again = JSONObject(body(JSONArray())).apply { remove("videos"); put("rev", detail.getString("rev")) }
         assertEquals(200, call("PUT", "/api/sarees/$id", again.toString()).status)

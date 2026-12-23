@@ -21,6 +21,32 @@ async function markupHtml(text) {
   return out.replace(/\n/g, '<br>');
 }
 
+const COPY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V4.5A1.5 1.5 0 0 0 14.5 3h-9A1.5 1.5 0 0 0 4 4.5V16h4"/></svg>';
+/** "0:23", the same as on the phone. */
+const fmtDur = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`; };
+/** "Video", or "Video 1", "Video 2" when a saree has several. */
+const videoName = (i, count) => count === 1 ? 'Video' : `Video ${i + 1}`;
+const videoThumb = v => v.thumbPath ? `<img src="/video-thumb?p=${encodeURIComponent(v.thumbPath)}" alt="">` : '';
+
+/** Gets a whole video from the phone in parts (it answers with 4 MB at a time) and saves it as a file. */
+async function downloadVideo(v, name, onPart) {
+  const parts = [];
+  let at = 0, total = v.sizeBytes || 1, type = 'video/mp4';
+  while (at < total) {
+    let res;
+    try { res = await fetch('/video?p=' + encodeURIComponent(v.path), { headers: { Range: `bytes=${at}-` }, cache: 'no-store' }); }
+    catch (e) { throw new Error('Cannot reach the phone. Check it is on the same Wi-Fi and Laptop view is on, then try again.'); }
+    if (res.status !== 206) throw new Error(res.status === 404 ? 'This video is not on the phone' : 'The video could not be downloaded');
+    total = Number(res.headers.get('Content-Range').split('/')[1]); type = res.headers.get('Content-Type') || type;
+    const b = await res.blob();
+    if (!b.size) throw new Error('The video did not arrive completely. Try again.');
+    parts.push(b); at += b.size; onPart(Math.min(100, Math.round(at * 100 / total)));
+  }
+  const url = URL.createObjectURL(new Blob(parts, { type }));
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 function swatch(hex) { return hex ? `<span class="sw" style="background:${esc(hex)}"></span>` : ''; }
 
 /* =========================== LIST =========================== */
@@ -358,7 +384,7 @@ function colorGroups(photos, colors) {
 }
 
 async function detailPage(el, id) {
-  let s, shot = 0, askPosted = false, showHist = false, pick = null, rowAt = 0;
+  let s, shot = 0, vid = null, shareVideo = false, noVideo = new Set(), saving = false, askPosted = false, showHist = false, pick = null, rowAt = 0;
   const load = async () => { s = await api('/api/sarees/' + id); };
   try { await load(); } catch (e) { el.innerHTML = `<div class="card"><h2 class="h3">Saree not found</h2><p class="mut" style="margin:0 0 14px">It may have been deleted on the phone.</p><a class="btn2" href="#/sarees">Back to Catalogue</a></div>`; setTop({ crumb: '<a href="#/sarees" style="text-decoration:none">Catalogue</a>', title: 'Saree' }); return; }
 
@@ -377,6 +403,13 @@ async function detailPage(el, id) {
     const chosen = () => groups.find(g => g.name === pick && g.shots.includes(shot)) || groups.find(g => g.shots.includes(shot));
     pick = chosen()?.name ?? null;
     const label = g => g.name || 'No color name';
+    const vids = s.videos || [], here = vids.filter(v => v.onPhone);
+    if (vid !== null && vid >= vids.length) vid = null;
+    if (!s.photos.length && vids.length && vid === null) vid = 0;
+    const both = !!s.photos.length && !!vids.length, onVideo = !!vids.length && (shareVideo || !s.photos.length);
+    const sayVideo = v => videoName(vids.indexOf(v), vids.length);
+    // A typed color with no color value shows its photo instead of nothing.
+    const dot = g => g.hex ? swatch(g.hex) : g.name ? `<span class="sw"><img src="${photoUrl(s.photos[g.shots[0]], 200)}" alt=""></span>` : '';
     // What is being redrawn over: keep the row where it was, and the keyboard where it was.
     const oldRow = el.querySelector('.crow'); if (oldRow) rowAt = oldRow.scrollLeft;
     const hadFocus = !!document.activeElement?.closest?.('.crow');
@@ -385,19 +418,24 @@ async function detailPage(el, id) {
       <section class="card">
         <div class="crowhead"><h2 class="h3" style="flex:1;margin:0">Colors${groups.length ? ` (${groups.length})` : ''}</h2>
           <button class="carrow" data-go="-1" aria-label="Scroll colors left" hidden>&#8249;</button><button class="carrow" data-go="1" aria-label="Scroll colors right" hidden>&#8250;</button></div>
-        ${groups.length ? `<div class="crow" role="group" aria-label="Colors">${groups.map((g, i) => `<button class="cchip" data-chip="${i}" aria-pressed="${g.name === pick}">${swatch(g.hex)}<span>${esc(label(g))}</span></button>`).join('')}</div>` : '<div class="mut" style="font-size:13px">No photos yet.</div>'}
-        <div class="gal-big">${s.photos.length ? `<img src="${photoUrl(s.photos[shot], 900)}" alt="">` : noPhoto('')}</div>
+        ${groups.length || vids.length ? `<div class="crow" role="group" aria-label="Colors and videos">${groups.map((g, i) => `<button class="cchip" data-chip="${i}" aria-pressed="${g.name === pick}">${dot(g)}<span>${esc(label(g))}</span></button>`).join('')}${vids.map((v, i) => `<button class="cchip" data-chip="${groups.length + i}" aria-pressed="false"><span class="sw vsw">${videoThumb(v)}</span><span>${videoName(i, vids.length)}</span></button>`).join('')}</div>` : '<div class="mut" style="font-size:13px">No photos yet.</div>'}
+        <div class="gal-big">${s.photos.length || vids.length ? '' : noPhoto('')}</div>
         <div class="csel" aria-live="polite"></div>
         <div class="gal-thumbs"></div>
-        ${loose.length ? `<div class="mut" style="font-size:13px;margin-top:12px">Also listed, with no photo of its own: ${loose.map(esc).join(', ')}</div>` : ''}
-        ${(s.videos || []).length ? `<h2 class="h3" style="margin-top:22px">Videos</h2><div style="display:flex;flex-direction:column;gap:12px">${s.videos.map(v => `<video controls preload="metadata" poster="/video-thumb?p=${encodeURIComponent(v.thumbPath)}" src="/video?p=${encodeURIComponent(v.path)}" style="width:100%;max-width:420px;border-radius:12px;background:#000"></video>`).join('')}</div>` : ''}</section></div>
+        ${loose.length ? `<div class="mut" style="font-size:13px;margin-top:12px">Also listed, with no photo of its own: ${loose.map(esc).join(', ')}</div>` : ''}</section></div>
       <div class="stack">
       <section class="card"><div style="display:flex;align-items:center;margin-bottom:6px"><span style="font-size:34px;font-weight:700;color:var(--plum);flex:1">${rupees(s.price)}</span>${statusPill(s.status)}</div>
         <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:6px"><div class="kv"><span>Wholesale price</span><span>${rupees(s.wholesalePrice)}</span></div><div class="kv"><span>Your margin</span><span>${rupees(s.margin)}</span></div><div class="kv"><span>Product code</span><span>${esc(s.code || '-')}</span></div><div class="kv"><span>Wholesaler</span><span>${esc(s.wholesalerName)}</span></div><div class="kv"><span>Added on</span><span>${addedOn(s.createdAt)}</span></div></div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${['AVAILABLE', 'SOLD_OUT', 'NOT_POSTED'].map(k => `<button class="chip${s.status === k ? '' : ' off'}" data-status="${k}" style="height:34px;font-size:13px">${STATUS[k][0]}</button>`).join('')}</div></section>
-      <section class="card"><h2 class="h3">Details</h2><div class="mk" style="font-size:14px;line-height:1.6;overflow-wrap:anywhere">${notesHtml || '<span class="mut">No details.</span>'}</div></section>
-      <section class="card"><h2 class="h3">Share to Status</h2><div class="mut" style="font-size:13px;line-height:1.5;margin-bottom:12px">Photos plus a caption with the name, code and details. Never the price. Download the photos and copy the caption, then post them in WhatsApp.</div>
-        <div style="display:flex;gap:10px"><a class="btn" id="dlPhotos" href="/api/status-zip?ids=${id}" download style="flex:1;justify-content:center">Download photos</a><button class="btn2" id="capCopy" style="flex:1;justify-content:center">Copy caption</button></div>
+      <section class="card"><div style="display:flex;align-items:center;margin-bottom:8px"><h2 class="h3" style="margin:0;flex:1">Details</h2>${s.notes ? `<button class="icopy" id="cDet" title="Copy details" aria-label="Copy details">${COPY}</button>` : ''}</div><div class="mk" style="font-size:14px;line-height:1.6;overflow-wrap:anywhere">${notesHtml || '<span class="mut">No details.</span>'}</div></section>
+      <section class="card"><h2 class="h3">Share to Status</h2>${both ? `<div class="seg" role="group" aria-label="What to share"><button data-side="photos" aria-pressed="${!onVideo}">Photos</button><button data-side="video" aria-pressed="${onVideo}">Video</button></div>` : ''}
+        <div class="sides">${s.photos.length || !vids.length ? `<div class="side"${onVideo ? ' data-off' : ''}><div class="mut sidenote">Photos plus a caption with the name, code and details. Never the price. Download the photos and copy the caption, then post them in WhatsApp.</div>
+          ${both ? `<div class="gal-thumbs sidethumbs">${s.photos.slice(0, s.photos.length > 4 ? 3 : 4).map(p => `<span class="thumb still"><img src="${photoUrl(p, 200)}" alt=""></span>`).join('')}${s.photos.length > 4 ? `<span class="thumb still more">+${s.photos.length - 3}</span>` : ''}</div>` : ''}
+          <a class="btn" id="dlPhotos" href="/api/status-zip?ids=${id}" download>Download photos</a></div>` : ''}
+        ${vids.length ? `<div class="side"${onVideo ? '' : ' data-off'}><div class="mut sidenote">${here.length ? 'Videos are posted on their own, not with the photos. Download the video and copy the caption, then post it in WhatsApp.' : 'The video is not on the phone. It was left out of the backup.'}</div>
+          <div class="gal-thumbs sidethumbs">${here.map(v => `<button class="thumb vpick" data-vpick="${esc(v.path)}" aria-pressed="${!noVideo.has(v.path)}" aria-label="${sayVideo(v)}">${videoThumb(v)}<span class="vtick">${TICK}</span><span class="vdur">${vids.length > 1 ? sayVideo(v) : fmtDur(v.durationMs)}</span></button>`).join('')}</div>
+          <button class="btn" id="dlVideo"></button></div>` : ''}</div>
+        <button class="btn2" id="capCopy" style="width:100%;justify-content:center;margin-top:10px">Copy caption</button>
         <div id="postBox" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">${postBoxHtml(s.posts, askPosted, showHist)}</div></section>
       <section class="card"><h2 class="h3">Message for customer</h2><div class="mk" style="background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px;line-height:1.55">${msgHtml}</div>
         <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn2" id="cMsg">Copy message</button><button class="btn2" id="cTerms"${s.terms ? '' : ' disabled'}>Copy terms</button><button class="btn" id="cBoth">Copy message + terms</button></div>
@@ -436,9 +474,20 @@ async function detailPage(el, id) {
     // Changing the color or photo updates in place, so the row does not jump and focus is not lost.
     const paint = () => {
       const g = chosen();
-      chips.forEach(b => b.setAttribute('aria-pressed', String(groups[b.dataset.chip] === g)));
+      chips.forEach((b, i) => b.setAttribute('aria-pressed', String(vid === null ? groups[i] === g : i === groups.length + vid)));
+      const big = el.querySelector('.gal-big');
+      if (vid !== null) {
+        const v = vids[vid];
+        big.innerHTML = v.onPhone ? `<video controls preload="metadata"${v.thumbPath ? ` poster="/video-thumb?p=${encodeURIComponent(v.thumbPath)}"` : ''} src="/video?p=${encodeURIComponent(v.path)}"></video>` : '<div class="gone">This video is not on the phone.<br>It was left out of the backup.</div>';
+        big.style.cursor = ''; big.title = '';
+        el.querySelector('.csel').innerHTML = `<b>${sayVideo(v)}</b> <span class="mut">${fmtDur(v.durationMs)}</span>`;
+        el.querySelector('.gal-thumbs').innerHTML = '';
+        return;
+      }
       if (!g) return;
-      const img = el.querySelector('.gal-big img');
+      if (!big.querySelector('img')) big.innerHTML = '<img alt="">';
+      big.style.cursor = 'zoom-in'; big.title = 'Click to open full screen';
+      const img = big.querySelector('img');
       img.src = photoUrl(s.photos[shot], 900); img.alt = label(g);
       el.querySelector('.csel').innerHTML = `<b>${esc(label(g))}</b> <span class="mut">${groups.indexOf(g) + 1} of ${groups.length}</span>`;
       const box = el.querySelector('.gal-thumbs');
@@ -449,7 +498,7 @@ async function detailPage(el, id) {
       const c = b.getBoundingClientRect(), r = row.getBoundingClientRect();
       if (c.left < r.left || c.right > r.right) row.scrollLeft += c.left - r.left - (r.width - c.width) / 2;
     };
-    const choose = i => { const g = groups[i]; pick = g.name; shot = g.shots[0]; paint(); reveal(chips[i]); };
+    const choose = i => { if (i >= groups.length) { if (vid === i - groups.length) return; vid = i - groups.length; paint(); reveal(chips[i]); return; } vid = null; const g = groups[i]; pick = g.name; shot = g.shots[0]; paint(); reveal(chips[i]); };
     chips.forEach((b, i) => {
       b.onclick = () => choose(i);
       b.onkeydown = e => {
@@ -471,7 +520,7 @@ async function detailPage(el, id) {
       if (on) { reveal(on); if (hadFocus) on.focus({ preventScroll: true }); }
       paint();
     }
-    const big = el.querySelector('.gal-big'); if (big && s.photos.length) { big.style.cursor = 'zoom-in'; big.title = 'Click to open full screen'; big.onclick = openZoom; }
+    el.querySelector('.gal-big').onclick = () => { if (vid === null) openZoom(); };
     const redrawPost = () => { el.querySelector('#postBox').innerHTML = postBoxHtml(s.posts, askPosted, showHist); bindPost(); };
     const bindPost = () => {
       const pb = el.querySelector('#postBox');
@@ -484,10 +533,39 @@ async function detailPage(el, id) {
     bindPost();
     // WhatsApp cannot tell us whether it was posted, so ask after the photos or caption were taken.
     const askNow = () => { if (!askPosted) { askPosted = true; redrawPost(); } };
-    el.querySelector('#dlPhotos').addEventListener('click', () => setTimeout(askNow, 600));
+    // Both sides share one grid cell, so the card keeps its height when switching.
+    el.querySelectorAll('[data-side]').forEach(b => b.onclick = () => {
+      shareVideo = b.dataset.side === 'video';
+      el.querySelectorAll('[data-side]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      el.querySelectorAll('.side').forEach((x, i) => x.toggleAttribute('data-off', (i === 1) !== shareVideo));
+    });
+    const dlv = el.querySelector('#dlVideo');
+    const picked = () => here.filter(v => !noVideo.has(v.path));
+    const nameDl = () => { if (!dlv || saving) return; const n = picked().length; dlv.textContent = here.length > 1 && n !== 1 ? `Download ${n} videos` : 'Download video'; dlv.disabled = !n; };
+    nameDl();
+    if (dlv && saving) { dlv.textContent = 'Downloading\u2026'; dlv.disabled = true; }
+    el.querySelectorAll('[data-vpick]').forEach(b => b.onclick = () => {
+      const p = b.dataset.vpick; if (noVideo.has(p)) noVideo.delete(p); else noVideo.add(p);
+      b.setAttribute('aria-pressed', String(!noVideo.has(p))); nameDl();
+    });
+    if (dlv) dlv.onclick = async () => {
+      if (saving) return;
+      saving = true; dlv.disabled = true;
+      // The page may be redrawn meanwhile (a change on the phone), so the button is looked up each time.
+      const now = () => el.querySelector('#dlVideo');
+      const base = (s.code || s.name).replace(/[^A-Za-z0-9_-]/g, '_');
+      try {
+        for (const v of picked()) await downloadVideo(v, `${base}-video${vids.length > 1 ? '-' + (vids.indexOf(v) + 1) : ''}.${v.path.split('.').pop()}`, pct => { const b = now(); if (b) b.textContent = `Downloading ${vids.length > 1 ? sayVideo(v) + ' ' : ''}${pct}%`; });
+        saving = false; if (now()) askNow();
+      } catch (e) { toast(e.message, true); }
+      saving = false;
+      const b = now(); if (b) { const n = picked().length; b.disabled = !n; b.textContent = here.length > 1 && n !== 1 ? `Download ${n} videos` : 'Download video'; }
+    };
+    el.querySelector('#dlPhotos')?.addEventListener('click', () => setTimeout(askNow, 600));
     el.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => { try { await api(`/api/sarees/${id}/status`, { method: 'POST', json: { status: b.dataset.status } }); await load(); await draw(); } catch (e) { toast(e.message, true); } });
     const cp = async (t, msg) => toast(await copyText(t) ? msg : 'Could not copy. Select the text and copy it by hand.', false);
     el.querySelector('#capCopy').onclick = () => { cp(s.caption, 'Caption copied'); askNow(); };
+    const cDet = el.querySelector('#cDet'); if (cDet) cDet.onclick = () => s.details ? cp(s.details, 'Details copied') : toast('No details to copy');
     el.querySelector('#cMsg').onclick = () => cp(s.message, 'Message copied');
     el.querySelector('#cTerms').onclick = () => cp(s.terms, 'Terms copied');
     el.querySelector('#cBoth').onclick = () => cp(s.terms ? s.message.trimEnd() + '\n\n' + s.terms.trim() : s.message, s.terms ? 'Message and terms copied' : 'Message copied');
@@ -630,12 +708,11 @@ async function formPage(el, id) {
   }
 
   // ----- videos: cut into 8 MB parts so a long video never has to fit in memory on the phone -----
-  const fmtDur = ms => { const t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s2 = t % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(s2).padStart(2, '0')}` : `${m}:${String(s2).padStart(2, '0')}`; };
   const fmtSize = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB';
   const drawVideos = () => {
-    $('#cVideos').innerHTML = `<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:14px"><h2 class="h3" style="margin:0">Videos (${f.videos.length})</h2><span class="mut" style="font-size:13px;flex:1">Videos are kept as they are, with no compression. They are posted from the phone.</span></div>
+    $('#cVideos').innerHTML = `<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:14px"><h2 class="h3" style="margin:0">Videos (${f.videos.length})</h2><span class="mut" style="font-size:13px;flex:1">Videos are kept as they are, with no compression.</span></div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">
-      ${f.videos.map((v, i) => `<div style="width:150px"><div class="vthumb">${v.thumbPath ? `<img src="/video-thumb?p=${encodeURIComponent(v.thumbPath)}" alt="">` : ''}<span class="vdur">${fmtDur(v.durationMs)}</span><button class="xbtn" data-rmv="${i}" title="Remove video">&times;</button></div><div class="mut" style="font-size:12px;margin-top:4px">${fmtSize(v.sizeBytes)}</div></div>`).join('')}
+      ${f.videos.map((v, i) => `<div style="width:150px"><div class="vthumb">${v.thumbPath ? `<img src="/video-thumb?p=${encodeURIComponent(v.thumbPath)}" alt="">` : ''}<span class="vdur">${f.videos.length > 1 ? videoName(i, f.videos.length) + ' \u00B7 ' : ''}${fmtDur(v.durationMs)}</span><button class="xbtn" data-rmv="${i}" title="Remove video">&times;</button></div><div class="mut" style="font-size:12px;margin-top:4px">${fmtSize(v.sizeBytes)}</div></div>`).join('')}
       ${uploading.map(u => `<div style="width:150px"><div class="vthumb" style="display:flex;align-items:center;justify-content:center"><b style="color:var(--plumd)">${u.pct}%</b></div><div class="mut" style="font-size:12px;margin-top:4px;word-break:break-all">${esc(u.name)}</div></div>`).join('')}
       <div class="drop" id="vdrop" style="width:150px;height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box"><b style="color:var(--plumd);font-size:14px">+ Add videos</b><span style="font-size:12px">MP4 or MOV</span></div><input type="file" id="vfile" accept="video/*" multiple hidden></div>`;
     const vf = $('#vfile'), vd = $('#vdrop');
