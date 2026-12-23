@@ -278,6 +278,9 @@ button.thumb{padding:0}
 .sthumbb{border:0;padding:0;background:none;cursor:pointer}
 .sfacts{background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 12px}
 .sfacts .kv{font-size:13px;padding:3px 0;gap:10px}.sfacts .kv span:last-child{text-align:right}
+.btnq.slink{display:flex;padding:0;font-size:13px;color:var(--plum)}
+.spair{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}
+.spair .btn,.spair .btn2{flex:1 1 9.5rem;height:auto;min-height:48px;justify-content:center;padding:0 12px}
 .btn2.small{height:34px;font-size:13px;padding:0 14px}
 .surl{font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;background:var(--cream);border:1px solid var(--line);border-radius:8px;padding:8px}
 @media (max-width:1100px){#content>.ship{grid-template-columns:200px minmax(0,1fr) 320px;gap:12px}}

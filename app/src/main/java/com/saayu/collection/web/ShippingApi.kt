@@ -147,10 +147,12 @@ class ShippingApi(
 
     private suspend fun labelCheck(request: HttpRequest): HttpResponse {
         val order = id(request.query["order"]) ?: throw ApiError(400, "Which order?")
-        val c = service.checkLabel(order, request.body)
+        val c = service.checkLabel(order, request.body, areas(request))
         return json(
             JSONObject().put("courier", c.courier).put("docket", c.docket).put("readCourier", c.readCourier)
-                .put("readNumbers", JSONArray(c.readNumbers)).put("blocker", c.blocker ?: JSONObject.NULL).put("mustType", c.mustType)
+                .put("suggestion", c.suggestion).put("viewEmpty", c.viewEmpty)
+                .put("choices", JSONArray().also { a -> c.choices.forEach { a.put(JSONObject().put("value", it.first).put("source", it.second)) } })
+                .put("blocker", c.blocker ?: JSONObject.NULL).put("mustType", c.mustType)
                 .put("orderIds", JSONArray(c.orderIds)).put("missingCourier", c.missingCourier).put("missingDocket", c.missingDocket)
                 .put("stamp", c.stamp).put("couriers", JSONArray(ParcelLabel.couriers)),
         )
@@ -159,8 +161,16 @@ class ShippingApi(
     private suspend fun labelAttach(request: HttpRequest): HttpResponse {
         val order = id(request.query["order"]) ?: throw ApiError(400, "Which order?")
         fun q(name: String) = request.query[name].orEmpty()
-        return answer(service.attachPhoto(order, request.body, q("stamp"), q("typed"), q("courier"), q("docket"), ACTOR))
+        return answer(service.attachPhoto(order, request.body, q("stamp"), q("typed"), q("courier"), q("docket"), ACTOR, areas(request)))
     }
+
+    /** The parts read from the view: "left,top,right,bottom" as fractions, several joined with ";". */
+    private fun areas(request: HttpRequest): List<LabelRegion> =
+        request.query["areas"].orEmpty().split(';').filter { it.isNotBlank() }.map { area ->
+            val e = area.split(',').mapNotNull { it.toFloatOrNull()?.takeIf { n -> n in 0f..1f } }
+            if (e.size != 4 || e[2] <= e[0] || e[3] <= e[1]) throw ApiError(400, "Nothing to read in that part")
+            LabelRegion(e[0], e[1], e[2], e[3])
+        }.also { if (it.size > 8) throw ApiError(400, "Too many parts read. Close this and pick the photo again.") }
 
     private suspend fun photo(request: HttpRequest): HttpResponse {
         val id = id(request.path.removePrefix("/api/shipping/photo/")) ?: throw ApiError(404, "Photo not found")

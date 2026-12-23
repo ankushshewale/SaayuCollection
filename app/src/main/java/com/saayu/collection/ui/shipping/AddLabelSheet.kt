@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.saayu.collection.SaayuApp
 import com.saayu.collection.data.LabelCheck
 import com.saayu.collection.data.ShippingResult
+import com.saayu.collection.domain.LabelRegion
 import com.saayu.collection.domain.ParcelLabel
 import com.saayu.collection.ui.Field
 import com.saayu.collection.ui.FormSheet
@@ -46,7 +47,13 @@ fun AddLabelSheet(orderId: Long, bytes: ByteArray, onDone: () -> Unit, onDismiss
     // A throw-away copy to look at; the original bytes are what gets saved.
     val preview = remember(bytes) { File.createTempFile("label-preview", ".img", context.cacheDir).apply { writeBytes(bytes) } }
     DisposableEffect(preview) { onDispose { preview.delete() } }
-    val check by produceState<LabelCheck?>(null, bytes) { value = shipping.checkLabel(orderId, bytes) }
+    var areas by remember(bytes) { mutableStateOf(emptyList<LabelRegion>()) }
+    var reading by remember(bytes) { mutableStateOf(true) }
+    val check by produceState<LabelCheck?>(null, bytes, areas) {
+        reading = true
+        value = shipping.checkLabel(orderId, bytes, areas)
+        reading = false
+    }
     var seen by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
     var fill by remember { mutableStateOf(false) }
@@ -56,7 +63,7 @@ fun AddLabelSheet(orderId: Long, bytes: ByteArray, onDone: () -> Unit, onDismiss
     var error by remember { mutableStateOf<String?>(null) }
 
     val c = check
-    val ready = c != null && c.blocker == null && seen && !saving && (!c.mustType || typed.isNotBlank()) &&
+    val ready = c != null && c.blocker == null && !reading && seen && !saving && (!c.mustType || typed.isNotBlank()) &&
         (!fill || (!c.missingCourier || courier.isNotBlank()) && (!c.missingDocket || docket.isNotBlank()))
 
     FormSheet(
@@ -67,7 +74,7 @@ fun AddLabelSheet(orderId: Long, bytes: ByteArray, onDone: () -> Unit, onDismiss
             scope.launch {
                 val r = shipping.attachPhoto(
                     orderId, bytes, now.stamp, typed,
-                    if (fill && now.missingCourier) courier else "", if (fill && now.missingDocket) docket else "", "Phone",
+                    if (fill && now.missingCourier) courier else "", if (fill && now.missingDocket) docket else "", "Phone", areas,
                 )
                 saving = false
                 when (r) {
@@ -78,13 +85,36 @@ fun AddLabelSheet(orderId: Long, bytes: ByteArray, onDone: () -> Unit, onDismiss
         },
         onDismiss = onDismiss, enabled = ready,
     ) {
-        LabelViewer(preview.absolutePath, 260.dp)
+        LabelViewer(preview.absolutePath, 260.dp, reading = reading, onRead = { areas = (areas + it).takeLast(8); error = null })
         if (c == null) {
             Message("plain", "Reading the label on the phone\u2026")
             return@FormSheet
         }
         Line("This order", "${c.courier.ifBlank { "No courier" }} \u00B7 ${c.docket.ifBlank { "No docket" }}")
-        Line("On the photo", "${c.readCourier.ifBlank { "Courier not read" }} \u00B7 ${c.readNumbers.joinToString(", ").ifBlank { "No number read" }}")
+        val none = c.suggestion.isEmpty() && c.choices.isEmpty()
+        Line("On the photo", "${c.readCourier.ifBlank { "Courier not read" }}${if (none) " \u00B7 No number read" else ""}")
+        if (c.viewEmpty) Message("warn", "No number found in this view. Zoom closer or type it.")
+        // A tap fills the box that is waiting for a number; nothing is chosen for the person.
+        val use: ((String) -> Unit)? = when {
+            c.blocker != null -> null
+            c.mustType -> { v -> typed = v; error = null }
+            c.missingDocket && fill -> { v -> docket = v; error = null }
+            else -> null
+        }
+        val order = ParcelLabel.clean(c.docket)
+        if (!none) {
+            Text(if (c.suggestion.isNotEmpty()) "Barcode and printed number agree" else "Numbers read", color = Muted, fontSize = 13.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (listOfNotNull(c.suggestion.takeIf { it.isNotEmpty() }?.let { it to "" }) + c.choices).forEach { (number, source) ->
+                    val matches = number == order
+                    FilterChip(
+                        selected = matches || number == typed || number == docket, onClick = { use?.invoke(number) }, enabled = use != null || matches,
+                        label = { Text(listOf(source, number).filter { it.isNotEmpty() }.joinToString(": ") + if (matches) " \u2713 matches" else "") },
+                    )
+                }
+            }
+            if (c.blocker == null && c.missingDocket && !fill) Text("Tick the box below to use one of these.", color = Muted, fontSize = 12.sp)
+        }
         c.blocker?.let {
             Message("bad", it)
             return@FormSheet

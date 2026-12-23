@@ -452,4 +452,28 @@ class ShippingServiceTest {
         shipping.removeAddedPhoto(order, later, "blurred", "Phone")
         assertEquals(listOf(original), shipping.shipment(order)!!.photos)
     }
+
+    @Test fun aNumberReadFromTheViewCountsAndCannotHideAConflict() = runBlocking {
+        val order = left()
+        val other = left("1000000025", pincode = "411111")
+        val bytes = picture()
+        val area = com.saayu.collection.domain.LabelRegion(0f, 0f, 1f, 1f)
+        var full = LabelRead(emptyList(), "MARKET AREA")
+        var part = sticker("1000000017")
+        val reader = ShippingService(db, orders, store, inbox, { _, a -> if (a == null) full else part })
+        // Only the part in view shows the number, so nothing has to be typed.
+        assertTrue(reader.checkLabel(order, bytes).mustType)
+        val c = reader.checkLabel(order, bytes, listOf(area))
+        assertTrue(!c.mustType && c.blocker == null)
+        assertEquals("1000000017", c.suggestion)
+        // The full photo shows another order's number: reading a clean part does not get past it.
+        full = sticker("1000000025")
+        assertTrue(reader.checkLabel(order, bytes, listOf(area)).blocker!!.contains("order #$other"))
+        assertTrue(refused(reader.attachPhoto(order, bytes, c.stamp, "", "", "", "Phone", listOf(area))).contains("order #$other"))
+        full = LabelRead(emptyList(), "")
+        part = LabelRead(emptyList(), "")
+        assertTrue(reader.checkLabel(order, bytes, listOf(area)).viewEmpty)
+        part = sticker("1000000017")
+        assertEquals(ShippingResult.Ok(listOf(order)), reader.attachPhoto(order, bytes, c.stamp, "", "", "", "Phone", listOf(area)))
+    }
 }

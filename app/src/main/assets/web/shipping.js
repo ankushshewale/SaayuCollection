@@ -30,9 +30,9 @@ function visibleRegion(view, img, v) {
   return r.right - r.left < .01 || r.bottom - r.top < .01 ? null : r;
 }
 
-function labelViewer(box, photoId, tall = true, onRead = null) {
+function labelViewer(box, photoId, tall = true, onRead = null, src = null) {
   const v = viewOf(photoId);
-  box.innerHTML = `<div class="sview${tall ? '' : ' short'}"><div class="sin"><img src="${shipUrl(photoId)}" alt="Parcel label" draggable="false"></div></div>
+  box.innerHTML = `<div class="sview${tall ? '' : ' short'}"><div class="sin"><img src="${src || shipUrl(photoId)}" alt="Parcel label" draggable="false"></div></div>
     ${onRead ? '<button class="btn" data-read style="width:100%;margin-top:8px;justify-content:center">Read number from this view</button>' : ''}
     <div class="stools"><button data-t="in">Zoom +</button><button data-t="out">Zoom &minus;</button><button data-t="rot">Rotate</button><button data-t="reset">Reset</button></div>
     <div class="mut" style="font-size:12px">${onRead ? 'Fill the frame with the number and barcode. The photo is never changed.' : 'View only: the original photo is kept unchanged.'}</div>`;
@@ -288,10 +288,10 @@ async function shipmentCard(box, orderId, customerWa, changed) {
   box.hidden = false;
   box.innerHTML = `<h2 class="h3">Shipment</h2><div class="kv"><span>${esc(s.courier)}</span><span>${esc(s.docket)}</span></div>
     ${s.photos.length ? `<div class="sflex" style="margin:8px 0">${s.photos.map(i => `<button class="sthumbb" data-photo="${i}" aria-label="Open parcel photo"><img class="sthumb" src="${shipUrl(i, 160)}" alt="Parcel photo"></button>`).join('')}</div>` : '<div class="mut" style="font-size:13px;margin:8px 0">No parcel photo.</div>'}
+    ${s.photos.filter(i => s.removable.includes(i)).map(i => `<button class="btnq slink" data-remove="${i}">Remove the photo added later</button>`).join('')}
+    <button class="btnq slink" id="sadd-label">Add label photo</button>
     ${s.sameParcel.length ? `<div class="mut" style="font-size:13px;margin-bottom:8px">Same parcel as ${s.sameParcel.map(i => `<a href="#/orders/${i}">#${i}</a>`).join(', ')}</div>` : ''}
-    ${s.photos.filter(i => s.removable.includes(i)).map(i => `<button class="btnq" data-remove="${i}">Remove the photo added later</button>`).join('')}
-    <button class="btn2" id="sadd-label" style="margin-bottom:8px">Add label photo</button>
-    <div class="sflex"><button class="btn" id="strack">Track shipment</button><button class="btn2" id="sshare">Reshare tracking</button></div>
+    <div class="spair"><button class="btn" id="strack">Track shipment</button><button class="btn2" id="sshare">Reshare</button></div>
     ${s.canFix ? '<button class="btnq" id="sfix">Correct docket or undo shipped</button>' : ''}
     ${s.history.length ? `<div class="mut" style="font-size:12px;line-height:1.6;margin-top:10px"><b>History</b><br>${s.history.map(esc).join('<br>')}</div>` : ''}`;
   box.querySelectorAll('[data-photo]').forEach(x => x.onclick = () => {
@@ -360,39 +360,67 @@ function fixDialog(orderId, s, changed) {
 /** The picked photo beside what the order says, before anything is saved. The photo is sent as it is. */
 async function addLabelDialog(orderId, file, changed) {
   const url = URL.createObjectURL(file);
-  const m = modal(`<h2 class="h3">Add label photo</h2><img src="${url}" alt="The picked photo" style="width:100%;max-height:46vh;object-fit:contain;border-radius:12px;background:#EFE5EA">
+  const m = modal(`<h2 class="h3">Add label photo</h2><div data-v></div>
     <a href="${url}" target="_blank" rel="noopener">Open the photo full size</a><div data-body>${shipMsg('info', 'Reading the label on the phone\u2026')}</div>
     <div class="err" data-err></div><div class="row-end"><button class="btnq" data-x>Close</button><button class="btn" data-ok disabled>Attach photo</button></div>`, { width: 600, onClose: () => URL.revokeObjectURL(url) });
   const q = x => m.el.querySelector(x), body = q('[data-body]'), ok = q('[data-ok]'), err = q('[data-err]');
   q('[data-x]').onclick = m.close;
-  let c;
-  try { c = await api('/api/upload/label-check?order=' + orderId, { method: 'POST', body: file }); } catch (e) { body.innerHTML = shipMsg('bad', e.message); return; }
-  const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`;
-  body.innerHTML = `${kv('This order', `${c.courier || 'No courier'} \u00b7 ${c.docket || 'No docket'}`)}${kv('On the photo', `${c.readCourier || 'Courier not read'} \u00b7 ${c.readNumbers.join(', ') || 'No number read'}`)}
-    ${c.blocker ? shipMsg('bad', c.blocker) : `
-    ${c.orderIds.length > 1 ? shipMsg('warn', `These orders share the parcel, and all get the photo: ${c.orderIds.map(i => '#' + i).join(', ')}.`) : ''}
-    ${c.mustType ? `${shipMsg('warn', 'The reading does not show this order\'s docket. Look at the photo and type the number printed on it.')}<input class="inp" data-typed placeholder="Docket on the photo" aria-label="Docket on the photo">` : ''}
-    ${c.missingCourier || c.missingDocket ? `<label class="check" style="margin-top:10px;cursor:pointer"><input type="checkbox" data-fill style="accent-color:var(--plum)"> Also add the missing tracking details to the order</label>
-      <div data-fields hidden>${c.missingCourier ? `<input class="inp" data-courier list="scouriers" placeholder="Courier" aria-label="Courier" style="margin-top:8px"><datalist id="scouriers">${c.couriers.map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}
-      ${c.missingDocket ? '<input class="inp" data-docket placeholder="Docket number" aria-label="Docket number" style="margin-top:8px">' : ''}</div>` : ''}
-    <label class="check" style="margin-top:10px;cursor:pointer"><input type="checkbox" data-seen style="accent-color:var(--plum)"> I checked the photo: it is this order's label</label>
-    <p class="mut" style="font-size:12px">Status, dates and payments stay as they are, tracking is never replaced, and nothing is sent.</p>`}`;
-  if (c.blocker) return;
-  const val = x => (q(x) ? q(x).value.trim() : ''), on = x => !!q(x) && q(x).checked;
-  const update = () => {
-    if (q('[data-fields]')) q('[data-fields]').hidden = !on('[data-fill]');
-    const filled = !on('[data-fill]') || ((!c.missingCourier || val('[data-courier]')) && (!c.missingDocket || val('[data-docket]')));
-    ok.disabled = !(on('[data-seen]') && (!c.mustType || val('[data-typed]')) && filled);
-    err.textContent = '';
+  // What has been ticked and typed stays when the photo is read again.
+  const s = { c: null, areas: [], reading: false, seen: false, fill: false, typed: '', courier: '', docket: '' };
+  const send = (path, extra = {}) => api(`/api/upload/${path}?` + new URLSearchParams({ order: orderId, areas: s.areas.join(';'), ...extra }), { method: 'POST', body: file });
+  const ready = () => {
+    const c = s.c;
+    ok.disabled = !(c && !c.blocker && !s.reading && s.seen && (!c.mustType || s.typed.trim())
+      && (!s.fill || ((!c.missingCourier || s.courier.trim()) && (!c.missingDocket || s.docket.trim()))));
   };
-  body.oninput = update; body.onchange = update;
+  const draw = () => {
+    const c = s.c;
+    const found = (c.suggestion ? [{ value: c.suggestion, source: '' }] : []).concat(c.choices);
+    const order = c.docket.replace(/[\s-]/g, '').toUpperCase();
+    const usable = !c.blocker && (c.mustType || (c.missingDocket && s.fill));
+    const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`;
+    body.innerHTML = `${kv('This order', `${c.courier || 'No courier'} \u00b7 ${c.docket || 'No docket'}`)}${kv('On the photo', `${c.readCourier || 'Courier not read'}${found.length ? '' : ' \u00b7 No number read'}`)}
+      ${c.viewEmpty ? shipMsg('warn', 'No number found in this view. Zoom closer or type it.') : ''}
+      ${found.length ? `<div class="mut" style="font-size:13px;margin-top:6px">${c.suggestion ? 'Barcode and printed number agree' : 'Numbers read'}</div>
+        <div class="sflex" style="margin-top:6px">${found.map(f => `<button class="chip ${f.value === order || f.value === s.typed || f.value === s.docket ? '' : 'off'}" data-use="${esc(f.value)}" ${usable ? '' : 'disabled'}>${esc((f.source ? f.source + ': ' : '') + f.value + (f.value === order ? ' \u2713 matches' : ''))}</button>`).join('')}</div>
+        ${!c.blocker && c.missingDocket && !s.fill ? '<div class="mut" style="font-size:12px">Tick the box below to use one of these.</div>' : ''}` : ''}
+      ${c.blocker ? shipMsg('bad', c.blocker) : `
+      ${c.orderIds.length > 1 ? shipMsg('warn', `These orders share the parcel, and all get the photo: ${c.orderIds.map(i => '#' + i).join(', ')}.`) : ''}
+      ${c.mustType ? `${shipMsg('warn', 'The reading does not show this order\'s docket. Look at the photo and type the number printed on it.')}<input class="inp" data-k="typed" value="${esc(s.typed)}" placeholder="Docket on the photo" aria-label="Docket on the photo">` : ''}
+      ${c.missingCourier || c.missingDocket ? `<label class="check" style="margin-top:10px;cursor:pointer"><input type="checkbox" data-k="fill" ${s.fill ? 'checked' : ''} style="accent-color:var(--plum)"> Also add the missing tracking details to the order</label>
+        ${s.fill && c.missingCourier ? `<input class="inp" data-k="courier" value="${esc(s.courier)}" list="scouriers" placeholder="Courier" aria-label="Courier" style="margin-top:8px"><datalist id="scouriers">${c.couriers.map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}
+        ${s.fill && c.missingDocket ? `<input class="inp" data-k="docket" value="${esc(s.docket)}" placeholder="Docket number" aria-label="Docket number" style="margin-top:8px">` : ''}` : ''}
+      <label class="check" style="margin-top:10px;cursor:pointer"><input type="checkbox" data-k="seen" ${s.seen ? 'checked' : ''} style="accent-color:var(--plum)"> I checked the photo: it is this order's label</label>
+      <p class="mut" style="font-size:12px">Status, dates and payments stay as they are, tracking is never replaced, and nothing is sent.</p>`}`;
+    body.querySelectorAll('[data-use]').forEach(b => b.onclick = () => { s[c.mustType ? 'typed' : 'docket'] = b.dataset.use; err.textContent = ''; draw(); });
+    ready();
+  };
+  body.oninput = e => {
+    const k = e.target.dataset.k;
+    if (!k || e.target.type === 'checkbox') return;
+    s[k] = e.target.value; err.textContent = ''; ready();
+  };
+  body.onchange = e => { const k = e.target.dataset.k; if (k && e.target.type === 'checkbox') { s[k] = e.target.checked; err.textContent = ''; draw(); } };
+  const check = async () => {
+    s.reading = true; err.textContent = ''; ready();
+    try { s.c = await send('label-check'); draw(); }
+    finally { s.reading = false; if (s.c) ready(); }
+  };
   ok.onclick = async () => {
     ok.disabled = true;
-    const fill = on('[data-fill]');
-    const query = new URLSearchParams({ order: orderId, stamp: c.stamp, typed: val('[data-typed]'), courier: fill ? val('[data-courier]') : '', docket: fill ? val('[data-docket]') : '' });
-    try { await api('/api/upload/label-attach?' + query, { method: 'POST', body: file }); m.close(); toast('Label photo added'); await changed(); }
-    catch (e) { err.textContent = e.message; ok.disabled = false; }
+    const c = s.c;
+    try {
+      await send('label-attach', { stamp: c.stamp, typed: s.typed, courier: s.fill && c.missingCourier ? s.courier : '', docket: s.fill && c.missingDocket ? s.docket : '' });
+      m.close(); toast('Label photo added'); await changed();
+    } catch (e) { err.textContent = e.message; ready(); }
   };
+  delete shipViews.added;
+  labelViewer(q('[data-v]'), 'added', false, async region => {
+    const before = s.areas;
+    s.areas = before.concat([[region.left, region.top, region.right, region.bottom].join(',')]).slice(-8);
+    try { await check(); } catch (e) { s.areas = before; err.textContent = e.message; }
+  }, url);
+  try { await check(); } catch (e) { body.innerHTML = shipMsg('bad', e.message); }
 }
 
 function removePhotoDialog(orderId, photoId, s, changed) {

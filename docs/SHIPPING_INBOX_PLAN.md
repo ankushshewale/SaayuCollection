@@ -39,3 +39,6 @@ This replaces the earlier "no late attachment" rule, on Order Details only (phon
 - A label showing another order's docket, a different docket or another courier is refused. When the reading does not show the order's docket, the number printed on the photo is typed.
 - Orders sharing a docket or parcel all get the photo, only if their delivery details and courier match.
 - Only photos added this way can be removed, with a reason. History ("Label photo added later") marks them; no schema change.
+- The sheet has the same viewer as the Inbox, with **Read number from this view**. Numbers are offered to tap, none preselected; a tap only fills a box that is waiting. Parts read before attaching are read again with the whole photo, so a later read cannot hide another order's docket or a mismatch.
+- Shipment card: Track shipment and Reshare sit side by side (stacked when narrow or with large text); Add label photo is a small text action.
+

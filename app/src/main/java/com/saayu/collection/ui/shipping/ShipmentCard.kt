@@ -1,5 +1,10 @@
 package com.saayu.collection.ui.shipping
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -107,12 +112,31 @@ fun ShipmentCard(orderId: Long, changes: Any, customerMobile: String) {
             s.photos.filter { it.id in s.removable }.forEach { p ->
                 TextButton(onClick = { removing = p.id }) { Text("Remove the photo added later", color = Red) }
             }
-            OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text("Add label photo", fontWeight = FontWeight.SemiBold)
+            // A text button keeps a 48dp touch target.
+            TextButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Text("Add label photo", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             }
             if (s.sameParcel.isNotEmpty()) Message("plain", "Same parcel as order ${s.sameParcel.joinToString(", ") { "#$it" }}.")
-            Button(onClick = { tracking = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Track shipment", fontWeight = FontWeight.SemiBold) }
-            OutlinedButton(onClick = { reshare = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Reshare tracking", fontWeight = FontWeight.SemiBold) }
+            // Side by side, one above the other on a narrow screen or with large text.
+            val largeText = LocalDensity.current.fontScale > 1.15f
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stacked = largeText || maxWidth < 280.dp
+                val track: @Composable (Modifier) -> Unit = { m ->
+                    Button(onClick = { tracking = true }, modifier = m.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("Track shipment", fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                    }
+                }
+                val again: @Composable (Modifier) -> Unit = { m ->
+                    OutlinedButton(onClick = { reshare = true }, modifier = m.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("Reshare", fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                    }
+                }
+                if (stacked) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { track(Modifier.fillMaxWidth()); again(Modifier.fillMaxWidth()) }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { track(Modifier.weight(1f)); again(Modifier.weight(1f)) }
+                }
+            }
             if (s.canFix) TextButton(onClick = { fixing = true }, modifier = Modifier.fillMaxWidth()) { Text("Correct docket or undo shipped") }
             if (s.history.isNotEmpty()) {
                 Text("History", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)

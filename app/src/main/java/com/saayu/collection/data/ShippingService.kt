@@ -2,6 +2,7 @@ package com.saayu.collection.data
 
 import androidx.room.withTransaction
 import com.saayu.collection.domain.Candidate
+import com.saayu.collection.domain.LabelFacts
 import com.saayu.collection.domain.LabelRead
 import com.saayu.collection.domain.LabelRegion
 import com.saayu.collection.domain.MatchOrder
@@ -134,8 +135,14 @@ sealed interface ShippingResult {
 /** What adding a label photo to a shipped order would do, shown before anything is saved. */
 data class LabelCheck(
     val courier: String, val docket: String,
-    /** What the photo reads: the courier, and the numbers on it. */
-    val readCourier: String, val readNumbers: List<String>,
+    /** The courier named on the photo. */
+    val readCourier: String,
+    /** The number its barcode and printed text agree on, or empty. */
+    val suggestion: String,
+    /** Other numbers read, each with where it was read; none is chosen for the person. */
+    val choices: List<Pair<String, String>>,
+    /** The last part of the photo that was read had no number. */
+    val viewEmpty: Boolean,
     /** Why this photo cannot be attached, or null. */
     val blocker: String?,
     /** The read does not show the order's docket, so the person types what is printed. */
@@ -565,24 +572,25 @@ class ShippingService(
     // ----- a label photo for an order that already left -----
 
     /** Reads a picked photo and says what attaching it would do. Nothing is saved. */
-    suspend fun checkLabel(orderId: Long, bytes: ByteArray): LabelCheck {
-        val read = readBytes(bytes)
-        return db.withTransaction { evaluate(orderId, bytes, read) }
+    suspend fun checkLabel(orderId: Long, bytes: ByteArray, areas: List<LabelRegion> = emptyList()): LabelCheck {
+        val reads = readBytes(bytes, areas)
+        return db.withTransaction { evaluate(orderId, bytes, reads) }
     }
 
     /**
      * Keeps the original photo with a shipped or delivered order. Nothing on the order changes, except that a
      * blank courier or docket is filled from [addCourier] and [addDocket] when those are given. [typed] is the
-     * number the person read on the photo, needed when the reading does not show the order's docket.
+     * number the person read on the photo, needed when the reading does not show the order's docket. [areas]
+     * are the parts read from the view: they are read again, so what they showed still counts.
      */
     suspend fun attachPhoto(
         orderId: Long, bytes: ByteArray, stamp: String, typed: String, addCourier: String, addDocket: String, actor: String,
+        areas: List<LabelRegion> = emptyList(),
     ): ShippingResult {
-        val read = readBytes(bytes)
-        val facts = ParcelLabel.facts(read, knownPhones())
+        val reads = readBytes(bytes, areas)
         var path: String? = null
         val result = atomically {
-            val check = evaluate(orderId, bytes, read)
+            val check = evaluate(orderId, bytes, reads)
             check.blocker?.let { refuse(it) }
             if (check.stamp != stamp) refuse("The order changed since you looked at it. Check the photo again.")
             if (check.mustType && ParcelLabel.clean(typed) != ParcelLabel.clean(check.docket)) {
@@ -596,7 +604,8 @@ class ShippingService(
             }
             if (courier.isNotEmpty() && differentCourier(courier, check.readCourier)) refuse("This label is from ${check.readCourier}, not $courier.")
             if (docket.isNotEmpty()) {
-                if (facts.docket.isNotEmpty() && facts.textValue == facts.docket && facts.docket != docket) refuse("This label shows ${facts.docket}, not $docket.")
+                val agreed = agreedNumbers(o, reads)
+                if (agreed.isNotEmpty() && docket !in agreed) refuse("This label shows ${agreed.first()}, not $docket.")
                 shippedOrders().firstOrNull { it.id !in check.orderIds && ParcelLabel.clean(it.trackingNumber) == docket }
                     ?.let { refuse("That docket is already on order #${it.id}.") }
             }
@@ -660,20 +669,38 @@ class ShippingService(
         return ids
     }
 
-    /** Reads the picked photo from a throw-away copy. */
-    private suspend fun readBytes(bytes: ByteArray): LabelRead {
+    /** Reads the picked photo from a throw-away copy: all of it, then each of [areas]. */
+    private suspend fun readBytes(bytes: ByteArray, areas: List<LabelRegion>): List<LabelRead> {
         val copy = File.createTempFile("label-check", ".img", store.cacheDir)
         return try {
             copy.writeBytes(bytes)
-            reader.read(copy, null)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            LabelRead(emptyList(), "")
+            (listOf<LabelRegion?>(null) + areas).map { area ->
+                try {
+                    reader.read(copy, area)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    LabelRead(emptyList(), "")
+                }
+            }
         } finally {
             copy.delete()
         }
     }
+
+    /**
+     * What each read says, as the label itself puts it, and again with the order's courier in mind, which
+     * helps find the number in a part that does not show the courier's name.
+     */
+    private suspend fun factsOf(o: SareeOrder, reads: List<LabelRead>): List<LabelFacts> {
+        val phones = knownPhones()
+        val courier = knownCourier(o.courier).orEmpty()
+        return reads.flatMap { listOfNotNull(ParcelLabel.facts(it, phones), if (courier.isEmpty()) null else ParcelLabel.facts(it, phones, courier)) }
+    }
+
+    /** Numbers a barcode and the printed text agree on. The last read comes first. */
+    private suspend fun agreedNumbers(o: SareeOrder, reads: List<LabelRead>): List<String> =
+        factsOf(o, reads).filter { it.docket.isNotEmpty() && it.textValue == it.docket }.map { it.docket }.reversed().distinct()
 
     private suspend fun shippedOrders() = db.orderDao().getAll().filter { it.status in LEFT }
 
@@ -692,18 +719,37 @@ class ShippingService(
         return a != b
     }
 
-    private suspend fun evaluate(orderId: Long, bytes: ByteArray, read: LabelRead): LabelCheck {
+    private suspend fun evaluate(orderId: Long, bytes: ByteArray, reads: List<LabelRead>): LabelCheck {
         val o = db.orderDao().get(orderId)
         val saved = ParcelLabel.clean(o?.trackingNumber.orEmpty())
-        fun result(blocker: String?, facts: List<String> = emptyList(), readCourier: String = "", mustType: Boolean = false, ids: List<Long> = emptyList(), stamp: String = "") =
-            LabelCheck(o?.courier.orEmpty(), o?.trackingNumber.orEmpty(), readCourier, facts, blocker, mustType, ids, o?.courier?.isBlank() == true, saved.isEmpty(), stamp)
+        fun result(
+            blocker: String?, readCourier: String = "", suggestion: String = "", choices: List<Pair<String, String>> = emptyList(),
+            viewEmpty: Boolean = false, mustType: Boolean = false, ids: List<Long> = emptyList(), stamp: String = "",
+        ) = LabelCheck(
+            o?.courier.orEmpty(), o?.trackingNumber.orEmpty(), readCourier, suggestion, choices, viewEmpty, blocker, mustType, ids,
+            o?.courier?.isBlank() == true, saved.isEmpty(), stamp,
+        )
         if (o == null || o.status !in LEFT) return result("Only a shipped or delivered order can take a label photo this way.")
         val type = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, type)
         if (type.outMimeType == null) return result("That file is not a picture")
 
-        val facts = ParcelLabel.facts(read, knownPhones())
-        val numbers = (ParcelLabel.values(facts.barcodeValue) + ParcelLabel.values(facts.textValue)).distinct()
+        val facts = factsOf(o, reads)
+        fun numbersIn(f: LabelFacts) = ParcelLabel.values(f.barcodeValue) + ParcelLabel.values(f.textValue)
+        val numbers = facts.flatMap(::numbersIn).distinct()
+        val agreed = agreedNumbers(o, reads)
+        val labelCouriers = reads.map { ParcelLabel.facts(it, emptySet()).courier }.filter { it.isNotEmpty() }
+        val readCourier = labelCouriers.firstOrNull { differentCourier(o.courier, it) } ?: labelCouriers.firstOrNull().orEmpty()
+        val suggestion = agreed.singleOrNull().orEmpty()
+        // A part of a number is often read too: when some values look like the courier's, the rest are not offered.
+        val courierOf = knownCourier(o.courier) ?: knownCourier(readCourier)
+        val offered = numbers.filter { courierOf != null && ParcelLabel.formatNote(courierOf, it) == null }.ifEmpty { numbers }
+        val choices = offered.filter { it != suggestion }.map { value ->
+            val bar = facts.any { value in ParcelLabel.values(it.barcodeValue) }
+            val print = facts.any { value in ParcelLabel.values(it.textValue) }
+            value to if (bar && print) "Barcode and print" else if (bar) "Barcode" else "Printed"
+        }
+        val viewEmpty = reads.size > 1 && factsOf(o, listOf(reads.last())).all { numbersIn(it).isEmpty() }
         val shipped = shippedOrders()
         // Orders that travel together: the same parcel, or the same docket.
         val together = buildSet {
@@ -717,7 +763,7 @@ class ShippingService(
         val hash = store.hash(bytes)
         val samePhoto = dao.photos().filter { it.hash == hash }.flatMap { dao.ordersOf(it.parcelId) }
         // Barcode and printed number agreeing on something else is another parcel's label, not a misread.
-        val sure = facts.docket.takeIf { it.isNotEmpty() && facts.textValue == it }
+        val sure = agreed.firstOrNull { it != saved }
         val blocker = when {
             samePhoto.any { it in together } -> "This photo is already on this order."
             samePhoto.isNotEmpty() -> "This photo is already on order #${samePhoto.first()}."
@@ -726,8 +772,8 @@ class ShippingService(
                 "Orders ${together.joinToString(" and ") { "#$it" }} share this docket but their delivery details differ."
             parcels.size > 1 -> "These orders already have separate parcels."
             other != null -> "This label shows ${ParcelLabel.clean(other.trackingNumber)}, the docket of order #${other.id}."
-            saved.isNotEmpty() && sure != null && sure != saved -> "This label shows $sure, not this order's docket $saved."
-            differentCourier(o.courier, facts.courier) -> "This label is from ${facts.courier}, not ${o.courier}."
+            saved.isNotEmpty() && sure != null -> "This label shows $sure, not this order's docket $saved."
+            differentCourier(o.courier, readCourier) -> "This label is from $readCourier, not ${o.courier}."
             else -> null
         }
         val confirmed = saved in numbers
@@ -735,7 +781,7 @@ class ShippingService(
             (together.map { id -> db.orderDao().get(id).let { "$id|${it?.status}|${it?.courier}|${it?.trackingNumber}" } } + parcels.map { "p$it" })
                 .joinToString(";").toByteArray(),
         )
-        return result(blocker, numbers, facts.courier, saved.isNotEmpty() && !confirmed, together, stamp)
+        return result(blocker, readCourier, suggestion, choices, viewEmpty, saved.isNotEmpty() && !confirmed, together, stamp)
     }
 
     // ----- helpers -----
