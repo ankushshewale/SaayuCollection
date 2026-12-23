@@ -246,7 +246,7 @@ fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit,
             Column(Modifier.padding(padding).fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Your cart is empty", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text("Open a saree and tap Add to cart to start an order.", color = Muted)
-                Button(onClick = onBrowse) { Text("Browse sarees") }
+                Button(onClick = onBrowse) { Text("Browse Catalogue") }
             }
             return@Scaffold
         }
