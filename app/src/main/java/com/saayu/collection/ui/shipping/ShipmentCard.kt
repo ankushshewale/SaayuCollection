@@ -1,5 +1,8 @@
 package com.saayu.collection.ui.shipping
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -71,6 +74,11 @@ fun ShipmentCard(orderId: Long, changes: Any, customerMobile: String) {
     var tracking by remember { mutableStateOf(false) }
     var reshare by remember { mutableStateOf(false) }
     var fixing by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<ByteArray?>(null) }
+    var removing by remember { mutableStateOf<Long?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) picked = readPickedPhoto(context, uri)
+    }
 
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -96,6 +104,12 @@ fun ShipmentCard(orderId: Long, changes: Any, customerMobile: String) {
                     TextButton(onClick = { photo = s.photos.first().filePath }) { Text("View parcel photo") }
                 }
             }
+            s.photos.filter { it.id in s.removable }.forEach { p ->
+                TextButton(onClick = { removing = p.id }) { Text("Remove the photo added later", color = Red) }
+            }
+            OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Text("Add label photo", fontWeight = FontWeight.SemiBold)
+            }
             if (s.sameParcel.isNotEmpty()) Message("plain", "Same parcel as order ${s.sameParcel.joinToString(", ") { "#$it" }}.")
             Button(onClick = { tracking = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Track shipment", fontWeight = FontWeight.SemiBold) }
             OutlinedButton(onClick = { reshare = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Reshare tracking", fontWeight = FontWeight.SemiBold) }
@@ -108,6 +122,8 @@ fun ShipmentCard(orderId: Long, changes: Any, customerMobile: String) {
     }
 
     photo?.let { PhotoSheet(it) { photo = null } }
+    picked?.let { bytes -> AddLabelSheet(orderId, bytes, onDone = { picked = null; version++ }, onDismiss = { picked = null }) }
+    removing?.let { id -> RemovePhotoSheet(orderId, id, s.sameParcel, onDone = { removing = null; version++ }, onDismiss = { removing = null }) }
     if (tracking) TrackSheet(s) { tracking = false }
     if (reshare) ReshareSheet(s, customerMobile) { reshare = false }
     if (fixing) FixSheet(orderId, s, onDone = { fixing = false; version++ }, onDismiss = { fixing = false })

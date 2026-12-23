@@ -14,7 +14,7 @@ Separate from the Saree Inbox. Design: `docs/mockups/shipping_inbox_review.html`
 - Reshare tracking only reads the saved order: any number of times, photo off by default, nothing recorded.
 - Docket numbers are text (leading zeros kept). A docket already on a shipped order cannot be confirmed.
 - Correct and undo only while Shipped, with a reason, kept in `shipment_event`. Nothing is sent to the customer. Undo clears shipped and expected dates; shipping again sets new ones.
-- No photo can be added to an order that is already shipped.
+- A photo can be added to a shipped order only from its order page (below).
 - The read label text is deleted when the parcel is attached.
 - The customer photo is off by default; opening WhatsApp is never recorded as sent.
 - Laptop routes are under `/api/`, so behind the signed-in HTTPS session.
@@ -30,3 +30,12 @@ Separate from the Saree Inbox. Design: `docs/mockups/shipping_inbox_review.html`
 - ML Kit dropped digits from two of three synthetic Code 39 barcodes (Code 39 has no checksum). Such a read is never filled in: the docket stays empty until a person chooses. Real courier labels have not been tried.
 - The same photo read correctly in airplane mode, so nothing is downloaded to read a label.
 - ML Kit reports usage and performance figures (not photos or text) to Google when online; no documented switch.
+
+## Label photo added after shipping (owner approved, 2026-12-23)
+
+This replaces the earlier "no late attachment" rule, on Order Details only (phone and laptop); the Shipping Inbox still never attaches to a shipped order. `ShippingService.checkLabel` / `attachPhoto` / `removeAddedPhoto`.
+- Shipped or delivered orders only, after a preview and a tick. Status, dates, payments and tracking do not change, and nothing is sent.
+- Blank courier or docket is filled only when a separate unticked option is chosen; a value is never replaced.
+- A label showing another order's docket, a different docket or another courier is refused. When the reading does not show the order's docket, the number printed on the photo is typed.
+- Orders sharing a docket or parcel all get the photo, only if their delivery details and courier match.
+- Only photos added this way can be removed, with a reason. History ("Label photo added later") marks them; no schema change.

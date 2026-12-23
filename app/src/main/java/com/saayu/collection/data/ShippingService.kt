@@ -131,11 +131,29 @@ sealed interface ShippingResult {
     data class Refused(val message: String) : ShippingResult
 }
 
+/** What adding a label photo to a shipped order would do, shown before anything is saved. */
+data class LabelCheck(
+    val courier: String, val docket: String,
+    /** What the photo reads: the courier, and the numbers on it. */
+    val readCourier: String, val readNumbers: List<String>,
+    /** Why this photo cannot be attached, or null. */
+    val blocker: String?,
+    /** The read does not show the order's docket, so the person types what is printed. */
+    val mustType: Boolean,
+    /** Every order that gets the photo; more than one when they travel together. */
+    val orderIds: List<Long>,
+    val missingCourier: Boolean, val missingDocket: Boolean,
+    /** What the check saw: attaching refuses if it changed. */
+    val stamp: String,
+)
+
 /** The shipment of an order, for its order page. */
 data class Shipment(
     val courier: String, val docket: String, val trackingUrl: String?,
     val photos: List<ParcelPhoto>, val sameParcel: List<Long>, val history: List<String>, val canFix: Boolean,
     val message: String,
+    /** Photos added after shipping: only these can be removed. */
+    val removable: List<Long> = emptyList(),
 )
 
 /**
@@ -473,12 +491,15 @@ class ShippingService(
             link?.let { dao.photosOf(it.parcelId) }.orEmpty(),
             link?.let { l -> dao.ordersOf(l.parcelId).filter { it != orderId } }.orEmpty(),
             dao.events(orderId).map(::line), o.status == OrderStatus.SHIPPED, message,
+            addedLater(orderId).toList(),
         )
     }
 
     private fun line(e: ShipmentEvent): String {
         val at = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.ENGLISH).format(Date(e.at))
         val what = when {
+            // The photo's number means nothing to a reader.
+            e.action == PHOTO_ADDED || e.action == PHOTO_REMOVED -> ""
             e.oldValue.isNotEmpty() && e.newValue.isNotEmpty() -> ": ${e.oldValue} \u2192 ${e.newValue}"
             e.oldValue.isNotEmpty() -> " (${e.oldValue})"
             e.newValue.isNotEmpty() -> ": ${e.newValue}"
@@ -523,7 +544,7 @@ class ShippingService(
             list.forEach { o ->
                 db.orderDao().update(o.copy(status = OrderStatus.CONFIRMED, courier = "", trackingNumber = "", shippedAt = null, expectedAt = null))
                 record(
-                    o.id, actor, "Undid shipped",
+                    o.id, actor, UNDID,
                     old = "${o.courier} ${o.trackingNumber}; shipped ${date(o.shippedAt)}, expected ${date(o.expectedAt)}", reason = reason.trim(),
                 )
             }
@@ -539,6 +560,182 @@ class ShippingService(
         // The label text was dropped when it was attached; read the photo again.
         if (result is ShippingResult.Ok) readInBackground()
         return result
+    }
+
+    // ----- a label photo for an order that already left -----
+
+    /** Reads a picked photo and says what attaching it would do. Nothing is saved. */
+    suspend fun checkLabel(orderId: Long, bytes: ByteArray): LabelCheck {
+        val read = readBytes(bytes)
+        return db.withTransaction { evaluate(orderId, bytes, read) }
+    }
+
+    /**
+     * Keeps the original photo with a shipped or delivered order. Nothing on the order changes, except that a
+     * blank courier or docket is filled from [addCourier] and [addDocket] when those are given. [typed] is the
+     * number the person read on the photo, needed when the reading does not show the order's docket.
+     */
+    suspend fun attachPhoto(
+        orderId: Long, bytes: ByteArray, stamp: String, typed: String, addCourier: String, addDocket: String, actor: String,
+    ): ShippingResult {
+        val read = readBytes(bytes)
+        val facts = ParcelLabel.facts(read, knownPhones())
+        var path: String? = null
+        val result = atomically {
+            val check = evaluate(orderId, bytes, read)
+            check.blocker?.let { refuse(it) }
+            if (check.stamp != stamp) refuse("The order changed since you looked at it. Check the photo again.")
+            if (check.mustType && ParcelLabel.clean(typed) != ParcelLabel.clean(check.docket)) {
+                refuse("That is not this order's docket. Only a photo of this order's own label can be attached.")
+            }
+            val o = db.orderDao().get(orderId) ?: refuse("Order not found")
+            val courier = addCourier.trim()
+            val docket = ParcelLabel.clean(addDocket)
+            if (courier.isNotEmpty() && !check.missingCourier || docket.isNotEmpty() && !check.missingDocket) {
+                refuse("This order already has that detail. It is never replaced.")
+            }
+            if (courier.isNotEmpty() && differentCourier(courier, check.readCourier)) refuse("This label is from ${check.readCourier}, not $courier.")
+            if (docket.isNotEmpty()) {
+                if (facts.docket.isNotEmpty() && facts.textValue == facts.docket && facts.docket != docket) refuse("This label shows ${facts.docket}, not $docket.")
+                shippedOrders().firstOrNull { it.id !in check.orderIds && ParcelLabel.clean(it.trackingNumber) == docket }
+                    ?.let { refuse("That docket is already on order #${it.id}.") }
+            }
+            val filled = o.copy(courier = courier.ifEmpty { o.courier }, trackingNumber = docket.ifEmpty { o.trackingNumber })
+
+            val stored = store.save(bytes) ?: refuse("That file is not a picture")
+            path = stored
+            val existing = check.orderIds.firstNotNullOfOrNull { dao.linkOf(it)?.parcelId }
+            val parcelId = existing ?: dao.insert(
+                Parcel(state = ParcelState.ATTACHED, courier = filled.courier, docket = ParcelLabel.clean(filled.trackingNumber), typed = true, isRead = true, createdAt = now(), updatedAt = now()),
+            )
+            val order = (dao.photosOf(parcelId).maxOfOrNull { it.sortOrder } ?: -1) + 1
+            val photoId = dao.insert(ParcelPhoto(parcelId = parcelId, filePath = stored, hash = store.hash(bytes), sortOrder = order))
+            check.orderIds.forEach { id ->
+                if (dao.linkOf(id) == null) dao.insert(ParcelOrder(id, parcelId))
+                record(id, actor, PHOTO_ADDED, new = "photo:$photoId")
+            }
+            if (filled != o) {
+                db.orderDao().update(filled)
+                record(o.id, actor, "Tracking added later", new = listOf(courier, docket).filter { it.isNotEmpty() }.joinToString(" "))
+                dao.parcel(parcelId)?.let { touch(it.copy(courier = filled.courier, docket = ParcelLabel.clean(filled.trackingNumber))) }
+            }
+            ShippingResult.Ok(check.orderIds)
+        }
+        if (result !is ShippingResult.Ok) path?.let { store.delete(it) }
+        return result
+    }
+
+    /** Takes off a photo that was added after shipping. The order, its tracking and other photos stay. */
+    suspend fun removeAddedPhoto(orderId: Long, photoId: Long, reason: String, actor: String): ShippingResult {
+        var file: String? = null
+        val result = atomically {
+            if (reason.isBlank()) refuse("Enter a reason")
+            if (db.orderDao().get(orderId)?.status !in LEFT) refuse("This order is not shipped or delivered.")
+            if (photoId !in addedLater(orderId)) refuse("Only a photo added after shipping can be removed.")
+            val photo = dao.photo(photoId) ?: refuse("That photo is already gone.")
+            val ids = dao.ordersOf(photo.parcelId)
+            if (orderId !in ids) refuse("That photo is not on this order.")
+            dao.deletePhoto(photoId)
+            // A parcel made only to hold such a photo goes with its last one.
+            if (dao.photosOf(photo.parcelId).isEmpty()) dao.delete(photo.parcelId)
+            ids.forEach { record(it, actor, PHOTO_REMOVED, new = "photo:$photoId", reason = reason.trim()) }
+            file = photo.filePath
+            ShippingResult.Ok(ids)
+        }
+        if (result is ShippingResult.Ok) file?.let { store.delete(it) }
+        return result
+    }
+
+    /** Photos attached to this order after it shipped, and not since removed or sent back to the inbox. */
+    private suspend fun addedLater(orderId: Long): Set<Long> {
+        val ids = mutableSetOf<Long>()
+        dao.events(orderId).forEach { e ->
+            val photo = e.newValue.removePrefix("photo:").toLongOrNull()
+            when (e.action) {
+                PHOTO_ADDED -> photo?.let { ids += it }
+                PHOTO_REMOVED -> photo?.let { ids -= it }
+                UNDID -> ids.clear()
+            }
+        }
+        return ids
+    }
+
+    /** Reads the picked photo from a throw-away copy. */
+    private suspend fun readBytes(bytes: ByteArray): LabelRead {
+        val copy = File.createTempFile("label-check", ".img", store.cacheDir)
+        return try {
+            copy.writeBytes(bytes)
+            reader.read(copy, null)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LabelRead(emptyList(), "")
+        } finally {
+            copy.delete()
+        }
+    }
+
+    private suspend fun shippedOrders() = db.orderDao().getAll().filter { it.status in LEFT }
+
+    /** The two couriers the reader can tell apart, however they were written on the order. */
+    private fun knownCourier(name: String): String? = name.uppercase().let {
+        when {
+            "ANJANI" in it -> ParcelLabel.ANJANI
+            "POST" in it -> ParcelLabel.INDIA_POST
+            else -> null
+        }
+    }
+
+    private fun differentCourier(saved: String, read: String): Boolean {
+        val a = knownCourier(saved) ?: return false
+        val b = knownCourier(read) ?: return false
+        return a != b
+    }
+
+    private suspend fun evaluate(orderId: Long, bytes: ByteArray, read: LabelRead): LabelCheck {
+        val o = db.orderDao().get(orderId)
+        val saved = ParcelLabel.clean(o?.trackingNumber.orEmpty())
+        fun result(blocker: String?, facts: List<String> = emptyList(), readCourier: String = "", mustType: Boolean = false, ids: List<Long> = emptyList(), stamp: String = "") =
+            LabelCheck(o?.courier.orEmpty(), o?.trackingNumber.orEmpty(), readCourier, facts, blocker, mustType, ids, o?.courier?.isBlank() == true, saved.isEmpty(), stamp)
+        if (o == null || o.status !in LEFT) return result("Only a shipped or delivered order can take a label photo this way.")
+        val type = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, type)
+        if (type.outMimeType == null) return result("That file is not a picture")
+
+        val facts = ParcelLabel.facts(read, knownPhones())
+        val numbers = (ParcelLabel.values(facts.barcodeValue) + ParcelLabel.values(facts.textValue)).distinct()
+        val shipped = shippedOrders()
+        // Orders that travel together: the same parcel, or the same docket.
+        val together = buildSet {
+            add(orderId)
+            dao.linkOf(orderId)?.let { addAll(dao.ordersOf(it.parcelId)) }
+            if (saved.isNotEmpty()) shipped.filter { ParcelLabel.clean(it.trackingNumber) == saved }.forEach { add(it.id) }
+        }.sorted()
+        val members = together.mapNotNull { id -> orderService.full(id) }
+        val parcels = together.mapNotNull { dao.linkOf(it)?.parcelId }.distinct()
+        val other = shipped.firstOrNull { it.id !in together && ParcelLabel.clean(it.trackingNumber).let { d -> d.isNotEmpty() && d in numbers } }
+        val hash = store.hash(bytes)
+        val samePhoto = dao.photos().filter { it.hash == hash }.flatMap { dao.ordersOf(it.parcelId) }
+        // Barcode and printed number agreeing on something else is another parcel's label, not a misread.
+        val sure = facts.docket.takeIf { it.isNotEmpty() && facts.textValue == it }
+        val blocker = when {
+            samePhoto.any { it in together } -> "This photo is already on this order."
+            samePhoto.isNotEmpty() -> "This photo is already on order #${samePhoto.first()}."
+            members.map { it.order.status in LEFT }.any { !it } -> "An order in this parcel is no longer shipped or delivered."
+            members.map { readyOrder(it).key }.distinct().size > 1 || members.map { it.order.courier.trim().uppercase() }.distinct().size > 1 ->
+                "Orders ${together.joinToString(" and ") { "#$it" }} share this docket but their delivery details differ."
+            parcels.size > 1 -> "These orders already have separate parcels."
+            other != null -> "This label shows ${ParcelLabel.clean(other.trackingNumber)}, the docket of order #${other.id}."
+            saved.isNotEmpty() && sure != null && sure != saved -> "This label shows $sure, not this order's docket $saved."
+            differentCourier(o.courier, facts.courier) -> "This label is from ${facts.courier}, not ${o.courier}."
+            else -> null
+        }
+        val confirmed = saved in numbers
+        val stamp = store.hash(
+            (together.map { id -> db.orderDao().get(id).let { "$id|${it?.status}|${it?.courier}|${it?.trackingNumber}" } } + parcels.map { "p$it" })
+                .joinToString(";").toByteArray(),
+        )
+        return result(blocker, numbers, facts.courier, saved.isNotEmpty() && !confirmed, together, stamp)
     }
 
     // ----- helpers -----
@@ -563,5 +760,8 @@ class ShippingService(
 
     private companion object {
         val LEFT = setOf(OrderStatus.SHIPPED, OrderStatus.DELIVERED)
+        const val PHOTO_ADDED = "Label photo added later"
+        const val PHOTO_REMOVED = "Removed a label photo added later"
+        const val UNDID = "Undid shipped"
     }
 }

@@ -35,6 +35,8 @@ class ShippingApi(
             post && p == "/api/upload/parcel" -> upload(request)
             post && p == "/api/upload/parcel-photo" -> clearer(request)
             post && p == "/api/upload/ship" -> shipWithPhoto(request)
+            post && p == "/api/upload/label-check" -> labelCheck(request)
+            post && p == "/api/upload/label-attach" -> labelAttach(request)
             post && p == "/api/shipping/sort" -> sort(body(request))
             get && p.startsWith("/api/shipping/photo/") -> photo(request)
             p.startsWith("/api/shipping/order/") -> order(request)
@@ -143,6 +145,23 @@ class ShippingApi(
         return answer(service.shipManually(order, request.query["courier"].orEmpty(), request.query["tracking"].orEmpty(), request.body.takeIf { it.isNotEmpty() }, ACTOR))
     }
 
+    private suspend fun labelCheck(request: HttpRequest): HttpResponse {
+        val order = id(request.query["order"]) ?: throw ApiError(400, "Which order?")
+        val c = service.checkLabel(order, request.body)
+        return json(
+            JSONObject().put("courier", c.courier).put("docket", c.docket).put("readCourier", c.readCourier)
+                .put("readNumbers", JSONArray(c.readNumbers)).put("blocker", c.blocker ?: JSONObject.NULL).put("mustType", c.mustType)
+                .put("orderIds", JSONArray(c.orderIds)).put("missingCourier", c.missingCourier).put("missingDocket", c.missingDocket)
+                .put("stamp", c.stamp).put("couriers", JSONArray(ParcelLabel.couriers)),
+        )
+    }
+
+    private suspend fun labelAttach(request: HttpRequest): HttpResponse {
+        val order = id(request.query["order"]) ?: throw ApiError(400, "Which order?")
+        fun q(name: String) = request.query[name].orEmpty()
+        return answer(service.attachPhoto(order, request.body, q("stamp"), q("typed"), q("courier"), q("docket"), ACTOR))
+    }
+
     private suspend fun photo(request: HttpRequest): HttpResponse {
         val id = id(request.path.removePrefix("/api/shipping/photo/")) ?: throw ApiError(404, "Photo not found")
         val photo = dao.photo(id) ?: throw ApiError(404, "Photo not found")
@@ -169,7 +188,7 @@ class ShippingApi(
                     "shipment",
                     JSONObject().put("courier", s.courier).put("docket", s.docket).put("trackingUrl", s.trackingUrl ?: JSONObject.NULL)
                         .put("photos", photos).put("sameParcel", JSONArray(s.sameParcel)).put("history", JSONArray(s.history))
-                        .put("canFix", s.canFix).put("message", s.message),
+                        .put("canFix", s.canFix).put("message", s.message).put("removable", JSONArray(s.removable)),
                 ),
             )
         }
@@ -177,6 +196,7 @@ class ShippingApi(
         val b = body(request)
         return when (parts.getOrNull(1)) {
             "docket" -> answer(service.correctDocket(orderId, b.getString("docket"), b.optString("reason"), ACTOR))
+            "remove-photo" -> answer(service.removeAddedPhoto(orderId, b.getLong("photo"), b.optString("reason"), ACTOR))
             "undo" -> answer(service.undo(orderId, b.optString("reason"), ACTOR))
             else -> null
         }

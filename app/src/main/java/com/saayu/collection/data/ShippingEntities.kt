@@ -113,6 +113,9 @@ interface ShippingDao {
     @Query("SELECT * FROM parcel_photo WHERE parcelId = :parcelId ORDER BY sortOrder, id")
     suspend fun photosOf(parcelId: Long): List<ParcelPhoto>
 
+    @Query("DELETE FROM parcel_photo WHERE id = :id")
+    suspend fun deletePhoto(id: Long)
+
     @Query("SELECT * FROM parcel_photo WHERE id = :id")
     suspend fun photo(id: Long): ParcelPhoto?
 

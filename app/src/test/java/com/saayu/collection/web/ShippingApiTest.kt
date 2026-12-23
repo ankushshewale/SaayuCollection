@@ -128,4 +128,18 @@ class ShippingApiTest {
         assertEquals(200, post("/api/shipping/parcel/$id/reread", body).status)
         assertEquals(400, post("/api/shipping/parcel/$id/reread", body.put("right", 0)).status)
     }
+
+    @Test fun aLabelPhotoIsAddedToAShippedOrderThroughTheLaptop() = runBlocking {
+        db.orderDao().update(db.orderDao().get(order)!!.copy(status = OrderStatus.DELIVERED, courier = "Shree Anjani Courier", trackingNumber = "1000000017"))
+        val before = db.orderDao().get(order)
+        val check = obj(call("POST", "/api/upload/label-check", picture, mapOf("order" to "$order")))
+        assertTrue(check.isNull("blocker"))
+        assertEquals(403, call("POST", "/api/upload/label-attach", picture, mapOf("order" to "$order"), header = false).status)
+        assertEquals(200, call("POST", "/api/upload/label-attach", picture, mapOf("order" to "$order", "stamp" to check.getString("stamp"))).status)
+        val s = obj(call("GET", "/api/shipping/order/$order")).getJSONObject("shipment")
+        val photo = s.getJSONArray("removable").getLong(0)
+        assertEquals(before, db.orderDao().get(order))
+        assertEquals(200, post("/api/shipping/order/$order/remove-photo", JSONObject().put("photo", photo).put("reason", "wrong")).status)
+        assertEquals(0, obj(call("GET", "/api/shipping/order/$order")).getJSONObject("shipment").getJSONArray("photos").length())
+    }
 }

@@ -37,7 +37,7 @@ class MlKitLabelReader(private val store: ParcelStore) : LabelReader {
     }
 
     override suspend fun read(file: File, region: LabelRegion?): LabelRead = withContext(Dispatchers.Default) {
-        val path = "${ParcelStore.DIR}/${file.name}"
+        val path = file.absolutePath
         val whole = store.bitmap(path, if (region == null) MAX_SIDE else MAX_SIDE_REGION) ?: return@withContext LabelRead(emptyList(), "")
         val picture = if (region == null) whole else crop(whole, region.withMargin()).also { if (it !== whole) whole.recycle() }
         // Courier QR codes hold links, not dockets, so only the straight barcode kinds are looked for.

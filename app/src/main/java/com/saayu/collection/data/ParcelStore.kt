@@ -18,8 +18,10 @@ import kotlin.math.roundToInt
 class ParcelStore(context: Context) {
     private val root: File = context.applicationContext.filesDir
     val dir = File(root, DIR)
+    val cacheDir: File = context.applicationContext.cacheDir
 
-    fun file(relativePath: String) = File(root, relativePath)
+    /** [relativePath] is from the files folder; a full path (a photo still being looked at) is taken as it is. */
+    fun file(relativePath: String) = File(relativePath).takeIf { it.isAbsolute } ?: File(root, relativePath)
 
     fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 

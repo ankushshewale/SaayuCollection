@@ -322,4 +322,134 @@ class ShippingServiceTest {
         assertEquals(saved, db.orderDao().get(order))
         assertEquals(history, db.shippingDao().events(order))
     }
+
+    // ----- a label photo added to an order that already left -----
+
+    private suspend fun left(docket: String = "1000000017", courier: String = ParcelLabel.ANJANI, delivered: Boolean = true, pincode: String = "422999"): Long {
+        val id = readyOrder(pincode)
+        db.orderDao().update(
+            db.orderDao().get(id)!!.copy(
+                status = if (delivered) OrderStatus.DELIVERED else OrderStatus.SHIPPED, courier = courier, trackingNumber = docket,
+                shippedAt = 1_000L, expectedAt = 2_000L, deliveredAt = if (delivered) 3_000L else null,
+            ),
+        )
+        return id
+    }
+
+    private fun sticker(docket: String) = LabelRead(listOf(docket), "SHREE ANJANI COURIER\n$docket")
+
+    private suspend fun check(order: Long, read: LabelRead, bytes: ByteArray): LabelCheck {
+        label = read
+        return shipping.checkLabel(order, bytes)
+    }
+
+    private suspend fun attach(order: Long, read: LabelRead, bytes: ByteArray = picture(), typed: String = "", courier: String = "", docket: String = ""): ShippingResult {
+        val c = check(order, read, bytes)
+        return shipping.attachPhoto(order, bytes, c.stamp, typed, courier, docket, "Phone")
+    }
+
+    private suspend fun everything() = listOf(db.orderDao().getAll().sortedBy { it.id }, db.paymentDao().getAll().sortedBy { it.id }, db.orderItemDao().getAll().sortedBy { it.id })
+
+    @Test fun aPhotoIsAddedToADeliveredOrderAndNothingElseChanges() = runBlocking {
+        val order = left()
+        val before = everything()
+        val bytes = picture()
+        assertEquals(ShippingResult.Ok(listOf(order)), attach(order, sticker("1000000017"), bytes))
+        assertEquals(before, everything())
+        val s = shipping.shipment(order)!!
+        assertEquals(1, s.photos.size)
+        assertEquals(listOf(s.photos.single().id), s.removable)
+        assertArrayEquals(bytes, store.file(s.photos.single().filePath).readBytes())
+        assertTrue(s.history.single().endsWith("Label photo added later"))
+        assertEquals(0, shipping.board().pending.size)
+        assertEquals(ShippingResult.Ok(listOf(order)), shipping.removeAddedPhoto(order, s.photos.single().id, "wrong photo", "Phone"))
+        assertEquals(before, everything())
+        assertTrue(!store.file(s.photos.single().filePath).exists())
+        assertEquals(0, db.shippingDao().parcels().size)
+        assertEquals(2, shipping.shipment(order)!!.history.size)
+    }
+
+    @Test fun closingWithoutAttachingSavesNothing() = runBlocking {
+        val order = left()
+        check(order, sticker("1000000017"), picture())
+        assertEquals(0, db.shippingDao().parcels().size)
+        assertEquals(0, db.shippingDao().events(order).size)
+        assertTrue(store.dir.listFiles().orEmpty().isEmpty())
+        assertTrue(store.cacheDir.listFiles().orEmpty().none { it.name.startsWith("label-check") })
+    }
+
+    @Test fun anotherParcelsLabelIsRefused() = runBlocking {
+        val order = left()
+        val other = left("1000000025", pincode = "411111")
+        assertTrue(refused(attach(order, sticker("1000000025"))).contains("order #$other"))
+        assertTrue(refused(attach(order, sticker("1000000099"))).contains("not this order's docket"))
+        assertTrue(refused(attach(order, LabelRead(listOf("EE123456785IN"), "INDIA POST"))).contains("India Post"))
+        // Even a number only read as text refuses when it is another order's.
+        assertTrue(refused(attach(order, LabelRead(emptyList(), "1000000025"), typed = "1000000017")).contains("order #$other"))
+        val bytes = picture()
+        attach(other, sticker("1000000025"), bytes)
+        assertTrue(refused(attach(order, sticker("1000000017"), bytes)).contains("already on order #$other"))
+        assertEquals(1, db.shippingDao().photos().size)
+    }
+
+    @Test fun anUnreadNumberHasToBeTypedFromThePhoto() = runBlocking {
+        val order = left()
+        val unread = LabelRead(emptyList(), "MARKET AREA")
+        assertTrue(check(order, unread, picture()).mustType)
+        assertTrue(refused(attach(order, unread)).contains("not this order's docket"))
+        assertTrue(refused(attach(order, unread, typed = "1000000018")).contains("not this order's docket"))
+        assertTrue(attach(order, unread, typed = "1000000017") is ShippingResult.Ok)
+    }
+
+    @Test fun onlyBlankTrackingIsFilledAndOnlyWhenAsked() = runBlocking {
+        val order = left(docket = "", courier = "")
+        val before = db.orderDao().get(order)!!
+        attach(order, sticker("1000000017"))
+        assertEquals(before, db.orderDao().get(order))
+        assertTrue(attach(order, sticker("1000000017"), courier = ParcelLabel.ANJANI, docket = "1000000017") is ShippingResult.Ok)
+        assertEquals(before.copy(courier = ParcelLabel.ANJANI, trackingNumber = "1000000017"), db.orderDao().get(order))
+        assertTrue(refused(attach(order, sticker("1000000017"), docket = "1000000055")).contains("never replaced"))
+        val second = left(docket = "", pincode = "411111")
+        assertTrue(refused(attach(second, sticker("1000000063"), docket = "1000000071")).contains("label shows 1000000063"))
+        assertTrue(refused(attach(second, LabelRead(emptyList(), ""), docket = "1000000017")).contains("already on order #$order"))
+    }
+
+    @Test fun aChangeAfterTheCheckOrACancelledOrderRefuses() = runBlocking {
+        val order = left()
+        val bytes = picture()
+        val c = check(order, sticker("1000000017"), bytes)
+        db.orderDao().update(db.orderDao().get(order)!!.copy(courier = "Anjani"))
+        assertTrue(refused(shipping.attachPhoto(order, bytes, c.stamp, "", "", "", "Phone")).contains("changed"))
+        db.orderDao().update(db.orderDao().get(order)!!.copy(status = OrderStatus.CANCELLED))
+        assertTrue(refused(attach(order, sticker("1000000017"))).contains("Only a shipped or delivered"))
+        assertEquals(0, db.shippingDao().photos().size)
+        assertTrue(store.dir.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun ordersSharingADocketGetOnePhotoOnlyWhenTheirDeliveryMatches() = runBlocking {
+        val a = left()
+        val b = left()
+        assertEquals(listOf(a, b), check(a, sticker("1000000017"), picture()).orderIds)
+        assertEquals(ShippingResult.Ok(listOf(a, b)), attach(a, sticker("1000000017")))
+        assertEquals(listOf(b), shipping.shipment(a)!!.sameParcel)
+        shipping.removeAddedPhoto(b, shipping.shipment(b)!!.photos.single().id, "wrong", "Laptop")
+        assertEquals(0, shipping.shipment(a)!!.photos.size)
+        left(pincode = "411111")
+        assertTrue(refused(attach(a, sticker("1000000017"))).contains("delivery details differ"))
+    }
+
+    @Test fun aPhotoFromShippingItselfCannotBeRemovedThisWay() = runBlocking {
+        val order = readyOrder()
+        val id = parcel()
+        confirm(id, pick(order))
+        val original = shipping.shipment(order)!!.photos.single()
+        assertTrue(shipping.shipment(order)!!.removable.isEmpty())
+        assertTrue(refused(shipping.removeAddedPhoto(order, original.id, "x", "Phone")).contains("after shipping"))
+        // A second, later photo joins the same parcel and only it can go.
+        assertTrue(attach(order, sticker("1000000017")) is ShippingResult.Ok)
+        val later = shipping.shipment(order)!!.removable.single()
+        assertTrue(refused(shipping.removeAddedPhoto(order, later, " ", "Phone")).contains("reason"))
+        shipping.removeAddedPhoto(order, later, "blurred", "Phone")
+        assertEquals(listOf(original), shipping.shipment(order)!!.photos)
+    }
 }
