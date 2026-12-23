@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.saayu.collection.data.AppText
@@ -292,13 +293,21 @@ class ShippingViewModel(private val c: AppContainer, private val orderId: Long) 
         _error.value = null
     }
 
+    /** An optional photo of the parcel, kept with the order when it is saved. */
+    val photo = MutableStateFlow<ByteArray?>(null)
+
+    /** Another order that already has the typed number; only a warning here. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val sameNumber = _tracking.mapLatest { c.shipping.docketOnOrder(it, orderId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     fun save(onDone: (courier: String, tracking: String) -> Unit) {
         val courier = _courier.value.trim()
         val tracking = _tracking.value.trim()
         viewModelScope.launch {
-            when (val r = c.orderService.ship(orderId, courier, tracking)) {
-                is com.saayu.collection.data.OrderResult.Invalid -> if (r.message.startsWith("Choose") || r.message.startsWith("Enter")) _error.value = r.message
-                else -> onDone(courier, tracking)
+            when (val r = c.shipping.shipManually(orderId, courier, tracking, photo.value, "Phone")) {
+                is com.saayu.collection.data.ShippingResult.Refused -> _error.value = r.message
+                is com.saayu.collection.data.ShippingResult.Ok -> onDone(courier, tracking)
             }
         }
     }

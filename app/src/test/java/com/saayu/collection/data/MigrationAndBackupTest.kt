@@ -26,9 +26,11 @@ class MigrationAndBackupTest {
 
     @After fun close() { db?.close() }
 
-    private fun createVersion11(file: File) {
+    private fun createVersion11(file: File) = createVersion(11, file)
+
+    private fun createVersion(version: Int, file: File) {
         file.parentFile?.mkdirs()
-        val schema = JSONObject(File("schemas/com.saayu.collection.data.AppDatabase/11.json").readText()).getJSONObject("database")
+        val schema = JSONObject(File("schemas/com.saayu.collection.data.AppDatabase/$version.json").readText()).getJSONObject("database")
         SQLiteDatabase.openOrCreateDatabase(file, null).use { sql ->
             val entities = schema.getJSONArray("entities")
             for (i in 0 until entities.length()) {
@@ -43,12 +45,12 @@ class MigrationAndBackupTest {
             sql.execSQL("INSERT INTO wholesaler (id, name, whatsappNumber, deliveryDays, defaultMargin, freeShipping, termsText, isArchived) VALUES (1, 'Mauli', '', 6, 200, 1, '', 0)")
             sql.execSQL("INSERT INTO saree (id, wholesalerId, name, code, wholesalePrice, margin, status, notes, createdAt) VALUES (7, 1, 'Old saree', 'VK1', 799, 200, 'AVAILABLE', '', 1)")
             sql.execSQL("INSERT INTO saree_photo (sareeId, filePath, originalUri, isCompressed, sortOrder) VALUES (7, 'photos/old.jpg', '', 1, 0)")
-            sql.version = 11
+            sql.version = version
         }
     }
 
     private fun openApp(): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, BackupManager.DB_NAME)
-        .addMigrations(AppDatabase.MIGRATION_11_12).allowMainThreadQueries().build().also { db = it }
+        .addMigrations(AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13).allowMainThreadQueries().build().also { db = it }
 
     @Test fun version11DataSurvivesAndTheInboxWorks() = runBlocking {
         createVersion11(context.getDatabasePath(BackupManager.DB_NAME))
@@ -82,6 +84,45 @@ class MigrationAndBackupTest {
         val again = openApp()
         assertEquals(InboxState.UNSORTED, again.inboxDao().draft(id)?.state)
         assertEquals("New price 799", again.inboxDao().items(id).single().text)
+    }
+
+    @Test fun version12DataSurvivesAndTheShippingInboxWorks() = runBlocking {
+        createVersion(12, context.getDatabasePath(BackupManager.DB_NAME))
+        val db = openApp()
+        assertEquals("Old saree", db.sareeDao().get(7)?.name)
+        assertEquals(0, db.shippingDao().parcels().size)
+        val id = db.shippingDao().insert(Parcel(docket = "0012345678"))
+        assertEquals("0012345678", db.shippingDao().parcel(id)?.docket)
+    }
+
+    @Test fun aVersion12BackupRestoresMigratesAndClearsNewerParcels() = runBlocking {
+        val old = File(context.cacheDir, "old12/saayu.db")
+        createVersion(12, old)
+        val zip = File(context.cacheDir, "old12.zip")
+        zip.outputStream().use { BackupZip.write(it, old, File(context.cacheDir, "old12/photos").apply { mkdirs() }) }
+        val stray = File(context.filesDir, "parcels/stray.jpg").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
+
+        assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(zip))
+        assertEquals("Old saree", openApp().sareeDao().get(7)?.name)
+        assertTrue(!stray.exists())
+    }
+
+    @Test fun aBackupKeepsParcelsAndTheirPhotos() = runBlocking {
+        val first = openApp()
+        val path = "parcels/${UUID.randomUUID()}.jpg"
+        val photo = File(context.filesDir, path).apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(9)) }
+        val id = first.shippingDao().insert(Parcel(docket = "0012345678", courier = "India Post"))
+        first.shippingDao().insert(ParcelPhoto(parcelId = id, filePath = path, hash = "h"))
+        val manager = BackupManager(context, first, SettingsStore(context))
+        val zip = File(context.cacheDir, "parcel.zip")
+        assertNull(manager.backupToFile(zip))
+        photo.delete()
+
+        assertNull(manager.restoreFile(zip))
+        val after = openApp()
+        assertEquals("0012345678", after.shippingDao().parcel(id)?.docket)
+        assertEquals(path, after.shippingDao().photosOf(id).single().filePath)
+        assertTrue(photo.isFile)
     }
 
     @Test fun aBackupKeepsDraftsAndTheirPhotos() = runBlocking {

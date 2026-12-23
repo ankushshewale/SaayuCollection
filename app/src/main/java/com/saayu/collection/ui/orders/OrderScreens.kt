@@ -102,13 +102,13 @@ import com.saayu.collection.ui.theme.Grey
 import com.saayu.collection.ui.theme.GreySoft
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
+import com.saayu.collection.ui.theme.Red
+import com.saayu.collection.ui.theme.RedSoft
 import com.saayu.collection.ui.theme.PlumDark
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Red = Color(0xFF9B1C1C)
-private val RedSoft = Color(0xFFFBE4E1)
 
 fun formatDay(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
 
@@ -154,7 +154,7 @@ fun formatDayTime(millis: Long): String = "${formatDay(millis)} \u00B7 ${formatT
 /** The Orders tab: filters and the orders, grouped by the day they were placed, with profit. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () -> Unit = {}) {
+fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () -> Unit = {}, onOpenParcels: () -> Unit = {}) {
     val vm = appViewModel { OrdersViewModel(it) }
     val orders by vm.orders.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
@@ -183,6 +183,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
                     }
                 }
             }
+            com.saayu.collection.ui.shipping.ShippingEntry(onOpenParcels)
             run {
                 Column {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -709,6 +710,9 @@ fun OrderDetailScreen(
                 if (diff > 0) Banner("Refund due: ${Pricing.rupees(diff)} to the customer after the price change.", AmberSoft, Amber)
             }
             ProgressCard(d)
+            if (d.order.status == OrderStatus.SHIPPED || d.order.status == OrderStatus.DELIVERED) {
+                com.saayu.collection.ui.shipping.ShipmentCard(orderId, d.order, d.customer?.mobile.orEmpty())
+            }
             SummaryCard(d, onOpenSaree)
             CustomerCard(d, onChange = { pickAddress = true })
             if (pickAddress) {

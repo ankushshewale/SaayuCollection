@@ -61,6 +61,9 @@ dependencies {
     implementation(libs.bouncycastle.pkix)
     // The laptop sign-in QR scanner; it runs in Google Play services and needs no camera permission.
     implementation(libs.play.services.code.scanner)
+    // Reading courier labels (Shipping Inbox): bundled models, works offline.
+    implementation(libs.mlkit.barcode)
+    implementation(libs.mlkit.text)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)

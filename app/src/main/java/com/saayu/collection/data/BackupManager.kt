@@ -13,6 +13,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
     private val photosDir: File get() = File(context.filesDir, PhotoStore.DIR)
     private val videosDir: File get() = File(context.filesDir, VideoStore.DIR)
     private val thumbsDir: File get() = File(context.filesDir, VideoStore.THUMB_DIR)
+    private val parcelsDir: File get() = File(context.filesDir, ParcelStore.DIR)
 
     class Result(val error: String?, val record: BackupRecord? = null)
 
@@ -26,7 +27,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
             val out = context.contentResolver.openOutputStream(target, "wt") ?: return@withContext Result("Could not write the file")
             val withVideos = settings.backupIncludeVideos.value
-            BackupZip.write(out, dbFile, photosDir, thumbsDir, if (withVideos) videosDir else null)
+            BackupZip.write(out, dbFile, photosDir, thumbsDir, if (withVideos) videosDir else null, parcelsDir)
             // Remember the file so the history can restore it later, if the system allows it.
             try {
                 context.contentResolver.takePersistableUriPermission(
@@ -48,6 +49,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
                     System.currentTimeMillis(), name, target.toString(), size,
                     count("saree"), count("saree_photo"), count("wholesaler"), count("customer"), count("orders"), count("payment"),
                     if (withVideos) count("saree_video") else 0,
+                    count("parcel_photo"),
                 ),
             )
         } catch (e: Exception) {
@@ -59,7 +61,7 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
     suspend fun backupToFile(file: File): String? = withContext(Dispatchers.IO) {
         try {
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
-            file.outputStream().use { BackupZip.write(it, dbFile, photosDir, thumbsDir, if (settings.backupIncludeVideos.value) videosDir else null) }
+            file.outputStream().use { BackupZip.write(it, dbFile, photosDir, thumbsDir, if (settings.backupIncludeVideos.value) videosDir else null, parcelsDir) }
             null
         } catch (e: Exception) {
             file.delete()
@@ -108,6 +110,9 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
             photosDir.deleteRecursively()
             val newPhotos = File(tmp, BackupZip.PHOTOS_DIR)
             if (newPhotos.exists()) newPhotos.copyRecursively(photosDir, overwrite = true) else photosDir.mkdirs()
+            // The restored database replaces the parcels too, also with none (a backup from before the Shipping Inbox).
+            parcelsDir.deleteRecursively()
+            File(tmp, BackupZip.PARCELS_DIR).takeIf { it.exists() }?.copyRecursively(parcelsDir, overwrite = true)
             thumbsDir.deleteRecursively()
             File(tmp, BackupZip.THUMBS_DIR).takeIf { it.exists() }?.copyRecursively(thumbsDir, overwrite = true)
             // Videos only come back if the backup holds them; otherwise those sarees show a thumbnail only.
@@ -126,6 +131,6 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
 
     companion object {
         const val DB_NAME = "saayu.db"
-        const val DB_VERSION = 12
+        const val DB_VERSION = 13
     }
 }

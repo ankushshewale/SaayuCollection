@@ -248,6 +248,11 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit, onOpen
     val context = LocalContext.current
     var tell by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var otherCourier by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val photo by vm.photo.collectAsStateWithLifecycle()
+    val sameNumber by vm.sameNumber.collectAsStateWithLifecycle()
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.photo.value = com.saayu.collection.ui.shipping.readPickedPhoto(context, uri)
+    }
     val detail = d
     val couriers = listOf("India Post", "Shree Anjani Courier")
     val expected = (detail?.order?.expectedAt ?: detail?.let { OrderRules.expectedAt(System.currentTimeMillis(), it.wholesaler?.deliveryDays ?: 6) })?.let { formatDay(it) } ?: "-"
@@ -286,8 +291,21 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit, onOpen
                     }
                     if (otherCourier) Field("Courier name", courier, vm::setCourier)
                     Field("Tracking number", tracking, vm::setTracking)
+                    sameNumber?.let { com.saayu.collection.ui.shipping.Message("warn", "This number is already on order #$it.") }
                     Text("Expected by $expected (${detail.wholesaler?.deliveryDays ?: 6} days from shipping). You get an alert if it passes.", color = Muted, fontSize = 13.sp)
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Parcel photo (optional)", fontWeight = FontWeight.Bold)
+                    Text(if (photo == null) "It can only be added now, not after shipping." else "Added. It is saved with the order.", color = Muted, fontSize = 13.sp)
+                }
+                TextButton(
+                    onClick = {
+                        if (photo != null) vm.photo.value = null
+                        else picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                ) { Text(if (photo == null) "Add photo" else "Remove") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

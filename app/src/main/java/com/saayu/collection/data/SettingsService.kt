@@ -22,7 +22,7 @@ class SettingsService(
         val videoBytes = videos.file(VideoStore.DIR).listFiles()?.sumOf { it.length() } ?: 0L
         return SettingsView(
             terms(), template(), settings.ownerMobile.value, settings.autoCleanSoldOut.value, settings.backupIncludeVideos.value,
-            settings.lastBackupAt.value, all.size, photoBytes + videoBytes, cleanable().size, settings.backupHistory.value,
+            settings.lastBackupAt.value, all.size, photoBytes + videoBytes + (photos.file(ParcelStore.DIR).listFiles()?.sumOf { it.length() } ?: 0L), cleanable().size, settings.backupHistory.value,
         )
     }
 

@@ -15,6 +15,9 @@ androidxTest = "1.6.1"
 coroutines = "1.9.0"
 
 [libraries]
+# On-device only, models inside the app.
+mlkit-barcode = { group = "com.google.mlkit", name = "barcode-scanning", version = "17.3.0" }
+mlkit-text = { group = "com.google.mlkit", name = "text-recognition", version = "16.0.1" }
 bouncycastle-pkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version = "1.80.2" }
 play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version = "16.1.0" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }

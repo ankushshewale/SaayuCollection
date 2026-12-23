@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13)
         .build()
     val settings = SettingsStore(context)
     val wholesalers = database.wholesalerDao()
@@ -51,6 +51,10 @@ class AppContainer(context: Context) {
     val sareeService = com.saayu.collection.data.SareeService(database, photos, videos, com.saayu.collection.data.WebUploads(context))
     val inbox = com.saayu.collection.data.InboxService(database, photos, videos, sareeService)
     val shareIntake by lazy { com.saayu.collection.data.ShareIntake(context.applicationContext, inbox) }
+
+    val shipping = com.saayu.collection.data.ShippingService(
+        database, orderService, com.saayu.collection.data.ParcelStore(context), inbox, com.saayu.collection.data.MlKitLabelReader(com.saayu.collection.data.ParcelStore(context)),
+    )
 
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */
     var pendingDraft: ParsedSaree? = null
@@ -87,6 +91,10 @@ class SaayuApp : Application() {
         container = AppContainer(this)
         if (BuildConfig.DEMO) kotlinx.coroutines.runBlocking(Dispatchers.IO) { DemoData.seedIfNeeded(this@SaayuApp, container) }
         DelayedOrderWorker.schedule(this)
+        CoroutineScope(Dispatchers.IO).launch {
+            container.shipping.sweepShares()
+            container.shipping.readPending()
+        }
         CoroutineScope(Dispatchers.IO).launch {
             if (container.settings.autoCleanSoldOut.value) container.cleanOldPhotos()
         }

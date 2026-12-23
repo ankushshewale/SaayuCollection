@@ -1,0 +1,508 @@
+package com.saayu.collection.data
+
+import androidx.room.withTransaction
+import com.saayu.collection.domain.Candidate
+import com.saayu.collection.domain.LabelRead
+import com.saayu.collection.domain.MatchOrder
+import com.saayu.collection.domain.OrderRules
+import com.saayu.collection.domain.ParcelLabel
+import com.saayu.collection.domain.ParcelMatch
+import com.saayu.collection.domain.delivery
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Reads the barcode and printed text of a label photo, on the phone. */
+fun interface LabelReader {
+    suspend fun read(file: File): LabelRead
+}
+
+/** An order that can be shipped now, as the review shows it. [key] must be the same at confirm time. */
+data class ReadyOrder(
+    val id: Long, val customerId: Long, val name: String, val mobile: String, val address: String, val pincode: String,
+    val items: String, val photo: String?, val wholesalerId: Long, val wholesalerName: String,
+    val received: Int, val price: Int, val paidOut: Int, val wholesalePrice: Int, val key: String,
+)
+
+/** How sure the docket is; [level] is "ok", "warn" or "bad". */
+data class Confidence(val level: String, val label: String)
+
+/** A parcel waiting in the inbox with everything worked out from the current orders. */
+data class PendingParcel(
+    val parcel: Parcel,
+    val photos: List<ParcelPhoto>,
+    val candidates: List<Candidate>,
+    val preselected: Long?,
+    val duplicateOrderId: Long?,
+    /** An earlier pending parcel with the same docket, when the person has not said yet whether it is the same one. */
+    val sameAs: Long?,
+) {
+    val confidence: Confidence get() = parcel.run {
+        when {
+            !isRead -> Confidence("warn", "Not read yet")
+            docket.isEmpty() && !typed && barcodeValue.isNotEmpty() && textValue.isNotEmpty() && barcodeValue != textValue ->
+                Confidence("bad", "Barcode and text disagree")
+            docket.isEmpty() -> Confidence("bad", "Could not read")
+            typed -> Confidence("warn", "Entered or chosen by you")
+            barcodeValue == docket && textValue == docket -> Confidence("ok", "High: barcode and text agree")
+            barcodeValue == docket -> Confidence("warn", "Medium: barcode only")
+            else -> Confidence("warn", "Check: text only")
+        }
+    }
+    val conflict: Boolean get() = confidence.label == "Barcode and text disagree"
+}
+
+/** What one confirm sends: the chosen orders with the [ReadyOrder.key] each had when it was shown. */
+data class Pick(val orderId: Long, val key: String)
+
+data class ShippingBoard(
+    val pending: List<PendingParcel>, val ready: List<ReadyOrder>,
+    /** Orders already shipped from the inbox, newest parcel first. */
+    val shipped: List<Pair<Long, String>>,
+    /** Parcels of the current batch: shipped from it, and all of it. */
+    val done: Int, val total: Int,
+) {
+    fun parcel(id: Long) = pending.firstOrNull { it.parcel.id == id }
+    fun order(id: Long) = ready.firstOrNull { it.id == id }
+
+    /** Why this parcel cannot be confirmed with these orders yet, or null. */
+    fun blocker(p: PendingParcel, picks: List<Long>): String? = ShippingRules.blocker(p, picks, ready)
+
+    fun warnings(p: PendingParcel, picks: List<Long>): List<Pair<String, String>> = buildList {
+        val ids = p.candidates.map { it.orderId }
+        if (picks.any { it !in ids }) add("bad" to "This order does not match the name, phone or PIN on the label.")
+        if (picks.size > 1) add("warn" to "Combined parcel: orders ${picks.joinToString(" and ") { "#$it" }}, one docket, one photo.")
+        else if (p.candidates.size > 1) add("warn" to "${p.candidates.size} ready orders match this label. Check the saree and colour.")
+        if (p.parcel.barcodeValue.isNotEmpty() && p.parcel.textValue.isNotEmpty() && p.parcel.barcodeValue != p.parcel.textValue && p.parcel.docket.isNotEmpty()) {
+            add("warn" to "Barcode and text disagreed; you chose the docket.")
+        } else if (p.parcel.typed) add("warn" to "You entered the docket. Compare it with the photo.")
+        if (p.parcel.labelText.isBlank() && p.parcel.isRead) add("warn" to "The label text could not be read. Check the order against the photo.")
+        ParcelLabel.formatNote(p.parcel.courier, p.parcel.docket)?.let { add("warn" to it) }
+    }
+}
+
+object ShippingRules {
+    fun blocker(p: PendingParcel, picks: List<Long>, ready: List<ReadyOrder>): String? {
+        val chosen = picks.map { id -> ready.firstOrNull { it.id == id } }
+        return when {
+            p.parcel.courier.isBlank() -> "Choose the courier"
+            p.parcel.docket.isBlank() -> "Enter the docket number"
+            p.duplicateOrderId != null -> "This docket is already on order #${p.duplicateOrderId}"
+            p.sameAs != null -> "Say whether this is the same parcel"
+            picks.isEmpty() -> "Choose the order"
+            chosen.any { it == null } -> "That order is no longer ready"
+            chosen.map { it!!.key }.distinct().size > 1 -> "A combined parcel needs the same customer, name, mobile, address, PIN and wholesaler"
+            else -> null
+        }
+    }
+}
+
+sealed interface ShippingResult {
+    data class Ok(val orderIds: List<Long> = emptyList()) : ShippingResult
+    /** Nothing was changed; [message] is shown as it is. */
+    data class Refused(val message: String) : ShippingResult
+}
+
+/** The shipment of an order, for its order page. */
+data class Shipment(
+    val courier: String, val docket: String, val trackingUrl: String?,
+    val photos: List<ParcelPhoto>, val sameParcel: List<Long>, val history: List<String>, val canFix: Boolean,
+    val message: String,
+)
+
+/**
+ * The Shipping Inbox. The only place that writes parcels, their photos, their links to orders and the
+ * shipment history. Orders themselves are changed through [OrderService] rules.
+ */
+class ShippingService(
+    private val db: AppDatabase,
+    private val orderService: OrderService,
+    val store: ParcelStore,
+    private val inbox: InboxService,
+    private val reader: LabelReader,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val dao = db.shippingDao()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val reading = Mutex()
+
+    /** Parcels of the batch being worked through, for "2 of 7 shipped". Kept while the app runs. */
+    private val batch = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    private val _progress = MutableStateFlow<Pair<Int, Int>?>(null)
+    /** (photos read, photos to read) while labels are being read. */
+    val progress: StateFlow<Pair<Int, Int>?> = _progress.asStateFlow()
+
+    // ----- taking photos in -----
+
+    /** A new parcel from one original photo. Null when the bytes are not a picture. */
+    suspend fun addPhoto(bytes: ByteArray): Long? {
+        val path = store.save(bytes) ?: return null
+        return db.withTransaction {
+            if (dao.parcels().none { it.state == ParcelState.PENDING }) batch.clear()
+            val id = dao.insert(Parcel(createdAt = now(), updatedAt = now()))
+            dao.insert(ParcelPhoto(parcelId = id, filePath = path, hash = store.hash(bytes)))
+            batch += id
+            id
+        }
+    }
+
+    /** A clearer photo of the same parcel; both originals are kept and the parcel is read again. */
+    suspend fun addPhotoTo(parcelId: Long, bytes: ByteArray): ShippingResult {
+        val path = store.save(bytes) ?: return ShippingResult.Refused("That file is not a picture")
+        val result = db.withTransaction {
+            val p = pending(parcelId) ?: return@withTransaction gone
+            val order = (dao.photosOf(parcelId).maxOfOrNull { it.sortOrder } ?: -1) + 1
+            dao.insert(ParcelPhoto(parcelId = parcelId, filePath = path, hash = store.hash(bytes), sortOrder = order))
+            touch(p.copy(isRead = false))
+            ShippingResult.Ok()
+        }
+        if (result !is ShippingResult.Ok) store.delete(path)
+        return result
+    }
+
+    /** Turns a saved share's photos into parcels, one each, with their original bytes, and removes the share. */
+    suspend fun takeShare(shareId: Long): Int {
+        val draft = db.inboxDao().draft(shareId)?.takeIf { it.state == InboxState.UNSORTED } ?: return 0
+        val photos = db.inboxDao().items(draft.id).filter { it.type == InboxItemType.PHOTO }
+        var added = 0
+        for (item in photos) {
+            // Without the kept original (restored from a backup, say) the smaller inbox copy is what there is.
+            val bytes = store.shareOriginal(shareId, item.hash) ?: store.file(item.filePath).takeIf { it.isFile }?.readBytes() ?: continue
+            if (addPhoto(bytes) != null) added++
+        }
+        if (added == photos.size && added > 0) inbox.delete(shareId)
+        sweepShares()
+        return added
+    }
+
+    suspend fun sweepShares() {
+        store.dropShareOriginals(db.inboxDao().drafts().filter { it.state == InboxState.UNSORTED }.map { it.id }.toSet())
+    }
+
+    // ----- reading -----
+
+    fun readInBackground() {
+        scope.launch { readPending() }
+    }
+
+    suspend fun readPending() = reading.withLock {
+        try {
+            var done = 0
+            while (true) {
+                val unread = dao.parcels().filter { it.state == ParcelState.PENDING && !it.isRead }
+                if (unread.isEmpty()) break
+                _progress.value = done to done + unread.size
+                read(unread.first().id)
+                done++
+            }
+        } finally {
+            _progress.value = null
+        }
+    }
+
+    private suspend fun read(id: Long) {
+        val photos = dao.photosOf(id)
+        val phones = knownPhones()
+        val reads = photos.map { photo -> runCatching { reader.read(store.file(photo.filePath)) }.getOrDefault(LabelRead(emptyList(), "")) }
+        val all = LabelRead(reads.flatMap { it.barcodes }, reads.joinToString("\n") { it.text }.trim())
+        val facts = ParcelLabel.facts(all, phones)
+        db.withTransaction {
+            val p = pending(id) ?: return@withTransaction
+            touch(
+                p.copy(
+                    isRead = true, labelText = all.text, barcodeValue = facts.barcodeValue, textValue = facts.textValue,
+                    courier = p.courier.ifBlank { facts.courier }, docket = if (p.typed) p.docket else facts.docket,
+                ),
+            )
+        }
+    }
+
+    private suspend fun knownPhones(): Set<String> =
+        (db.customerDao().getAll().map { it.mobile } + db.orderDao().getAll().map { it.shipMobile } + db.wholesalerDao().getActive().map { it.whatsappNumber })
+            .map { it.filter(Char::isDigit).takeLast(10) }.filter { it.length == 10 }.toSet()
+
+    // ----- what the screens show -----
+
+    suspend fun readyOrders(): List<ReadyOrder> = db.orderDao().getAll().filter { it.status == OrderStatus.CONFIRMED }.mapNotNull { o ->
+        val d = orderService.full(o.id) ?: return@mapNotNull null
+        if (!OrderRules.canShip(d.order, d.paidOut)) return@mapNotNull null
+        readyOrder(d)
+    }.sortedBy { it.id }
+
+    private fun readyOrder(d: OrderFull): ReadyOrder {
+        val to = d.order.delivery(d.customer)
+        val wholesaler = d.wholesaler?.id ?: 0
+        return ReadyOrder(
+            d.order.id, d.order.customerId, to.name, to.mobile, to.address, to.pincode,
+            d.items.joinToString(", ") { r ->
+                listOfNotNull(r.saree?.name ?: "Saree removed", r.item.colorName.ifBlank { null }).joinToString(" \u00B7 ") +
+                    if (r.item.quantity > 1) " x${r.item.quantity}" else ""
+            },
+            d.items.firstOrNull()?.photo, wholesaler, d.wholesaler?.name.orEmpty(), d.received, d.order.sellingPrice, d.paidOut, d.order.wholesalePrice,
+            ParcelMatch.deliveryKey(d.order.customerId, to.name, to.mobile, to.address, to.pincode, wholesaler),
+        )
+    }
+
+    suspend fun board(): ShippingBoard {
+        val parcels = dao.parcels()
+        val photos = dao.photos().groupBy { it.parcelId }
+        val ready = readyOrders()
+        val match = ready.map { MatchOrder(it.id, it.name, it.mobile, it.pincode) }
+        val shippedDockets = shippedDockets()
+        val waiting = parcels.filter { it.state == ParcelState.PENDING }
+        val pending = waiting.map { p ->
+            val candidates = ParcelMatch.candidates(p.labelText, match)
+            val duplicate = shippedDockets[p.docket]?.takeIf { p.docket.isNotEmpty() }
+            val samePhoto = photos[p.id].orEmpty().map { it.hash }.toSet()
+            val earlier = waiting.firstOrNull { other ->
+                other.id < p.id && !p.keptSeparate &&
+                    ((p.docket.isNotEmpty() && other.docket == p.docket) || photos[other.id].orEmpty().any { it.hash in samePhoto })
+            }
+            PendingParcel(
+                p, photos[p.id].orEmpty(), candidates,
+                ParcelMatch.preselect(candidates).takeIf { duplicate == null && p.docket.isNotEmpty() },
+                duplicate, earlier?.id,
+            )
+        }
+        val links = dao.links().groupBy { it.parcelId }
+        val names = db.orderDao().getAll().associateBy { it.id }
+        val shipped = parcels.filter { it.state == ParcelState.ATTACHED }.sortedByDescending { it.updatedAt }.take(10)
+            .flatMap { links[it.id].orEmpty() }.mapNotNull { l -> names[l.orderId]?.let { l.orderId to it.shipName } }
+        val ids = parcels.map { it.id }.toSet()
+        synchronized(batch) {
+            batch.retainAll(ids)
+            batch += waiting.map { it.id }
+        }
+        val done = parcels.count { it.state == ParcelState.ATTACHED && it.id in batch }
+        return ShippingBoard(pending, ready, shipped, done, done + waiting.size)
+    }
+
+    /** Docket to order id, for every order that already left, whether shipped from the inbox or by hand. */
+    private suspend fun shippedDockets(): Map<String, Long> =
+        db.orderDao().getAll().filter { it.status in LEFT && it.trackingNumber.isNotBlank() }
+            .associate { ParcelLabel.clean(it.trackingNumber) to it.id }
+
+    /** An order other than [except] that already has this docket, for the manual Shipping page's warning. */
+    suspend fun docketOnOrder(docket: String, except: Long): Long? =
+        ParcelLabel.clean(docket).takeIf { it.isNotEmpty() }?.let { shippedDockets()[it] }?.takeIf { it != except }
+
+    // ----- working on a pending parcel -----
+
+    suspend fun setCourier(id: Long, courier: String): ShippingResult = change(id) { it.copy(courier = courier.trim()) }
+
+    suspend fun setDocket(id: Long, docket: String): ShippingResult = change(id) {
+        val clean = ParcelLabel.clean(docket)
+        if (clean == it.docket) it else it.copy(docket = clean, typed = true)
+    }
+
+    suspend fun keepSeparate(id: Long): ShippingResult = change(id) { it.copy(keptSeparate = true) }
+
+    private suspend fun change(id: Long, f: (Parcel) -> Parcel): ShippingResult = db.withTransaction {
+        val p = pending(id) ?: return@withTransaction gone
+        val next = f(p)
+        if (next != p) touch(next)
+        ShippingResult.Ok()
+    }
+
+    /** "Another photo of the same parcel": the photos move to [into] and the second parcel goes. */
+    suspend fun group(id: Long, into: Long): ShippingResult = db.withTransaction {
+        val from = pending(id) ?: return@withTransaction gone
+        val target = pending(into) ?: return@withTransaction gone
+        if (from.id == target.id) return@withTransaction gone
+        var order = (dao.photosOf(into).maxOfOrNull { it.sortOrder } ?: -1) + 1
+        dao.photosOf(id).forEach { dao.update(it.copy(parcelId = into, sortOrder = order++)) }
+        dao.delete(id)
+        batch -= id
+        touch(target.copy(courier = target.courier.ifBlank { from.courier }))
+        ShippingResult.Ok()
+    }
+
+    /** Removes a parcel that was not attached to any order, with its photos. */
+    suspend fun discard(id: Long): ShippingResult {
+        var files: List<ParcelPhoto> = emptyList()
+        val result = db.withTransaction {
+            pending(id) ?: return@withTransaction gone
+            files = dao.photosOf(id)
+            dao.delete(id)
+            batch -= id
+            ShippingResult.Ok()
+        }
+        if (result is ShippingResult.Ok) files.forEach { store.delete(it.filePath) }
+        return result
+    }
+
+    // ----- confirming -----
+
+    /**
+     * Marks the chosen orders Shipped with this parcel, all or none. Refuses when the parcel changed since
+     * [rev], or any order is no longer ready, or its delivery details differ from what was reviewed.
+     */
+    suspend fun confirm(parcelId: Long, rev: Int, picks: List<Pick>, actor: String): ShippingResult = atomically {
+        val board = board()
+        val p = board.parcel(parcelId) ?: refuse("This parcel is no longer waiting.")
+        if (p.parcel.rev != rev) refuse("This parcel changed since you looked at it. Check it again.")
+        val ids = picks.map { it.orderId }.distinct()
+        picks.forEach { pick ->
+            val o = board.order(pick.orderId) ?: refuse(whyNotReady(pick.orderId))
+            if (o.key != pick.key) refuse("The delivery details of order #${o.id} changed. Check the label again.")
+        }
+        board.blocker(p, ids)?.let { refuse("$it.") }
+        ids.forEach { orderId ->
+            ship(orderId, p.parcel.courier, p.parcel.docket)
+            dao.insert(ParcelOrder(orderId, parcelId))
+            record(orderId, actor, "Marked shipped from the Shipping Inbox", new = "${p.parcel.courier} ${p.parcel.docket}")
+        }
+        touch(p.parcel.copy(state = ParcelState.ATTACHED, labelText = "", barcodeValue = "", textValue = ""))
+        ShippingResult.Ok(ids)
+    }
+
+    private suspend fun whyNotReady(orderId: Long): String = when (db.orderDao().get(orderId)?.status) {
+        OrderStatus.CANCELLED -> "Order #$orderId was cancelled."
+        OrderStatus.SHIPPED, OrderStatus.DELIVERED -> "Order #$orderId was already marked shipped."
+        null -> "Order #$orderId no longer exists."
+        else -> "Order #$orderId is no longer ready to ship."
+    }
+
+    /** The Shipping page, with the optional parcel photo: ships the order and keeps the photo with it, or neither. */
+    suspend fun shipManually(orderId: Long, courier: String, tracking: String, photo: ByteArray?, actor: String): ShippingResult {
+        var path: String? = null
+        if (photo != null) path = store.save(photo) ?: return ShippingResult.Refused("That file is not a picture")
+        val result = atomically {
+            ship(orderId, courier, tracking)
+            val stored = path
+            if (stored != null) {
+                val id = dao.insert(Parcel(state = ParcelState.ATTACHED, courier = courier.trim(), docket = tracking.trim(), typed = true, isRead = true, createdAt = now(), updatedAt = now()))
+                dao.insert(ParcelPhoto(parcelId = id, filePath = stored, hash = store.hash(photo!!)))
+                dao.insert(ParcelOrder(orderId, id))
+            }
+            record(orderId, actor, "Marked shipped by hand", new = "${courier.trim()} ${tracking.trim()}")
+            ShippingResult.Ok(listOf(orderId))
+        }
+        if (result !is ShippingResult.Ok) path?.let { store.delete(it) }
+        return result
+    }
+
+    private suspend fun ship(orderId: Long, courier: String, tracking: String) {
+        val r = orderService.ship(orderId, courier, tracking)
+        if (r is OrderResult.Invalid) refuse(if (r.message.startsWith("This order has changed")) whyNotReady(orderId) else r.message)
+    }
+
+    // ----- after shipping -----
+
+    suspend fun shipment(orderId: Long): Shipment? {
+        val o = db.orderDao().get(orderId) ?: return null
+        if (o.status !in LEFT) return null
+        val link = dao.linkOf(orderId)
+        val d = orderService.full(orderId) ?: return null
+        val url = ParcelLabel.trackingUrl(o.courier, o.trackingNumber)
+        val days = d.wholesaler?.deliveryDays ?: 6
+        val expected = SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(o.expectedAt ?: OrderRules.expectedAt(o.shippedAt ?: now(), days)))
+        val message = orderService.shippedMessage(d, o.courier, o.trackingNumber, expected) + (url?.let { "\nTrack here: $it" } ?: "")
+        return Shipment(
+            o.courier, o.trackingNumber, url,
+            link?.let { dao.photosOf(it.parcelId) }.orEmpty(),
+            link?.let { l -> dao.ordersOf(l.parcelId).filter { it != orderId } }.orEmpty(),
+            dao.events(orderId).map(::line), o.status == OrderStatus.SHIPPED, message,
+        )
+    }
+
+    private fun line(e: ShipmentEvent): String {
+        val at = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.ENGLISH).format(Date(e.at))
+        val what = when {
+            e.oldValue.isNotEmpty() && e.newValue.isNotEmpty() -> ": ${e.oldValue} \u2192 ${e.newValue}"
+            e.oldValue.isNotEmpty() -> " (${e.oldValue})"
+            e.newValue.isNotEmpty() -> ": ${e.newValue}"
+            else -> ""
+        }
+        return "$at \u00B7 ${e.actor}: ${e.action}$what" + if (e.reason.isNotEmpty()) ". Reason: ${e.reason}" else ""
+    }
+
+    /** The orders a correction or undo acts on: the whole parcel. All must still be only Shipped. */
+    private suspend fun fixable(orderId: Long): Pair<Long?, List<SareeOrder>> {
+        val parcelId = dao.linkOf(orderId)?.parcelId
+        val ids = parcelId?.let { dao.ordersOf(it) } ?: listOf(orderId)
+        val list = ids.map { db.orderDao().get(it) ?: refuse("Order not found") }
+        list.firstOrNull { it.status != OrderStatus.SHIPPED }?.let { refuse("Order #${it.id} is not in Shipped any more, so this cannot be changed.") }
+        return parcelId to list
+    }
+
+    suspend fun correctDocket(orderId: Long, docket: String, reason: String, actor: String): ShippingResult = atomically {
+        val clean = ParcelLabel.clean(docket)
+        if (reason.isBlank()) refuse("Enter a reason")
+        if (clean.isEmpty()) refuse("Enter the docket number")
+        val (parcelId, list) = fixable(orderId)
+        val ids = list.map { it.id }.toSet()
+        db.orderDao().getAll().firstOrNull { it.id !in ids && it.status in LEFT && ParcelLabel.clean(it.trackingNumber) == clean }
+            ?.let { refuse("That docket is already on order #${it.id}") }
+        if (list.all { ParcelLabel.clean(it.trackingNumber) == clean }) refuse("That is already the number")
+        list.forEach { o ->
+            db.orderDao().update(o.copy(trackingNumber = clean))
+            record(o.id, actor, "Docket corrected", old = o.trackingNumber, new = clean, reason = reason.trim())
+        }
+        parcelId?.let { dao.parcel(it) }?.let { touch(it.copy(docket = clean, typed = true)) }
+        ShippingResult.Ok(list.map { it.id })
+    }
+
+    /** Back to ready to ship. The photo returns to the inbox; shipping again sets new shipped and expected dates. */
+    suspend fun undo(orderId: Long, reason: String, actor: String): ShippingResult {
+        val result = atomically {
+            if (reason.isBlank()) refuse("Enter a reason")
+            val (parcelId, list) = fixable(orderId)
+            val day = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH)
+            fun date(at: Long?) = at?.let { day.format(Date(it)) } ?: "-"
+            list.forEach { o ->
+                db.orderDao().update(o.copy(status = OrderStatus.CONFIRMED, courier = "", trackingNumber = "", shippedAt = null, expectedAt = null))
+                record(
+                    o.id, actor, "Undid shipped",
+                    old = "${o.courier} ${o.trackingNumber}; shipped ${date(o.shippedAt)}, expected ${date(o.expectedAt)}", reason = reason.trim(),
+                )
+            }
+            parcelId?.let { id ->
+                dao.unlink(id)
+                dao.parcel(id)?.let {
+                    touch(it.copy(state = ParcelState.PENDING, isRead = false))
+                    batch += id
+                }
+            }
+            ShippingResult.Ok(list.map { it.id })
+        }
+        // The label text was dropped when it was attached; read the photo again.
+        if (result is ShippingResult.Ok) readInBackground()
+        return result
+    }
+
+    // ----- helpers -----
+
+    private suspend fun record(orderId: Long, actor: String, action: String, old: String = "", new: String = "", reason: String = "") {
+        dao.insert(ShipmentEvent(orderId = orderId, at = now(), actor = actor, action = action, oldValue = old, newValue = new, reason = reason))
+    }
+
+    private suspend fun pending(id: Long): Parcel? = dao.parcel(id)?.takeIf { it.state == ParcelState.PENDING }
+
+    private suspend fun touch(p: Parcel) = dao.update(p.copy(rev = p.rev + 1, updatedAt = now()))
+
+    private val gone = ShippingResult.Refused("This parcel is no longer waiting.")
+
+    private class Refusal(message: String) : Exception(message)
+
+    private fun refuse(message: String): Nothing = throw Refusal(message)
+
+    /** One transaction; a refusal thrown inside undoes all of it. */
+    private suspend fun atomically(block: suspend () -> ShippingResult): ShippingResult =
+        try { db.withTransaction { block() } } catch (e: Refusal) { ShippingResult.Refused(e.message.orEmpty()) }
+
+    private companion object {
+        val LEFT = setOf(OrderStatus.SHIPPED, OrderStatus.DELIVERED)
+    }
+}

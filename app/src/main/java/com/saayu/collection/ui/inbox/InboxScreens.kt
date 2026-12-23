@@ -172,7 +172,7 @@ fun InboxEntry(onOpen: () -> Unit) {
 /** Asks where a saved share should go. Shown over whatever screen is open, which stays as it was. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit) {
+fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit, onOpenParcels: () -> Unit) {
     val vm = appViewModel(key = "share-chooser") { InboxViewModel(it) }
     val cards by vm.cards.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -181,6 +181,9 @@ fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit) {
     val share = cards.orEmpty().filter { it.draft.state == InboxState.UNSORTED && it.draft.id !in later }.minByOrNull { it.draft.id } ?: return
     val saving = share.draft.id in busy
     val targets = cards.orEmpty().filter { it.draft.state == InboxState.COLLECTING || it.draft.state == InboxState.READY }
+    // Photos can be parcel labels or sarees, so that is asked first; a share without photos can only be sarees.
+    var sarees by rememberSaveable(share.draft.id) { mutableStateOf(false) }
+    val askKind = !saving && !sarees && share.photos.isNotEmpty()
 
     // Opened in full: a half-open sheet left the last buttons below the screen, under the navigation bar.
     ModalBottomSheet(
@@ -202,8 +205,24 @@ fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit) {
                 return@Column
             }
             if (share.draft.missingCount > 0) Note("${share.draft.missingCount} shared file(s) could not be saved. Share them again.")
-            if (share.videos.isNotEmpty()) Note("The Saree Inbox does not keep videos. Choose Add saree now to keep the video.")
             vm.error?.let { Note(it) }
+            if (askKind) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(share.photos) { PhotoImage(it.filePath, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), maxSide = 200) }
+                }
+                Text("What are these?", color = Muted, fontSize = 13.sp)
+                Button(onClick = { vm.toParcels(share.draft.id, onOpenParcels) }, enabled = !vm.sorting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text("Parcel labels (Shipping Inbox)", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(onClick = { sarees = true }, enabled = !vm.sorting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text("Sarees (Saree Inbox)", fontWeight = FontWeight.SemiBold)
+                }
+                if (share.videos.isNotEmpty() || share.items.any { it.type == InboxItemType.TEXT }) {
+                    Text("Parcel labels keeps only the photos, not the messages or videos.", color = Muted, fontSize = 12.sp)
+                }
+                return@Column
+            }
+            if (share.videos.isNotEmpty()) Note("The Saree Inbox does not keep videos. Choose Add saree now to keep the video.")
             Button(onClick = { vm.newDraft(share.draft.id, onOpenDraft) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                 Text("New inbox draft", fontWeight = FontWeight.SemiBold)
             }

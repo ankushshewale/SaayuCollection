@@ -91,6 +91,7 @@ object Routes {
     const val WHOLESALER_EDIT = "wholesalerEdit/{id}/{onboarding}"
     const val TERMS = "terms/{id}/{onboarding}"
     const val INBOX = "inbox"
+    const val PARCELS = "parcels?first={first}"
     const val INBOX_DRAFT = "inboxDraft/{id}"
     const val SAREE_EDIT = "sareeEdit/{id}"
     const val SAREE_COPY = "sareeCopy/{id}"
@@ -116,6 +117,7 @@ object Routes {
     fun wholesalerEdit(id: Long, onboarding: Boolean = false) = "wholesalerEdit/$id/$onboarding"
     fun terms(id: Long, onboarding: Boolean = false) = "terms/$id/$onboarding"
     fun inboxDraft(id: Long) = "inboxDraft/$id"
+    fun parcels(openFirst: Boolean = false) = "parcels?first=$openFirst"
     fun sareeEdit(id: Long) = "sareeEdit/$id"
     fun sareeCopy(id: Long) = "sareeCopy/$id"
     fun sareeDetail(id: Long) = "sareeDetail/$id"
@@ -187,6 +189,7 @@ fun AppNav(
                 container.addSareeWholesaler = 0
                 nav.navigate(Routes.sareeEdit(0))
             },
+            onOpenParcels = { nav.navigate(Routes.parcels(openFirst = true)) },
         )
     }
     NavHost(navController = nav, startDestination = start) {
@@ -239,6 +242,7 @@ fun AppNav(
                         navigateTab(nav, Routes.ORDERS)
                     },
                     onOpenSettings = { nav.navigate(Routes.STORAGE) },
+                    onOpenParcels = { nav.navigate(Routes.parcels()) },
                 )
             }
         }
@@ -255,6 +259,15 @@ fun AppNav(
         composable(Routes.INBOX) {
             InboxScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(Routes.inboxDraft(it)) })
         }
+        composable(Routes.PARCELS, arguments = listOf(navArgument("first") { type = NavType.BoolType; defaultValue = false })) { entry ->
+            com.saayu.collection.ui.shipping.ShippingInboxScreen(
+                openFirst = entry.arguments?.getBoolean("first") ?: false,
+                onBack = { nav.popBackStack() },
+                onOpenOrder = { nav.navigate(Routes.order(it)) },
+                // The share chooser is shown again for a share that was put off.
+                onSort = { container.shareIntake.askAgain(it) },
+            )
+        }
         composable(Routes.INBOX_DRAFT, arguments = listOf(idArg)) { entry ->
             InboxDraftScreen(
                 draftId = entry.arguments?.getLong("id") ?: 0L,
@@ -264,7 +277,10 @@ fun AppNav(
         }
         composable(Routes.ORDERS) {
             TabScaffold(nav, Routes.ORDERS) { _ ->
-                OrdersScreen(onNewOrder = { nav.navigate(Routes.CART) }, onOpen = { nav.navigate(Routes.order(it)) }, onOpenCart = { nav.navigate(Routes.CART) })
+                OrdersScreen(
+                    onNewOrder = { nav.navigate(Routes.CART) }, onOpen = { nav.navigate(Routes.order(it)) }, onOpenCart = { nav.navigate(Routes.CART) },
+                    onOpenParcels = { nav.navigate(Routes.parcels()) },
+                )
             }
         }
         composable(Routes.CUSTOMERS) {
