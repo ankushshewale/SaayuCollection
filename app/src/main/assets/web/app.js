@@ -25,13 +25,111 @@ async function api(path, opts = {}) {
   if (opts.json !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
   if (opts.body !== undefined) init.body = opts.body;
   let res;
+  if (reloading) init.headers = { ...init.headers, 'X-Saayu-Idle': '1' };
   try { res = await fetch(path, init); }
   catch (e) { const err = new Error('Cannot reach the phone. Check it is on the same Wi-Fi and Laptop view is on, then try again.'); err.status = 0; throw err; }
+  if (res.status === 401) showLogin();
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
   if (!res.ok) { const err = new Error((data && data.error) || text || ('Error ' + res.status)); err.status = res.status; throw err; }
   return data;
+}
+
+/** The session ended or never began: take everything off the screen and ask for the code. */
+let signedOut = false;
+let reloading = false, lastPresent = 0;
+/** Typing or clicking counts as use, at most once a minute, so a long form is not signed out while it is being filled. */
+function present() {
+  if (signedOut || Date.now() - lastPresent < 60000) return;
+  lastPresent = Date.now();
+  api('/api/ping').catch(() => {});
+}
+['pointerdown', 'keydown', 'input'].forEach(t => window.addEventListener(t, present, true));
+function showLogin() {
+  if (signedOut) return;
+  signedOut = true;
+  document.querySelectorAll('.back, .zoomov, .cview').forEach(e => e.remove());
+  ['top', 'content', 'nav'].forEach(id => { document.getElementById(id).innerHTML = ''; });
+  leaveGuard = null; window.onbeforeunload = null;
+  document.getElementById('signout').hidden = true;
+  document.getElementById('login').hidden = false;
+  startPairing();
+}
+
+/** Draws [text] as a QR code: black on white always, so a phone can read it. */
+function drawQr(box, text) {
+  const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${n} ${n}`); svg.setAttribute('shape-rendering', 'crispEdges');
+  const path = document.createElementNS(ns, 'path');
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  path.setAttribute('d', d); path.setAttribute('fill', '#000');
+  svg.appendChild(path); box.replaceChildren(svg);
+}
+
+let pairTimer = 0, pairClock = 0, pairRun = 0, renewed = 0;
+const AUTO_RENEWALS = 5; // a tab left open renews its code by itself for about ten minutes, then waits for a click
+const pairPost = (step, body) => fetch('/api/pair/' + step, { method: 'POST', headers: { 'X-Saayu-Web': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+function stopPairing() { pairRun++; clearTimeout(pairTimer); clearInterval(pairClock); }
+
+function showPairTime(left) {
+  const s = Math.max(0, Math.ceil(left / 1000));
+  document.getElementById('pairTime').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  document.getElementById('pairTimer').classList.toggle('low', s <= 30);
+}
+
+/** The code ran out or was refused: get a new one by itself a few times, then wait for a click. */
+function pairEnded(note, retry = true) {
+  stopPairing();
+  if (retry && renewed < AUTO_RENEWALS) { renewed++; startPairing(true); return; }
+  document.getElementById('pairQr').classList.add('old');
+  document.getElementById('pairNew').hidden = false;
+  showPairTime(0);
+  document.getElementById('pairNote').textContent = note || 'This code has expired.';
+}
+
+/** Shows a QR for the phone to scan, then asks every second or so whether the phone approved it. */
+async function startPairing(auto) {
+  stopPairing();
+  if (auto !== true) renewed = 0;
+  const run = pairRun;
+  const box = document.getElementById('pairQr'), note = document.getElementById('pairNote');
+  box.classList.add('old');
+  document.getElementById('pairNew').hidden = true;
+  note.textContent = 'Getting a new code…';
+  try {
+    const started = await pairPost('start');
+    if (run !== pairRun) return;
+    if (!started.ok) { pairEnded(started.status === 429 ? 'Too many codes asked for. Wait a minute.' : '', false); return; }
+    const p = await started.json();
+    drawQr(box, p.code);
+    box.classList.remove('old');
+    note.textContent = 'Scan this code with your phone: Home, gear, Scan to sign in.';
+    const until = Date.now() + p.seconds * 1000;
+    showPairTime(p.seconds * 1000);
+    pairClock = setInterval(() => showPairTime(until - Date.now()), 1000);
+    const tick = async () => {
+      if (run !== pairRun) return;
+      if (Date.now() >= until) { pairEnded(); return; }
+      let data;
+      try { data = await (await pairPost('check', { id: p.id })).json(); } catch (e) { pairTimer = setTimeout(tick, 2000); return; }
+      if (run !== pairRun) return;
+      if (data.state === 'approved') { stopPairing(); location.reload(); return; }
+      if (data.state === 'gone') { pairEnded(); return; }
+      pairTimer = setTimeout(tick, 1500);
+    };
+    pairTimer = setTimeout(tick, 1500);
+  } catch (e) { if (run === pairRun) pairEnded('The phone could not be reached. Is Use on a laptop still on?', false); }
+}
+
+async function signOut() {
+  if (leaveGuard && !leaveGuard()) return;
+  try { await api('/api/logout', { method: 'POST' }); } catch (e) { toast(e.message, true); return; }
+  showLogin();
 }
 
 let toastTimer = 0;
@@ -143,17 +241,23 @@ const noPhoto = (cls = '') => `<div class="nophoto ${cls}">No photo</div>`;
 let lastBoot = null;
 let lastRev = null, failures = 0;
 async function watch() {
+  if (signedOut) return; // signing in reloads the page
   const conn = document.getElementById('conn'), text = document.getElementById('connText');
   try {
     const v = await api('/api/version');
     failures = 0;
+    document.getElementById('signout').hidden = false;
     conn.className = 'conn ok';
     text.innerHTML = 'Phone connected<br><span class="sub">Changes appear on the phone right away.</span>';
     const changed = lastRev !== null && (v.rev !== lastRev || v.boot !== lastBoot);
     if (changed) refreshCartBadge();
-    if (changed && current && current.refresh) { try { await current.refresh(); } catch (e) { /* the next check retries */ } }
+    if (changed && current && current.refresh) {
+      reloading = true; // the phone changed, not the person: this must not put off the idle sign-out
+      try { await current.refresh(); } catch (e) { /* the next check retries */ } finally { reloading = false; }
+    }
     lastRev = v.rev; lastBoot = v.boot;
   } catch (e) {
+    if (e.status === 401) return;
     failures++;
     if (failures >= 2) {
       conn.className = 'conn bad';
@@ -178,4 +282,9 @@ for (const [k, label] of NAV.slice(1)) {
 }
 
 window.addEventListener('hashchange', route);
-document.addEventListener('DOMContentLoaded', () => { route(); watch(); refreshCartBadge(); });
+document.addEventListener('DOMContentLoaded', async () => {
+  document.getElementById('pairNew').addEventListener('click', () => startPairing());
+  document.getElementById('signout').addEventListener('click', signOut);
+  try { await api('/api/version'); } catch (e) { if (e.status === 401) return; }
+  route(); watch(); refreshCartBadge();
+});

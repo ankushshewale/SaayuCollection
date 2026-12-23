@@ -6,6 +6,23 @@ body{margin:0;font-family:'Open Sans',system-ui,-apple-system,'Segoe UI',Roboto,
 a{color:var(--plum)}
 #shell{display:flex;height:100vh;width:100%;overflow:hidden}
 #side{width:232px;flex:none;background:#fff;border-right:1px solid var(--line);padding:24px 14px;display:flex;flex-direction:column;gap:6px;height:100%}
+#login{position:fixed;inset:0;z-index:100;background:var(--cream);display:flex;padding:24px;overflow:auto}
+#login[hidden]{display:none}
+#login .card{width:100%;max-width:440px;margin:auto;padding:36px 32px;border-radius:20px}
+#login .brand{padding:0;font-size:18px}
+#login h1{margin:26px 0 6px;font-size:24px;line-height:1.2}
+#login p{margin:0;font-size:14px;line-height:1.5}
+#login .fine{margin-top:18px;font-size:12px;text-align:center}
+.pairbox{position:relative;margin-top:20px;border:1.5px solid var(--line);border-radius:14px;padding:40px 16px 16px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.pairqr{width:176px;height:176px;background:#fff;padding:8px;border-radius:8px;box-sizing:content-box;transition:opacity .2s}
+.pairqr.old{opacity:.12}
+.pairqr svg{display:block;width:100%;height:100%}
+.pairtimer{position:absolute;top:10px;right:12px;display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:var(--mut);font-variant-numeric:tabular-nums}
+.pairtimer.low{color:var(--bad)}
+.pairbox [hidden]{display:none}
+.pairnote{font-size:13px;color:var(--mut);line-height:1.5;text-align:center}
+.si.signout{border:0;background:none;font-family:inherit;cursor:pointer;width:100%}
+.si.signout[hidden]{display:none}
 .brand{font-size:20px;font-weight:700;color:var(--plum);padding:0 14px 20px}
 .grow{flex:1}
 .si{display:flex;align-items:center;gap:12px;height:44px;padding:0 14px;border-radius:12px;font-size:15px;font-weight:600;color:var(--mut);text-decoration:none}

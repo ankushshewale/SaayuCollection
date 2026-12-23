@@ -13,13 +13,29 @@
     <nav id="nav"></nav>
     <div class="grow"></div>
     <div id="conn" class="conn ok"><span class="dot"></span><span id="connText">Phone connected<br><span class="sub">Changes appear on the phone right away.</span></span></div>
+    <button type="button" class="si signout" id="signout" hidden>Sign out</button>
   </aside>
   <div id="right">
     <header id="top"></header>
     <main id="content" class="scroll"></main>
   </div>
 </div>
+<div id="login" hidden>
+  <div class="card">
+    <div class="brand">Saayu's Collection</div>
+    <h1>Connect to your phone</h1>
+    <p class="mut">On your phone open Home, then the gear. Turn on <b>Use on a laptop</b>, tap <b>Scan to sign in</b> and scan the code below. Both devices must be on the same Wi-Fi.</p>
+    <div class="pairbox">
+      <div class="pairtimer" id="pairTimer" role="timer" aria-label="Time left to scan"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="pairTime">2:00</span></div>
+      <div class="pairqr" id="pairQr" role="img" aria-label="QR code to scan with your phone"></div>
+      <div class="pairnote" id="pairNote" role="status"></div>
+      <button type="button" class="btn2" id="pairNew" hidden>Show a new code</button>
+    </div>
+    <p class="mut fine">Each code works once and for 2 minutes, and your phone asks you to approve. You are signed out after 30 minutes without use, or when the laptop view is turned off.</p>
+  </div>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="qrcode.js"></script>
 <script src="app.js"></script>
 <script src="sarees.js"></script>
 <script src="inbox.js"></script>
