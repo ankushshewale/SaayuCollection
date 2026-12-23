@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.saayu.collection.data.Saree
 import com.saayu.collection.data.StatusPost
 import com.saayu.collection.domain.AddedDate
+import com.saayu.collection.domain.CustomerMessage
 import com.saayu.collection.domain.Pricing
 import com.saayu.collection.ui.theme.Muted
 import com.saayu.collection.ui.theme.Plum
@@ -102,15 +106,27 @@ private fun Sign(sign: String) {
     Text(sign, color = Muted, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp))
 }
 
-/** The saree's details, folded to a few lines until "Show more". */
+/** The saree's details, folded to a few lines until "Show more". The copy icon copies all of them, without price lines. */
 @Composable
 internal fun DetailsCard(notes: String) {
+    val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflows by remember(notes) { mutableStateOf(false) }
     SectionCard {
-        Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 6.dp)) {
-            Text("Details", color = Plum, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Details", color = Plum, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                // Shifted so the icon itself lines up with the card's right margin.
+                IconButton(
+                    onClick = {
+                        val text = CustomerMessage.detailsOf(notes)
+                        if (text.isBlank()) android.widget.Toast.makeText(context, "No details to copy", android.widget.Toast.LENGTH_SHORT).show()
+                        else copyMessage(context, text, "Details copied")
+                    },
+                    modifier = Modifier.offset(x = 10.dp).size(40.dp),
+                ) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy details", tint = Plum, modifier = Modifier.size(20.dp)) }
+            }
+            HorizontalDivider(Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
             MarkupText(
                 notes, maxLines = if (expanded) Int.MAX_VALUE else 6,
                 onOverflow = { if (!expanded) overflows = it },

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.semantics.Role
@@ -56,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,8 +71,8 @@ import com.saayu.collection.ui.theme.Blush
 import com.saayu.collection.ui.theme.Plum
 import kotlinx.coroutines.launch
 
-/** One color of a saree as a picture to pick. [photo] is null for a color that has no photo of its own. */
-data class ColorTile(val name: String, val hex: String, val photo: String?, val photoCount: Int = 0)
+/** One color of a saree as a picture to pick. [photo] is null for a color that has no photo of its own. A video tile shows its first frame. */
+data class ColorTile(val name: String, val hex: String, val photo: String?, val photoCount: Int = 0, val isVideo: Boolean = false)
 
 /**
  * One tile per color name, showing that color's first photo. A saree with a single color and no
@@ -90,6 +93,15 @@ fun rememberStillSheetScroll(): NestedScrollConnection = remember {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = available
         override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
     }
+}
+
+/** How tall [ColorPhotoGrid] is with this many tiles in a bottom sheet with 20dp sides, to keep two grids at one height. */
+@Composable
+fun colorGridHeight(tiles: Int, columns: Int): Dp {
+    val width = minOf(LocalConfiguration.current.screenWidthDp.dp, 640.dp) - 40.dp
+    val tile = (width - 8.dp * (columns - 1)) / columns * 4f / 3f + 4.dp + with(LocalDensity.current) { 15.sp.toDp() } * 2
+    val rows = ((tiles + columns - 1) / columns).coerceAtLeast(1)
+    return tile * rows + 10.dp * (rows - 1) + 6.dp
 }
 
 /** The two or three column choice beside a color grid. */
@@ -146,8 +158,13 @@ fun ColorPhotoGrid(
                 Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(shape).background(Blush)) {
                     if (tile.photo != null) {
                         PhotoImage(tile.photo, Modifier.fillMaxSize(), maxSide = 500)
-                    } else {
+                    } else if (!tile.isVideo) {
                         Box(Modifier.align(Alignment.Center)) { Swatch(tile.hex, 40) }
+                    }
+                    if (tile.isVideo) {
+                        Box(Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        }
                     }
                     if (on) Box(Modifier.fillMaxSize().border(3.dp, Plum, shape))
                     if (ticks) {
@@ -159,13 +176,13 @@ fun ColorPhotoGrid(
                             if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                         }
                     }
-                    if (tile.photo != null) {
+                    if (tile.photo != null || tile.isVideo) {
                         Box(
                             Modifier.align(Alignment.TopStart).padding(6.dp).size(30.dp).clip(RoundedCornerShape(8.dp))
                                 .background(Color(0x80000000)).clickable(role = Role.Button) { onExpand(tile) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.OpenInFull, contentDescription = "See full photo of ${tile.name}", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.OpenInFull, contentDescription = if (tile.isVideo) "Play ${tile.name}" else "See full photo of ${tile.name}", tint = Color.White, modifier = Modifier.size(16.dp))
                         }
                     }
                     if (onAdd != null) {

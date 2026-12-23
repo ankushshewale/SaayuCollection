@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -80,6 +81,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.foundation.lazy.itemsIndexed as lazyItemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -215,7 +217,17 @@ fun SareesScreen(
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
 
     fun shareToStatus(ids: Set<Long>) {
-        vm.statusShare(ids) { items -> PostedPrompt.expect(ids); shareToWhatsAppStatus(context, items); selected = emptySet() }
+        vm.statusShare(ids) { items, withPhotos ->
+            val left = ids.size - withPhotos.size
+            if (withPhotos.isEmpty()) {
+                android.widget.Toast.makeText(context, "No photos to share. Share a video from its saree.", android.widget.Toast.LENGTH_LONG).show()
+                return@statusShare
+            }
+            if (left > 0) android.widget.Toast.makeText(context, "$left without photos left out", android.widget.Toast.LENGTH_SHORT).show()
+            PostedPrompt.expect(withPhotos)
+            shareToWhatsAppStatus(context, items)
+            selected = emptySet()
+        }
     }
 
     // The tab bar scaffold already pads for the system bars.
@@ -819,11 +831,18 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                     onFullscreen = { fullscreenVideo = it },
                 )
             }
-            if (sareeColors.isNotEmpty()) {
-                // Tapping a color only shows that color's photo. What to share is chosen in the Share sheet.
+            // A single video with nothing else to swipe to needs no circle.
+            val videoCircles = if (photoPaths.size + videos.size > 1) videos else emptyList()
+            if (sareeColors.isNotEmpty() || videoCircles.isNotEmpty()) {
+                // Tapping a color or video only shows it above. What to share is chosen in the Share sheet.
                 ColorSwatches(
                     colors = sareeColors.distinctBy { it.colorName },
-                    shownPhoto = photoPaths.getOrNull(pager.currentPage),
+                    cover = photoPaths.firstOrNull(),
+                    shownNames = photoPaths.getOrNull(pager.currentPage)
+                        ?.let { p -> sareeColors.filter { it.photoPath == p }.map { it.colorName }.toSet() }.orEmpty(),
+                    videos = videoCircles,
+                    shownVideo = pager.currentPage - photoPaths.size,
+                    onVideo = { i -> scope.launch { pager.animateScrollToPage(photoPaths.size + i) } },
                     onTap = { c ->
                         val index = photoPaths.indexOf(c.photoPath)
                         if (index >= 0) scope.launch { pager.animateScrollToPage(index) }
@@ -1030,7 +1049,7 @@ private fun VideoPicker(
             }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            lazyItems(videos, key = { it.path }) { v ->
+            lazyItemsIndexed(videos, key = { _, v -> v.path }) { i, v ->
                 Box(Modifier.size(104.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
                     if (v.thumbPath.isNotEmpty()) PhotoImage(v.thumbPath, Modifier.fillMaxSize(), maxSide = 300)
                     Box(
@@ -1038,7 +1057,7 @@ private fun VideoPicker(
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
                     Text(
-                        VideoStore.formatDuration(v.durationMs),
+                        if (videos.size == 1) VideoStore.formatDuration(v.durationMs) else "${videoName(i, videos.size)} \u00B7 ${VideoStore.formatDuration(v.durationMs)}",
                         color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .align(Alignment.BottomStart).padding(6.dp)
@@ -1094,7 +1113,7 @@ private fun PhotoPager(
                 PhotoImage(paths[page], Modifier.fillMaxSize().clickable { onOpen() }, maxSide = 1280)
             } else {
                 val v = videos[page - paths.size]
-                VideoPage(v, fileOf(v), active = state.currentPage == page, onFullscreen = onFullscreen)
+                VideoPage(v, videoName(page - paths.size, videos.size), fileOf(v), active = state.currentPage == page, onFullscreen = onFullscreen)
             }
         }
         if (total > 1) {
@@ -1115,7 +1134,7 @@ private fun PhotoPager(
 
 /** A video page: first-frame thumbnail with a play button and the length; tapping plays it right here. */
 @Composable
-private fun VideoPage(video: SareeVideo, file: java.io.File, active: Boolean, onFullscreen: (java.io.File) -> Unit) {
+private fun VideoPage(video: SareeVideo, name: String, file: java.io.File, active: Boolean, onFullscreen: (java.io.File) -> Unit) {
     var playing by remember { mutableStateOf(false) }
     // Swiping away stops the video.
     androidx.compose.runtime.LaunchedEffect(active) { if (!active) playing = false }
@@ -1143,7 +1162,7 @@ private fun VideoPage(video: SareeVideo, file: java.io.File, active: Boolean, on
                 }
             }
             Text(
-                "Video \u00B7 " + VideoStore.formatDuration(video.durationMs),
+                "$name \u00B7 " + VideoStore.formatDuration(video.durationMs),
                 color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .align(Alignment.BottomStart).padding(10.dp)
@@ -1174,7 +1193,7 @@ private fun VideoPlayer(file: java.io.File, modifier: Modifier = Modifier) {
 
 /** Full-screen video with a close button. */
 @Composable
-private fun VideoViewer(file: java.io.File, onClose: () -> Unit) {
+internal fun VideoViewer(file: java.io.File, onClose: () -> Unit) {
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -1484,27 +1503,65 @@ private fun PhotoColorRow(
 @Composable
 private fun ColorSwatches(
     colors: List<SareeColor>,
-    shownPhoto: String?,
+    cover: String?,
+    /** Colors of the photo on screen, also when it is a color's second or third photo. */
+    shownNames: Set<String>,
+    videos: List<SareeVideo>,
+    /** Index of the video on screen; anything else means a photo is showing. */
+    shownVideo: Int,
+    onVideo: (Int) -> Unit,
     onTap: (SareeColor) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+    // The row follows the photo: the circle on screen moves to the middle. Dragging the row by hand still works.
+    val scroll = rememberScrollState()
+    val active = if (shownVideo in videos.indices) colors.size + shownVideo else colors.indexOfFirst { it.colorName in shownNames }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.LaunchedEffect(active) {
+        if (active < 0) return@LaunchedEffect
+        val view = androidx.compose.runtime.snapshotFlow { scroll.viewportSize }.first { it > 0 }
+        val middle = with(density) { ((CIRCLE_WIDTH + CIRCLE_GAP) * active + CIRCLE_WIDTH / 2).roundToPx() }
+        scroll.animateScrollTo((middle - view / 2).coerceIn(0, scroll.maxValue))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(CIRCLE_GAP), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(scroll)) {
         colors.forEach { c ->
-            val shown = c.photoPath.isNotEmpty() && c.photoPath == shownPhoto
-            Column(Modifier.width(60.dp).clickable { onTap(c) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .border(if (shown) 2.dp else 0.dp, if (shown) Plum else Color.Transparent, CircleShape)
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Swatch(c.colorHex, 32)
-                }
-                Text(
-                    c.colorName, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    color = if (shown) Plum else Muted, fontWeight = if (shown) FontWeight.Bold else FontWeight.Normal,
-                )
+            DetailCircle(c.colorName, shown = c.colorName in shownNames, onTap = { onTap(c) }) {
+                // A typed name the app has no color value for shows its photo instead of a white circle.
+                val photo = c.photoPath.ifBlank { cover.takeIf { colors.size == 1 }.orEmpty() }
+                if (swatchColor(c.colorHex) == null && photo.isNotEmpty()) PhotoImage(photo, Modifier.size(32.dp).clip(CircleShape), maxSide = 200)
+                else Swatch(c.colorHex, 32)
             }
         }
+        videos.forEachIndexed { i, v ->
+            DetailCircle(videoName(i, videos.size), shown = i == shownVideo, onTap = { onVideo(i) }) {
+                if (v.thumbPath.isNotEmpty()) PhotoImage(v.thumbPath, Modifier.size(32.dp).clip(CircleShape), maxSide = 200)
+                Box(Modifier.size(32.dp).background(if (v.thumbPath.isEmpty()) Plum else Color.Black.copy(alpha = 0.3f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+private val CIRCLE_WIDTH = 60.dp
+private val CIRCLE_GAP = 10.dp
+
+/** "Video", or "Video 1", "Video 2" when a saree has several. */
+internal fun videoName(index: Int, count: Int) = if (count == 1) "Video" else "Video ${index + 1}"
+
+/** One circle with its name under the saree photo; the one on screen has a plum ring. */
+@Composable
+private fun DetailCircle(label: String, shown: Boolean, onTap: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.width(CIRCLE_WIDTH).clickable(onClick = onTap), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .border(if (shown) 2.dp else 0.dp, if (shown) Plum else Color.Transparent, CircleShape)
+                .padding(4.dp),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+        Text(
+            label, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            color = if (shown) Plum else Muted, fontWeight = if (shown) FontWeight.Bold else FontWeight.Normal,
+        )
     }
 }

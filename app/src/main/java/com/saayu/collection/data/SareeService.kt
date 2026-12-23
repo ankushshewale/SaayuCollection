@@ -275,6 +275,9 @@ class SareeService(
 
     suspend fun terms(): String = texts.get(AppText.TERMS)?.value.orEmpty()
 
+    /** What the copy icon on Details copies: everything but the price lines. */
+    fun detailsText(f: SareeFull): String = com.saayu.collection.domain.CustomerMessage.detailsOf(f.saree.notes)
+
     /** The caption for a WhatsApp Status post. Same as the phone's: name, code and description, never the price. */
     fun statusCaption(f: SareeFull): String = com.saayu.collection.domain.CustomerMessage.statusCaption(f.saree.name, f.saree.code, emptyList(), f.saree.notes)
 }

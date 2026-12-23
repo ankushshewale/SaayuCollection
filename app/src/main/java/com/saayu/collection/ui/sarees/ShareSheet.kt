@@ -2,8 +2,11 @@ package com.saayu.collection.ui.sarees
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -19,11 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -39,19 +40,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saayu.collection.data.Saree
+import com.saayu.collection.data.SareeVideo
+import com.saayu.collection.data.VideoStore
 import com.saayu.collection.domain.CustomerMessage
 import com.saayu.collection.ui.ColorPhotoGrid
 import com.saayu.collection.ui.ColorTile
 import com.saayu.collection.ui.ColorViewer
 import com.saayu.collection.ui.ColumnSwitch
+import com.saayu.collection.ui.colorGridHeight
 import com.saayu.collection.ui.colorTiles
 import com.saayu.collection.ui.rememberStillSheetScroll
 import com.saayu.collection.ui.theme.Muted
@@ -62,8 +71,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * The one Share button on the saree detail opens this sheet: tick the colors, tap Next, then choose where it goes.
- * Status sends the plain photos and videos (caption copied). Customer and wholesaler get label cards:
- * each photo with the saree name, code and color under it.
+ * All three send label cards: each photo with the saree name, code and color under it. A saree with videos
+ * also has a Photos | Video switch, because videos are shared on their own, never together with photos.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -76,7 +85,9 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
     val wholesalerNumber by vm.wholesalerNumber.collectAsStateWithLifecycle()
     val names = colors.map { it.colorName }.distinct()
     var unpicked by remember { mutableStateOf(setOf<String>()) }
-    var includeVideos by remember { mutableStateOf(true) }
+    var videoTab by remember { mutableStateOf(false) }
+    // A saree with only videos has nothing to show under Photos.
+    val onVideo = videos.isNotEmpty() && (videoTab || photos.isEmpty())
     var busy by remember { mutableStateOf(false) }
     val settings = (context.applicationContext as com.saayu.collection.SaayuApp).container.settings
     var fields by remember { mutableStateOf(settings.cardFields("saree", com.saayu.collection.domain.CardFields.SAREE)) }
@@ -106,6 +117,10 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
     var columns by remember { mutableStateOf(settings.colorColumns) }
     var viewing by remember { mutableStateOf<ColorTile?>(null) }
     val tiles = colorTiles(colors, photos.firstOrNull()?.filePath)
+    // Photos and Video take the height of the longer grid, so the sheet does not jump when switching.
+    val gridHeight = if (videos.isNotEmpty() && photos.isNotEmpty() && names.isNotEmpty()) {
+        Modifier.height(colorGridHeight(maxOf(tiles.size, videos.size), columns))
+    } else Modifier
     fun toggle(name: String) { unpicked = if (name in unpicked) unpicked - name else unpicked + name }
     val count = if (picked.size == names.size) "Colors: all ${names.size}" else "Colors: ${picked.size} of ${names.size}"
 
@@ -115,7 +130,12 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.background,
     ) {
         BackHandler(enabled = chosen) { chosen = false }
-        if (onColors) {
+        if (videos.isNotEmpty() && photos.isNotEmpty() && !chosen) {
+            PhotosVideoSwitch(onVideo, Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp)) { videoTab = it }
+        }
+        if (onVideo) {
+            VideoShare(vm, saree, videos, columns, gridHeight, onColumns = { columns = it; settings.colorColumns = it }, onDone = onDismiss)
+        } else if (onColors) {
             Column(
                 Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -129,7 +149,7 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
                 }
                 ColorPhotoGrid(
                     tiles, columns, picked = { it !in unpicked }, ticks = true, onTap = { toggle(it.name) }, onExpand = { viewing = it },
-                    modifier = Modifier.weight(1f, fill = false).nestedScroll(rememberStillSheetScroll()),
+                    modifier = Modifier.weight(1f, fill = false).then(gridHeight).nestedScroll(rememberStillSheetScroll()),
                 )
                 Button(onClick = { chosen = true }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     Text("Next", fontWeight = FontWeight.SemiBold)
@@ -146,14 +166,6 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
                         Text(count, color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         Text("Change", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
-                }
-                if (videos.isNotEmpty()) {
-                    FilterChip(
-                        selected = includeVideos,
-                        onClick = { includeVideos = !includeVideos },
-                        label = { Text(if (videos.size == 1) "Include video in Status" else "Include ${videos.size} videos in Status") },
-                        leadingIcon = { Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    )
                 }
                 CardFieldsPicker(fields, showCustomer = false, onChange = { fields = it; settings.setCardFields("saree", it) })
                 if (busy) {
@@ -175,9 +187,8 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
                         scope.launch {
                             val cards = withContext(Dispatchers.IO) { buildLabelCards(context, list, CardStyle.CUSTOMER, fields) }
                             busy = false
-                            val files = cards + if (includeVideos) vm.videoFiles() else emptyList()
-                            PostedPrompt.expect(setOf(saree.id))
-                            shareToWhatsAppStatus(context, files.map { it to caption })
+                            if (cards.isNotEmpty()) PostedPrompt.expect(setOf(saree.id))
+                            shareToWhatsAppStatus(context, cards.map { it to caption })
                             onDismiss()
                         }
                     }
@@ -213,6 +224,84 @@ fun ShareSheet(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> Unit) {
             picked = { it !in unpicked }, onPick = { toggle(it.name) }, onClose = { viewing = null },
         )
     }
+}
+
+/** Photos or Video, in the look of the 2 / 3 column switch. */
+@Composable
+private fun PhotosVideoSwitch(onVideo: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(modifier.fillMaxWidth().clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
+        listOf(false to "Photos", true to "Video").forEach { (video, label) ->
+            val on = video == onVideo
+            Box(
+                Modifier.weight(1f).height(40.dp).background(if (on) Plum else Color.Transparent)
+                    .clickable(role = Role.Tab) { onChange(video) }.semantics { selected = on },
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = if (on) Color.White else Plum, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+        }
+    }
+}
+
+/** The Video side of the Share sheet: tick the videos, then pick My status or a chat inside WhatsApp. */
+@Composable
+private fun VideoShare(
+    vm: SareeDetailViewModel,
+    saree: Saree,
+    videos: List<SareeVideo>,
+    columns: Int,
+    gridHeight: Modifier,
+    onColumns: (Int) -> Unit,
+    onDone: () -> Unit,
+) {
+    val context = LocalContext.current
+    // A restore from a backup without videos leaves entries whose file is not on this phone.
+    val files = remember(videos) {
+        videos.mapIndexed { i, v ->
+            val name = videoName(i, videos.size)
+            ColorTile("$name \u00B7 ${VideoStore.formatDuration(v.durationMs)}", "", v.thumbPath.ifEmpty { null }, isVideo = true) to vm.videoFile(v)
+        }.filter { it.second.exists() }
+    }
+    var unpicked by remember { mutableStateOf(setOf<String>()) }
+    var playing by remember { mutableStateOf<java.io.File?>(null) }
+    val picked = files.filter { it.first.name !in unpicked }
+    Column(
+        Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(if (videos.size == 1) "Share video" else "Choose videos", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        if (files.isEmpty()) {
+            Text("The video is not on this phone. It was left out of the backup.", color = Muted, fontSize = 13.sp, modifier = gridHeight)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (picked.size == files.size) "Videos: all ${files.size}" else "Videos: ${picked.size} of ${files.size}",
+                    color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                )
+                ColumnSwitch(columns, onColumns)
+                Text("All", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { unpicked = emptySet() }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
+                Text("None", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { unpicked = files.map { it.first.name }.toSet() }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp))
+            }
+            ColorPhotoGrid(
+                files.map { it.first }, columns, picked = { it !in unpicked }, ticks = true,
+                onTap = { t -> unpicked = if (t.name in unpicked) unpicked - t.name else unpicked + t.name },
+                onExpand = { t -> playing = files.firstOrNull { it.first.name == t.name }?.second },
+                modifier = Modifier.weight(1f, fill = false).then(gridHeight).nestedScroll(rememberStillSheetScroll()),
+            )
+        }
+        Button(
+            onClick = {
+                val caption = CustomerMessage.statusCaption(saree.name, saree.code, emptyList(), saree.notes)
+                PostedPrompt.expect(setOf(saree.id))
+                shareToWhatsAppStatus(context, picked.map { it.second to caption })
+                onDone()
+            },
+            enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("  Share to WhatsApp", fontWeight = FontWeight.SemiBold)
+        }
+    }
+    playing?.let { f -> VideoViewer(f, onClose = { playing = null }) }
 }
 
 @Composable
