@@ -54,6 +54,7 @@ class AppContainer(context: Context) {
 
     val shipping = com.saayu.collection.data.ShippingService(
         database, orderService, com.saayu.collection.data.ParcelStore(context), inbox, com.saayu.collection.data.MlKitLabelReader(com.saayu.collection.data.ParcelStore(context)),
+        { settings.ownerMobile.value },
     )
 
     /** Hands the parsed WhatsApp message from the paste screen to the add-saree screen. */

@@ -9,6 +9,7 @@ import com.saayu.collection.data.ShippingBoard
 import com.saayu.collection.data.ShippingDao
 import com.saayu.collection.data.ShippingResult
 import com.saayu.collection.data.ShippingService
+import com.saayu.collection.domain.LabelRegion
 import com.saayu.collection.domain.ParcelLabel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -62,6 +63,7 @@ class ShippingApi(
                 JSONObject().put("id", p.parcel.id).put("rev", p.parcel.rev).put("courier", p.parcel.courier).put("docket", p.parcel.docket)
                     .put("barcode", p.parcel.barcodeValue).put("text", p.parcel.textValue).put("isRead", p.parcel.isRead)
                     .put("level", c.level).put("confidence", c.label).put("conflict", p.conflict).put("photos", photos)
+                    .put("choices", JSONArray().also { a -> p.choices.forEach { a.put(JSONObject().put("value", it.first).put("source", it.second)) } })
                     .put("candidates", candidates).put("preselected", p.preselected ?: JSONObject.NULL)
                     .put("duplicate", p.duplicateOrderId ?: JSONObject.NULL).put("sameAs", p.sameAs ?: JSONObject.NULL),
             )
@@ -98,6 +100,12 @@ class ShippingApi(
         return when (parts.getOrNull(1)) {
             "courier" -> answer(service.setCourier(id, b.getString("courier")))
             "docket" -> answer(service.setDocket(id, b.getString("docket")))
+            "reread" -> {
+                fun edge(name: String) = b.getDouble(name).toFloat().coerceIn(0f, 1f)
+                val region = LabelRegion(edge("left"), edge("top"), edge("right"), edge("bottom"))
+                if (region.right <= region.left || region.bottom <= region.top) throw ApiError(400, "Nothing to read in that part")
+                answer(service.reread(id, b.getLong("photo"), region))
+            }
             "keep-separate" -> answer(service.keepSeparate(id))
             "group" -> answer(service.group(id, b.getLong("into")))
             "discard" -> answer(service.discard(id))

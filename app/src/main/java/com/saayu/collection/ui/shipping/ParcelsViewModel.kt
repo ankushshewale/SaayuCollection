@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.shipping
 
+import com.saayu.collection.domain.LabelRegion
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,12 @@ class ParcelsViewModel(private val c: AppContainer) : ViewModel() {
     var countdown by mutableStateOf(0)
         private set
     var message by mutableStateOf<String?>(null)
+    /** True while the part in view is being read. */
+    var rereading by mutableStateOf(false)
+        private set
+    /** The part last read, per parcel, shown beside the docket. */
+    var readParts by mutableStateOf(mapOf<Long, Pair<String, LabelRegion>>())
+        private set
     private var chosen by mutableStateOf(mapOf<Long, List<Long>>())
     private var later = mutableSetOf<Long>()
     private var timer: Job? = null
@@ -144,6 +151,21 @@ class ParcelsViewModel(private val c: AppContainer) : ViewModel() {
             uris.forEach { uri -> if (runCatching { read(uri)?.let { c.shipping.addPhoto(it) } }.getOrNull() == null) failed++ }
             message = "$failed could not be added".takeIf { failed > 0 }
             openFirstWhenRead()
+        }
+    }
+
+    fun reread(p: PendingParcel, path: String, region: LabelRegion) {
+        val photo = p.photos.firstOrNull { it.filePath == path } ?: return
+        if (rereading) return
+        rereading = true
+        viewModelScope.launch {
+            try {
+                val result = c.shipping.reread(p.parcel.id, photo.id, region)
+                message = (result as? ShippingResult.Refused)?.message
+                if (result is ShippingResult.Ok) readParts = readParts + (p.parcel.id to (path to region))
+            } finally {
+                rereading = false
+            }
         }
     }
 

@@ -1,5 +1,9 @@
 package com.saayu.collection.ui.shipping
 
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.saayu.collection.domain.LabelRegion
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -118,6 +122,7 @@ private fun ParcelPill(vm: ParcelsViewModel, p: PendingParcel) {
         !p.parcel.isRead -> StatusPill("Reading", GreySoft, Grey)
         p.duplicateOrderId != null -> StatusPill("Duplicate docket", RedSoft, Red)
         p.conflict -> StatusPill("Conflict", RedSoft, Red)
+        p.parcel.docket.isEmpty() && p.choices.isNotEmpty() -> StatusPill("Choose number", AmberSoft, Amber)
         p.parcel.docket.isEmpty() -> StatusPill("Unreadable", RedSoft, Red)
         p.sameAs != null -> StatusPill("Same parcel?", AmberSoft, Amber)
         vm.picks(p).isNotEmpty() -> StatusPill("Ready to review", GreenSoft, Green)
@@ -263,7 +268,7 @@ private fun ReviewPage(vm: ParcelsViewModel, board: ShippingBoard, p: PendingPar
                     MergeBlock(vm, p)
                 }
                 1 -> {
-                    PhotoBlock(p, 230)
+                    p.photos.forEach { shot -> LabelViewer(shot.filePath, 230.dp, vm.rereading) { vm.reread(p, shot.filePath, it) } }
                     DocketBlock(vm, p, onOpenOrder)
                 }
                 2 -> OrderBlock(vm, board, p)
@@ -315,6 +320,23 @@ private fun MergeBlock(vm: ParcelsViewModel, p: PendingParcel) {
     }
 }
 
+/** The part of the photo last read, to compare the digits with. */
+@Composable
+private fun ReadPart(path: String, region: LabelRegion) {
+    val image = rememberParcelImage(path, 2048) ?: return
+    val part = remember(image, region) {
+        val source = image.asAndroidBitmap()
+        val left = (region.left * source.width).toInt().coerceIn(0, source.width - 1)
+        val top = (region.top * source.height).toInt().coerceIn(0, source.height - 1)
+        Bitmap.createBitmap(
+            source, left, top,
+            ((region.right - region.left) * source.width).toInt().coerceIn(1, source.width - left),
+            ((region.bottom - region.top) * source.height).toInt().coerceIn(1, source.height - top),
+        ).asImageBitmap()
+    }
+    Image(part, contentDescription = "Part of the label that was read", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(96.dp))
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DocketBlock(vm: ParcelsViewModel, p: PendingParcel, onOpenOrder: (Long) -> Unit) {
@@ -322,8 +344,8 @@ private fun DocketBlock(vm: ParcelsViewModel, p: PendingParcel, onOpenOrder: (Lo
     val id = p.parcel.id
     var docket by remember(id) { mutableStateOf(p.parcel.docket) }
     var other by remember(id) { mutableStateOf(p.parcel.courier.isNotBlank() && p.parcel.courier !in ParcelLabel.couriers) }
-    // A number filled in by the reader arrives after the screen opened.
-    LaunchedEffect(p.parcel.isRead) { if (docket.isEmpty()) docket = p.parcel.docket }
+    // A number filled in by the reader arrives after the screen opened. A typed one is left as it is in the box.
+    LaunchedEffect(p.parcel.docket, p.parcel.typed) { if (!p.parcel.typed) docket = p.parcel.docket }
     var discard by remember { mutableStateOf(false) }
     val clearer = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.addClearerPhoto(id, readPickedPhoto(context, uri))
@@ -340,6 +362,7 @@ private fun DocketBlock(vm: ParcelsViewModel, p: PendingParcel, onOpenOrder: (Lo
             var name by remember(id) { mutableStateOf(p.parcel.courier.takeIf { it !in ParcelLabel.couriers }.orEmpty()) }
             Field("Courier name", name, { name = it; vm.setCourier(id, it) })
         }
+        vm.readParts[id]?.let { (path, region) -> ReadPart(path, region) }
         Field("Docket number", docket, {
             docket = ParcelLabel.clean(it)
             vm.setDocket(id, docket)
@@ -353,11 +376,14 @@ private fun DocketBlock(vm: ParcelsViewModel, p: PendingParcel, onOpenOrder: (Lo
         }
         if (p.conflict) {
             Message("bad", "Neither is filled in. Look at the label and choose.")
-            listOf("Barcode" to p.parcel.barcodeValue, "Text" to p.parcel.textValue).forEach { (kind, value) ->
-                OutlinedButton(onClick = { docket = value; vm.setDocket(id, value) }, modifier = Modifier.fillMaxWidth()) { Text("$kind: $value") }
-            }
         } else if (p.parcel.isRead && p.parcel.docket.isEmpty()) {
-            Message("bad", "The number could not be read. Type it from the parcel, or add a clearer photo.")
+            if (p.choices.isNotEmpty()) Message("warn", "No barcode confirms this number. Compare it with the label before using it.")
+            else Message("bad", "The number could not be read. Zoom to it and read again, type it, or add a clearer photo.")
+        }
+        p.choices.forEach { (value, source) ->
+            OutlinedButton(onClick = { docket = value; vm.setDocket(id, value) }, modifier = Modifier.fillMaxWidth()) { Text("$source: $value") }
+        }
+        if (p.parcel.isRead && p.parcel.docket.isEmpty()) {
             OutlinedButton(onClick = { clearer.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Add a clearer photo") }
         }
         ParcelLabel.formatNote(p.parcel.courier, p.parcel.docket)?.let { Message("warn", it) }

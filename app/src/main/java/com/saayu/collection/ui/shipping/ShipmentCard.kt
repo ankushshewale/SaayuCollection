@@ -98,7 +98,7 @@ fun ShipmentCard(orderId: Long, changes: Any, customerMobile: String) {
             }
             if (s.sameParcel.isNotEmpty()) Message("plain", "Same parcel as order ${s.sameParcel.joinToString(", ") { "#$it" }}.")
             Button(onClick = { tracking = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Track shipment", fontWeight = FontWeight.SemiBold) }
-            OutlinedButton(onClick = { reshare = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Reshare with customer", fontWeight = FontWeight.SemiBold) }
+            OutlinedButton(onClick = { reshare = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Reshare tracking", fontWeight = FontWeight.SemiBold) }
             if (s.canFix) TextButton(onClick = { fixing = true }, modifier = Modifier.fillMaxWidth()) { Text("Correct docket or undo shipped") }
             if (s.history.isNotEmpty()) {
                 Text("History", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)

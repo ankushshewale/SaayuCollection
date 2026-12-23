@@ -269,10 +269,9 @@ button.thumb{padding:0}
 .scand img,.scand .nothumb{width:48px;height:60px;border-radius:8px;object-fit:cover;background:#EFE5EA;flex:none}
 .sbar{height:6px;border-radius:3px;background:var(--line2);margin-top:6px;overflow:hidden}.sbar i{display:block;height:100%;background:var(--plum)}
 .slink{justify-content:flex-start;font-size:13px;height:32px}
-.sview{position:relative;overflow:hidden;height:calc(100vh - 290px);min-height:360px;border-radius:12px;background:#EFE5EA;touch-action:none}
+.sview{position:relative;overflow:hidden;height:calc(100vh - 340px);min-height:340px;border-radius:12px;background:#EFE5EA;touch-action:none}
 .sview.short{height:260px;min-height:0}
 .sin{width:100%;height:100%}.sin img{width:100%;height:100%;object-fit:contain;user-select:none}
-.scrop{position:absolute;border:2px solid var(--plum);background:rgba(122,31,75,.12);pointer-events:none}
 .stools{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
 .stools button{font:inherit;font-size:13px;font-weight:600;border:1px solid #D9CBD2;background:#fff;border-radius:14px;height:28px;padding:0 12px;cursor:pointer;color:var(--ink)}
 .sthumb{width:56px;height:70px;border-radius:8px;object-fit:cover;background:#EFE5EA}

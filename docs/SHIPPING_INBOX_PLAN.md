@@ -9,6 +9,9 @@ Separate from the Saree Inbox. Design: `docs/mockups/shipping_inbox_review.html`
 - Only orders where `OrderRules.canShip` is true are offered. A person confirms every parcel; an order is preselected only when it is the single possible one and name/PIN plus phone match.
 - Combined parcel: same customer, delivery name, mobile, address, PIN and wholesaler, checked again inside the confirm transaction; all orders save or none.
 - Confirm refuses when the order, its address or the parcel changed since it was shown.
+- A docket is filled in only when a barcode backs it: the same number printed ("High"), or a barcode alone that fits the courier ("Check: barcode only"). Printed text alone, a failed India Post check digit and any disagreement are offered as taps. Phone numbers, the owner's number and the lines after "From" are never offered.
+- "Read number from this view" reads the stored photo's part in view. It never replaces a typed docket, changes nothing when it finds nothing, and never confirms.
+- Reshare tracking only reads the saved order: any number of times, photo off by default, nothing recorded.
 - Docket numbers are text (leading zeros kept). A docket already on a shipped order cannot be confirmed.
 - Correct and undo only while Shipped, with a reason, kept in `shipment_event`. Nothing is sent to the customer. Undo clears shipped and expected dates; shipping again sets new ones.
 - No photo can be added to an order that is already shipped.

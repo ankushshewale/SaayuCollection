@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import com.saayu.collection.domain.LabelRead
+import com.saayu.collection.domain.LabelRegion
 import com.saayu.collection.domain.ParcelLabel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -34,6 +35,7 @@ class ShippingServiceTest {
 
     /** What the fake reader "sees" in the next photos. */
     private var label = LabelRead(emptyList(), "")
+    private var area = LabelRead(emptyList(), "")
     private var wholesaler = 0L
     private var saree = 0L
     private var customer = 0L
@@ -47,7 +49,7 @@ class ShippingServiceTest {
         orders = OrderService(db, CartStore(db.cartDao(), db.sareeDao()))
         inbox = InboxService(db, photos, videos, SareeService(db, photos, videos))
         store = ParcelStore(context)
-        shipping = ShippingService(db, orders, store, inbox, { label })
+        shipping = ShippingService(db, orders, store, inbox, { _, region -> if (region == null) label else area }, { "9000007777" })
         wholesaler = db.wholesalerDao().insert(Wholesaler(name = "Demo Wholesaler", deliveryDays = 7))
         saree = db.sareeDao().insert(Saree(wholesalerId = wholesaler, name = "Demo Silk", wholesalePrice = 500, margin = 100))
         customer = db.customerDao().insert(Customer(name = "Meera Example", mobile = "9000000002"))
@@ -252,5 +254,72 @@ class ShippingServiceTest {
         inbox.keepAsNewDraft(share)
         shipping.sweepShares()
         assertNull(store.shareOriginal(share, store.hash(bytes)))
+    }
+
+    private val whole = LabelRegion(0f, 0f, 1f, 1f)
+    private suspend fun reread(id: Long, read: LabelRead): ShippingResult {
+        area = read
+        return shipping.reread(id, db.shippingDao().photosOf(id).first().id, whole)
+    }
+    private suspend fun now(id: Long) = shipping.board().parcel(id)!!
+
+    @Test fun aPrintedNumberAloneWaitsForATap() = runBlocking {
+        val id = parcel(LabelRead(emptyList(), "SHREE ANJANI COURIER\n1000000017\nFrom\nsaayu\n9000008888"))
+        assertEquals("", now(id).parcel.docket)
+        assertEquals(listOf("1000000017" to "Text"), now(id).choices)
+        shipping.setDocket(id, "1000000017")
+        assertEquals("Entered or chosen by you", now(id).confidence.label)
+    }
+
+    @Test fun theOwnersNumberIsNeverOffered() = runBlocking {
+        val id = parcel(LabelRead(emptyList(), "9000007777"))
+        assertTrue(now(id).choices.isEmpty())
+    }
+
+    @Test fun readingThePartInViewFillsFromABarcodeAndNeverReplacesTypedText() = runBlocking {
+        val id = parcel(LabelRead(emptyList(), ""))
+        val found = LabelRead(listOf("1000000017"), "SHREE ANJANI COURIER\n1000000017")
+        assertTrue(reread(id, found) is ShippingResult.Ok)
+        assertEquals("1000000017", now(id).parcel.docket)
+        assertEquals("ok", now(id).confidence.level)
+        assertEquals(ParcelLabel.ANJANI, now(id).parcel.courier)
+        shipping.setDocket(id, "1000000099")
+        reread(id, found)
+        assertEquals("1000000099", now(id).parcel.docket)
+        assertEquals(listOf("1000000017" to "Barcode and text"), now(id).choices)
+    }
+
+    @Test fun nothingFoundInTheViewLeavesEverythingAsItWas() = runBlocking {
+        val id = parcel()
+        val before = db.shippingDao().parcel(id)
+        assertTrue(refused(reread(id, LabelRead(emptyList(), "MARKET AREA"))).contains("No number"))
+        assertEquals(before, db.shippingDao().parcel(id))
+    }
+
+    @Test fun aDifferentNumberInTheViewLeavesBothToChoose() = runBlocking {
+        val id = parcel()
+        reread(id, LabelRead(listOf("1000000025"), "1000000025"))
+        assertEquals("", now(id).parcel.docket)
+        assertEquals(setOf("1000000017", "1000000025"), now(id).choices.map { it.first }.toSet())
+        // Reading the same number again keeps it sure.
+        val other = parcel()
+        reread(other, LabelRead(emptyList(), "1000000017"))
+        assertEquals("ok", now(other).confidence.level)
+    }
+
+    @Test fun trackingCanBeResharedAnyNumberOfTimesAndChangesNothing() = runBlocking {
+        val order = readyOrder()
+        val id = parcel()
+        confirm(id, pick(order))
+        shipping.correctDocket(order, "1000000025", "misread", "Phone")
+        val saved = db.orderDao().get(order)
+        val history = db.shippingDao().events(order)
+        val messages = (1..3).map { shipping.shipment(order)!!.message }
+        assertEquals(1, messages.distinct().size)
+        assertTrue(messages.first().contains("1000000025"))
+        assertTrue(messages.first().contains("?awb=1000000025"))
+        assertTrue(!messages.first().contains("1000000017"))
+        assertEquals(saved, db.orderDao().get(order))
+        assertEquals(history, db.shippingDao().events(order))
     }
 }

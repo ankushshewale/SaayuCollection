@@ -36,7 +36,7 @@ class ShippingApiTest {
         val videos = VideoStore(context)
         val orders = OrderService(db, CartStore(db.cartDao(), db.sareeDao()))
         val inbox = InboxService(db, photos, videos, SareeService(db, photos, videos))
-        shipping = ShippingService(db, orders, ParcelStore(context), inbox, {
+        shipping = ShippingService(db, orders, ParcelStore(context), inbox, { _, _ ->
             LabelRead(listOf("1000000017"), "SHREE ANJANI COURIER\n1000000017\nMeera Example 9000000002 422999")
         })
         app = WebApp({ null }, handlers = listOf(OrdersApi(orders, photos, shipping), ShippingApi(shipping, db.shippingDao(), db.inboxDao())))
@@ -119,5 +119,13 @@ class ShippingApiTest {
     @Test fun theOrdersShipRouteRecordsHistory() {
         assertEquals(200, post("/api/orders/$order/ship", JSONObject().put("courier", "DTDC").put("tracking", "D2")).status)
         assertTrue(obj(call("GET", "/api/shipping/order/$order")).getJSONObject("shipment").getString("history").contains("by hand"))
+    }
+
+    @Test fun thePartInViewIsReadThroughTheLaptop() = runBlocking {
+        val id = upload()
+        val photo = obj(call("GET", "/api/shipping")).getJSONArray("pending").getJSONObject(0).getJSONArray("photos").getLong(0)
+        val body = JSONObject().put("photo", photo).put("left", 0).put("top", 0).put("right", 1).put("bottom", 0.5)
+        assertEquals(200, post("/api/shipping/parcel/$id/reread", body).status)
+        assertEquals(400, post("/api/shipping/parcel/$id/reread", body.put("right", 0)).status)
     }
 }

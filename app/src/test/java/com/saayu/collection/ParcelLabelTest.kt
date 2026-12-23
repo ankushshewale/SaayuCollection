@@ -1,6 +1,7 @@
 package com.saayu.collection
 
 import com.saayu.collection.domain.LabelRead
+import com.saayu.collection.domain.LabelRegion
 import com.saayu.collection.domain.MatchOrder
 import com.saayu.collection.domain.ParcelLabel
 import com.saayu.collection.domain.ParcelMatch
@@ -87,5 +88,74 @@ class ParcelLabelTest {
 
     @Test fun aBarcodeAloneThatDoesNotFitTheCourierIsNotFilledIn() {
         assertEquals("", facts(listOf("10000025"), "SHREE ANJANI COURIER").docket)
+    }
+
+    private val anjani = "SHREE\nANJNI\nCOURIER SERVICES (P) LTD.\nA/C\n1000000017\nMARKET AREA\nPH: 9000000009"
+    private val address = "Name: Asha Testwala\nMobile: 9000000001\nPin code: 411999\nFrom - saayu's\ncollection\n9000008888"
+
+    @Test fun theSendersNumberNeverStopsTheDocketBeingOffered() {
+        val f = facts(emptyList(), "$anjani\n$address")
+        assertEquals("1000000017", f.textValue)
+        assertEquals("", f.docket)
+        assertEquals(ParcelLabel.ANJANI, f.courier)
+    }
+
+    @Test fun aBarcodeWithThePrintedNumberIsFilledInDespiteOtherNumbers() {
+        val f = facts(listOf("1000000017"), "$anjani\n$address")
+        assertEquals("1000000017", f.docket)
+        assertEquals("1000000017", f.textValue)
+    }
+
+    @Test fun whatIsPrintedBesideTheBarcodeWinsOverOtherNumbers() {
+        val f = ParcelLabel.facts(LabelRead(emptyList(), "1000000017\n9000008888", listOf("1000000017")), emptySet())
+        assertEquals("1000000017", f.textValue)
+        assertEquals("", f.docket)
+    }
+
+    @Test fun aLogoOrTheCourierLineAloneDoesNotNameTheCourier() {
+        assertEquals("", facts(emptyList(), "SHREE MARUTI COURIER SERVICES").courier)
+        assertEquals("", facts(emptyList(), "Name: Anjan Das").courier)
+    }
+
+    @Test fun aFailedIndiaPostCheckDigitIsOfferedNotFilledIn() {
+        val good = facts(listOf("EE123456785IN"), "EE123456785IN")
+        assertEquals("EE123456785IN", good.docket)
+        assertEquals(ParcelLabel.INDIA_POST, good.courier)
+        val bad = facts(listOf("EE123456789IN"), "EE123456789IN")
+        assertEquals("", bad.docket)
+        assertEquals("EE123456789IN", bad.barcodeValue)
+        assertEquals("", facts(listOf("EE123456789IN"), "").docket)
+    }
+
+    @Test fun aBarcodeAloneThatFitsIsFilledInAndLeadingZerosStay() {
+        val f = facts(listOf("0000000017"), "SHREE ANJANI")
+        assertEquals("0000000017", f.docket)
+        assertEquals("", f.textValue)
+    }
+
+    @Test fun theChosenCourierDecidesWhatCanBeADocket() {
+        assertEquals("", ParcelLabel.facts(LabelRead(listOf("1000000017"), "1000000017"), emptySet(), "DTDC").docket)
+        assertEquals("", ParcelLabel.facts(LabelRead(emptyList(), "1000000017"), emptySet(), ParcelLabel.INDIA_POST).textValue)
+    }
+
+    @Test fun thePartInViewIsFoundWhenZoomedMovedAndTurned() {
+        fun show(r: LabelRegion) = listOf(r.left, r.top, r.right, r.bottom).map { "%.3f".format(it) }
+        fun view(scale: Float, turns: Int, dx: Float = 0f, dy: Float = 0f) = show(LabelRegion.visible(200f, 200f, 100f, 200f, scale, turns, dx, dy)!!)
+        val all = show(LabelRegion(0f, 0f, 1f, 1f))
+        assertEquals(all, view(1f, 0))
+        // Twice as large: the middle half of the height, and all of the width of the tall photo.
+        assertEquals(show(LabelRegion(0f, 0.25f, 1f, 0.75f)), view(2f, 0))
+        // Dragged down, so more of the top is seen.
+        assertEquals(show(LabelRegion(0f, 0f, 1f, 0.5f)), view(2f, 0, dy = 100f))
+        // A quarter turn clockwise puts the photo's top on the right; dragging left shows it.
+        assertEquals(show(LabelRegion(0f, 0f, 1f, 0.5f)), view(2f, 1, dx = -100f))
+        assertNull(LabelRegion.visible(200f, 200f, 100f, 200f, 4f, 0, 2000f, 0f))
+    }
+
+    @Test fun aZeroReadAsTheLetterOIsOnlyOffered() {
+        val f = facts(emptyList(), "SHREE ANJANI\n1OO0O0OO33")
+        assertEquals("", f.docket)
+        assertEquals("1000000033", f.textValue)
+        assertEquals("", facts(emptyList(), "SHREE ANJANI\nOOOOOOOOOO").textValue)
     }
 }

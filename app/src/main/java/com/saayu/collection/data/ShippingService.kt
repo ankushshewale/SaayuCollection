@@ -3,6 +3,7 @@ package com.saayu.collection.data
 import androidx.room.withTransaction
 import com.saayu.collection.domain.Candidate
 import com.saayu.collection.domain.LabelRead
+import com.saayu.collection.domain.LabelRegion
 import com.saayu.collection.domain.MatchOrder
 import com.saayu.collection.domain.OrderRules
 import com.saayu.collection.domain.ParcelLabel
@@ -22,9 +23,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Reads the barcode and printed text of a label photo, on the phone. */
+/** Reads the barcode and printed text of a label photo, on the phone; all of it, or only [region]. */
 fun interface LabelReader {
-    suspend fun read(file: File): LabelRead
+    suspend fun read(file: File, region: LabelRegion?): LabelRead
 }
 
 /** An order that can be shipped now, as the review shows it. [key] must be the same at confirm time. */
@@ -47,19 +48,36 @@ data class PendingParcel(
     /** An earlier pending parcel with the same docket, when the person has not said yet whether it is the same one. */
     val sameAs: Long?,
 ) {
+    private val fromBarcode get() = ParcelLabel.values(parcel.barcodeValue)
+    private val fromText get() = ParcelLabel.values(parcel.textValue)
+
+    /** Both sources read something, and nothing in common. */
+    private val sourcesDiffer get() = fromBarcode.isNotEmpty() && fromText.isNotEmpty() && fromBarcode.none { it in fromText }
+
+    /** Numbers that were read and are not the docket in the box, each with where it was read. One tap uses it. */
+    val choices: List<Pair<String, String>>
+        get() = (fromBarcode + fromText).distinct().filter { it != parcel.docket }.map { value ->
+            value to when {
+                value in fromBarcode && value in fromText -> "Barcode and text"
+                value in fromBarcode -> "Barcode"
+                else -> "Text"
+            }
+        }
+
     val confidence: Confidence get() = parcel.run {
         when {
             !isRead -> Confidence("warn", "Not read yet")
-            docket.isEmpty() && !typed && barcodeValue.isNotEmpty() && textValue.isNotEmpty() && barcodeValue != textValue ->
-                Confidence("bad", "Barcode and text disagree")
+            docket.isEmpty() && !typed && sourcesDiffer -> Confidence("bad", "Barcode and text disagree")
+            docket.isEmpty() && !typed && choices.isNotEmpty() -> Confidence("warn", "Tap a number to use it")
             docket.isEmpty() -> Confidence("bad", "Could not read")
             typed -> Confidence("warn", "Entered or chosen by you")
-            barcodeValue == docket && textValue == docket -> Confidence("ok", "High: barcode and text agree")
-            barcodeValue == docket -> Confidence("warn", "Medium: barcode only")
-            else -> Confidence("warn", "Check: text only")
+            docket in fromBarcode && docket in fromText -> Confidence("ok", "High: barcode and text agree")
+            docket in fromBarcode -> Confidence("warn", "Check: barcode only")
+            else -> Confidence("warn", "Check the number")
         }
     }
     val conflict: Boolean get() = confidence.label == "Barcode and text disagree"
+    val disagreed: Boolean get() = sourcesDiffer
 }
 
 /** What one confirm sends: the chosen orders with the [ReadyOrder.key] each had when it was shown. */
@@ -83,7 +101,7 @@ data class ShippingBoard(
         if (picks.any { it !in ids }) add("bad" to "This order does not match the name, phone or PIN on the label.")
         if (picks.size > 1) add("warn" to "Combined parcel: orders ${picks.joinToString(" and ") { "#$it" }}, one docket, one photo.")
         else if (p.candidates.size > 1) add("warn" to "${p.candidates.size} ready orders match this label. Check the saree and colour.")
-        if (p.parcel.barcodeValue.isNotEmpty() && p.parcel.textValue.isNotEmpty() && p.parcel.barcodeValue != p.parcel.textValue && p.parcel.docket.isNotEmpty()) {
+        if (p.disagreed && p.parcel.docket.isNotEmpty()) {
             add("warn" to "Barcode and text disagreed; you chose the docket.")
         } else if (p.parcel.typed) add("warn" to "You entered the docket. Compare it with the photo.")
         if (p.parcel.labelText.isBlank() && p.parcel.isRead) add("warn" to "The label text could not be read. Check the order against the photo.")
@@ -130,6 +148,7 @@ class ShippingService(
     val store: ParcelStore,
     private val inbox: InboxService,
     private val reader: LabelReader,
+    private val ownMobile: () -> String = { "" },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val dao = db.shippingDao()
@@ -214,9 +233,9 @@ class ShippingService(
     private suspend fun read(id: Long) {
         val photos = dao.photosOf(id)
         val phones = knownPhones()
-        val reads = photos.map { photo -> runCatching { reader.read(store.file(photo.filePath)) }.getOrDefault(LabelRead(emptyList(), "")) }
-        val all = LabelRead(reads.flatMap { it.barcodes }, reads.joinToString("\n") { it.text }.trim())
-        val facts = ParcelLabel.facts(all, phones)
+        val reads = photos.map { readPhoto(it, null) }
+        val all = LabelRead(reads.flatMap { it.barcodes }, reads.joinToString("\n") { it.text }.trim(), reads.flatMap { it.beside })
+        val facts = ParcelLabel.facts(all, phones, dao.parcel(id)?.courier.orEmpty())
         db.withTransaction {
             val p = pending(id) ?: return@withTransaction
             touch(
@@ -228,8 +247,48 @@ class ShippingService(
         }
     }
 
+    private suspend fun readPhoto(photo: ParcelPhoto, region: LabelRegion?): LabelRead =
+        runCatching { reader.read(store.file(photo.filePath), region) }.getOrDefault(LabelRead(emptyList(), ""))
+
+    /**
+     * Reads only the part of a photo the person is looking at. A typed or chosen docket is never replaced,
+     * nothing found leaves everything as it was, and a different number leaves both to choose from.
+     */
+    suspend fun reread(parcelId: Long, photoId: Long, region: LabelRegion): ShippingResult {
+        val photo = dao.photosOf(parcelId).firstOrNull { it.id == photoId } ?: return gone
+        val read = readPhoto(photo, region)
+        val phones = knownPhones()
+        return db.withTransaction {
+            val p = pending(parcelId) ?: return@withTransaction gone
+            val facts = ParcelLabel.facts(read, phones, p.courier)
+            var barcodes = ParcelLabel.values(facts.barcodeValue)
+            var texts = ParcelLabel.values(facts.textValue)
+            if (barcodes.isEmpty() && texts.isEmpty()) {
+                return@withTransaction ShippingResult.Refused("No number found in this view. Zoom closer or type it.")
+            }
+            val docket = when {
+                p.typed -> p.docket
+                facts.docket.isEmpty() -> p.docket
+                p.docket.isEmpty() || p.docket == facts.docket -> facts.docket
+                else -> "".also { if (p.docket !in barcodes) texts = texts + p.docket }
+            }
+            // What was read before still counts for the number that stays.
+            if (docket.isNotEmpty() && docket == p.docket) {
+                if (docket in ParcelLabel.values(p.barcodeValue)) barcodes = (barcodes + docket).distinct()
+                if (docket in ParcelLabel.values(p.textValue)) texts = (texts + docket).distinct()
+            }
+            touch(
+                p.copy(
+                    isRead = true, courier = p.courier.ifBlank { facts.courier }, docket = docket,
+                    barcodeValue = barcodes.joinToString(" "), textValue = texts.joinToString(" "),
+                ),
+            )
+            ShippingResult.Ok()
+        }
+    }
+
     private suspend fun knownPhones(): Set<String> =
-        (db.customerDao().getAll().map { it.mobile } + db.orderDao().getAll().map { it.shipMobile } + db.wholesalerDao().getActive().map { it.whatsappNumber })
+        (listOf(ownMobile()) + db.customerDao().getAll().map { it.mobile } + db.orderDao().getAll().map { it.shipMobile } + db.wholesalerDao().getActive().map { it.whatsappNumber })
             .map { it.filter(Char::isDigit).takeLast(10) }.filter { it.length == 10 }.toSet()
 
     // ----- what the screens show -----
