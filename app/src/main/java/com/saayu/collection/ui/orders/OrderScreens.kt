@@ -704,7 +704,7 @@ fun OrderDetailScreen(
             return@Scaffold
         }
         Column(
-            Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
+            Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             stateBanner(d)?.let { (text, bg, fg) -> Banner(text, bg, fg) }

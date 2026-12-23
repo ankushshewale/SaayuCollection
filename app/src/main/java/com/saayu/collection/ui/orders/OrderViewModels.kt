@@ -153,6 +153,10 @@ data class OrderDetail(
     /** "Silk saree", or "2 sarees (Silk, Cotton)" for messages to the customer. */
     val itemsPhrase: String get() = OrderRules.itemsPhrase(items.mapNotNull { it.saree?.name }.ifEmpty { listOfNotNull(saree?.name) })
 
+    /** Name and quantity of each line, for the shipment message. */
+    val messageItems: List<Pair<String, Int>> get() = items.map { it.saree?.name.orEmpty() to it.item.quantity }
+        .ifEmpty { listOfNotNull(saree?.name).map { it to 1 } }
+
     /** Names with quantity for short labels, such as "Silk x2, Cotton". */
     val itemsShort: String get() = items.mapNotNull { r -> r.saree?.name?.let { if (r.item.quantity > 1) "$it x${r.item.quantity}" else it } }
         .ifEmpty { listOfNotNull(saree?.name) }.joinToString(", ")

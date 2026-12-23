@@ -164,9 +164,53 @@ object OrderRules {
         note = (if (sentOn != null) "Sent to you on $sentOn. " else "") + "Please ship it soon and share the courier and tracking number.",
     )
 
-    fun shippedMessage(customerName: String, items: String, courier: String, tracking: String, expected: String): String =
-        "Hi ${customerName.trim().substringBefore(' ')}! Your $items has been shipped by $courier. " +
-            "Tracking number: $tracking. Expected delivery by $expected."
+    /**
+     * The customer's message about a shipped order, the same on the phone, the laptop and when shared again.
+     * [items] are the order lines as name and quantity. Up to three sarees are all named; for more, the first two
+     * products are listed with their quantities and the rest counted. A detail with no value is left out.
+     */
+    fun shippedMessage(customerName: String, items: List<Pair<String, Int>>, courier: String, tracking: String, expected: String): String {
+        // The same product in two colors is one entry, in the order the products first appear.
+        val products = LinkedHashMap<String, Pair<String, Int>>()
+        items.forEach { (name, quantity) ->
+            val shown = name.trim().ifEmpty { "Saree" }
+            val key = shown.lowercase()
+            val before = products[key]
+            products[key] = (before?.first ?: shown) to (before?.second ?: 0) + quantity.coerceAtLeast(1)
+        }
+        val total = products.values.sumOf { it.second }
+        val first = customerName.trim().substringBefore(' ')
+        val hello = if (first.isEmpty()) "Hi!" else "Hi $first!"
+        val by = courier.trim().takeIf { it.isNotEmpty() && !it.equals("Other", ignoreCase = true) }?.let { " by $it" }.orEmpty()
+        val one = products.values.singleOrNull()?.first
+        val opening = when {
+            total == 0 -> "$hello Your order has been shipped$by."
+            total == 1 && one != null -> {
+                val word = if (Regex("(?i)\\b(saree|sari)$").containsMatchIn(one)) "" else " saree"
+                "$hello Your $one$word has been shipped$by."
+            }
+            total <= 3 -> "$hello Your $total sarees (" +
+                products.values.joinToString(", ") { (name, q) -> if (q > 1) "$name \u00D7$q" else name } + ") have been shipped$by."
+            else -> {
+                val listed = products.values.take(2)
+                val more = total - listed.sumOf { it.second }
+                "$hello Your order of $total sarees has been shipped$by.\n\n" +
+                    (listed.map { (name, q) -> "\u2022 $name \u00D7$q" } +
+                        listOfNotNull(if (more > 0) "\u2022 + $more more ${if (more == 1) "saree" else "sarees"}" else null)).joinToString("\n")
+            }
+        }
+        val number = tracking.trim()
+        val details = listOfNotNull(
+            number.takeIf { it.isNotEmpty() }?.let { "*Tracking number:* $it" },
+            expected.trim().takeIf { it.isNotEmpty() && it != "-" }?.let { "*Expected delivery:* $it" },
+        ).joinToString("\n")
+        val link = if (number.isEmpty()) null else ParcelLabel.trackingUrl(courier, number)?.let {
+            // India Post has no link to one parcel, so its page is where the number is typed.
+            val label = if (courier.trim() == ParcelLabel.INDIA_POST) "*Track here* (enter the tracking number):" else "*Track here:*"
+            "$label\n$it"
+        }
+        return listOfNotNull(opening, details.ifEmpty { null }, link).joinToString("\n\n")
+    }
 
     fun reminderMessage(customerName: String, items: String, remaining: Int): String =
         "Hi ${customerName.trim().substringBefore(' ')}! A gentle reminder: ${Pricing.rupees(remaining)} is pending for your $items. " +

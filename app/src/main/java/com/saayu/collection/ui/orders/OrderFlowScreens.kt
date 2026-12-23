@@ -264,7 +264,7 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit, onOpen
     val couriers = listOf("India Post", "Shree Anjani Courier")
     val expected = (detail?.order?.expectedAt ?: detail?.let { OrderRules.expectedAt(System.currentTimeMillis(), it.wholesaler?.deliveryDays ?: 6) })?.let { formatDay(it) } ?: "-"
     val customerMessage = detail?.let {
-        OrderRules.shippedMessage(it.customer?.name.orEmpty(), it.itemsPhrase, courier.ifBlank { "the courier" }, tracking.ifBlank { "..." }, expected)
+        OrderRules.shippedMessage(it.customer?.name.orEmpty(), it.messageItems, courier, tracking, expected)
     }.orEmpty()
 
     Scaffold(

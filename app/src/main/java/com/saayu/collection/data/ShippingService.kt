@@ -491,8 +491,8 @@ class ShippingService(
         val d = orderService.full(orderId) ?: return null
         val url = ParcelLabel.trackingUrl(o.courier, o.trackingNumber)
         val days = d.wholesaler?.deliveryDays ?: 6
-        val expected = SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(o.expectedAt ?: OrderRules.expectedAt(o.shippedAt ?: now(), days)))
-        val message = orderService.shippedMessage(d, o.courier, o.trackingNumber, expected) + (url?.let { "\nTrack here: $it" } ?: "")
+        val expected = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(o.expectedAt ?: OrderRules.expectedAt(o.shippedAt ?: now(), days)))
+        val message = orderService.shippedMessage(d, o.courier, o.trackingNumber, expected)
         return Shipment(
             o.courier, o.trackingNumber, url,
             link?.let { dao.photosOf(it.parcelId) }.orEmpty(),
