@@ -184,6 +184,12 @@ object DemoData {
         }
         // Cancelled.
         order(meera, listOf(Line(7, "Orange")), OrderStatus.CANCELLED, 0, 6)
+        // More ready to ship, for trying parcel labels: two for one customer at one address, and two single ones.
+        listOf(meera to Line(3, "Green"), meera to Line(4, "Grey"), priya to Line(2, "Teal"), kavita to Line(3, "Magenta")).forEach { (who, line) ->
+            val spec = specs[line.saree]
+            val id = order(who, listOf(line), OrderStatus.CONFIRMED, spec.wholesale + spec.margin, 3) { it.copy(sentToWholesalerAt = now - 2 * DAY) }
+            paidToWholesaler(id, spec.wholesale, 1)
+        }
     }
 
     /** Draws a made-up saree photo: folded saree with a zari border and tassels on a woven mat, and a blouse piece. */

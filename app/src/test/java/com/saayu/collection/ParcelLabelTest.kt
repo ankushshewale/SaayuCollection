@@ -78,4 +78,14 @@ class ParcelLabelTest {
             assertEquals(line, "Phone and PIN match", ParcelMatch.candidates(line, listOf(meera)).single().why)
         }
     }
+
+    @Test fun aShortMisreadBarcodeIsNotConfirmedByALongerNumber() {
+        val f = facts(listOf("10000000"), "SHREE ANJANI COURIER\n1000000083")
+        assertEquals("", f.docket)
+        assertEquals("1000000083", f.textValue)
+    }
+
+    @Test fun aBarcodeAloneThatDoesNotFitTheCourierIsNotFilledIn() {
+        assertEquals("", facts(listOf("10000025"), "SHREE ANJANI COURIER").docket)
+    }
 }

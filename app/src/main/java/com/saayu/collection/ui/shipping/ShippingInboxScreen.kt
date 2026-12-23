@@ -268,10 +268,11 @@ private fun ReviewPage(vm: ParcelsViewModel, board: ShippingBoard, p: PendingPar
                 }
                 2 -> OrderBlock(vm, board, p)
                 else -> {
+                    // Why the button below is off comes first, where it can be seen.
+                    if (blocker != null) Message("bad", blocker)
                     Warnings(board, p, picks)
                     Facts(board, p, picks)
                     if (photo != null) LabelViewer(photo, 230.dp)
-                    if (blocker != null) Message("warn", blocker)
                 }
             }
         }

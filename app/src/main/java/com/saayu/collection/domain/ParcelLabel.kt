@@ -36,15 +36,18 @@ object ParcelLabel {
                 if (!phoneWords.containsMatchIn(line)) tenDigits.findAll(line).forEach { add(it.value) }
             }
         }.filter { it !in knownPhones }.distinct()
-        val joined = upper.filter { it.isLetterOrDigit() }
+        // The barcode's number also counts as printed when the whole of it is there, in groups or not. A part of a
+        // longer number never does: a misread barcode must not look confirmed by the text.
+        val printed = barcode != null && barcode.length >= 8 &&
+            Regex("(?<![A-Z0-9])" + barcode.toList().joinToString("[ -]?") + "(?![A-Z0-9])").containsMatchIn(upper)
         val text = when {
-            barcode != null && (barcode in inText || (barcode.length >= 8 && barcode in joined)) -> barcode
+            barcode != null && (barcode in inText || printed) -> barcode
             // Several numbers that could be a docket: none is taken on its own.
             else -> inText.singleOrNull().orEmpty()
         }
         val severalBarcodes = barcodes.count(::isDocketShape) > 1
         val disagree = barcode != null && text.isNotEmpty() && text != barcode
-        val docket = when {
+        val read1 = when {
             severalBarcodes || disagree -> ""
             barcode != null -> barcode
             else -> text
@@ -52,9 +55,12 @@ object ParcelLabel {
         val courier = when {
             "ANJANI" in upper -> ANJANI
             "INDIA POST" in upper || "SPEED POST" in upper || "INDIAPOST" in upper -> INDIA_POST
-            postArticle.matches(docket) -> INDIA_POST
+            postArticle.matches(read1) -> INDIA_POST
             else -> ""
         }
+        // A barcode alone that cannot be this courier's number is left for the person to check.
+        val unfit = text.isEmpty() && (courier == ANJANI && !anjaniDocket.matches(read1) || courier == INDIA_POST && !postArticle.matches(read1))
+        val docket = if (unfit) "" else read1
         return LabelFacts(courier, docket, barcode.orEmpty(), text)
     }
 
