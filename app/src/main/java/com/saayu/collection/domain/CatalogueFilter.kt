@@ -66,7 +66,7 @@ object CatalogueFilter {
 
     data class Filters(
         val query: String = "",
-        /** 0 is all wholesalers. This is the Catalogue's own choice, apart from the app-wide switcher. */
+        /** 0 is all wholesalers. It starts as Home's choice ([CatalogueHandoff]); changing it here leaves Home's alone. */
         val wholesalerId: Long = 0,
         val types: Set<String> = emptySet(),
         val colors: Set<String> = emptySet(),

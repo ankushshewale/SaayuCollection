@@ -782,7 +782,7 @@ fun OrderDetailScreen(
 
 private fun stateBanner(d: OrderDetail): Triple<String, Color, Color>? {
     val o = d.order
-    val soft = Color(0xFFF4EEF1)
+    val soft = Color(0xFFF6EEEF)
     return when (d.state) {
         OrderState.BALANCE_DUE -> Triple(
             "The full payment has not been received. Do not send to the wholesaler until it is paid in full.",
@@ -883,7 +883,7 @@ private fun OrderActions(
             if (other != null) {
                 OutlinedButton(
                     onClick = other.second, modifier = Modifier.weight(0.42f).height(52.dp),
-                    border = BorderStroke(1.5.dp, Color(0xFFCDB6C2)), contentPadding = PaddingValues(horizontal = 8.dp),
+                    border = BorderStroke(1.5.dp, Color(0xFFCDB6B9)), contentPadding = PaddingValues(horizontal = 8.dp),
                 ) { Text(other.first, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             }
             Button(onClick = main.second, modifier = Modifier.weight(0.58f).height(52.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {

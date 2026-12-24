@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full-colour lockup (150 x 168.75 dp) on the 288 dp splash icon canvas, inside its 192 dp circle. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/brand_lockup"
+    android:insetLeft="23.958%"
+    android:insetRight="23.958%"
+    android:insetTop="20.703%"
+    android:insetBottom="20.703%" />

@@ -328,7 +328,7 @@ fun WholesalerSwitcherSheet(onDismiss: () -> Unit, onAdd: () -> Unit, onManage: 
                 .padding(horizontal = 20.dp),
         ) {
             Text("Choose wholesaler", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("Home and Orders follow your choice.", color = Muted, fontSize = 13.sp)
+            Text("Home, Orders and Catalogue follow your choice.", color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
             SwitcherRow("All wholesalers", "$total sarees", currentId == 0L) {
                 vm.select(0L)

@@ -2,5 +2,8 @@
     <style name="Theme.SaayuCollection" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/app_background</item>
+        <!-- The system splash: the same ivory and full-colour logo whether the phone is light or dark. -->
+        <item name="android:windowSplashScreenBackground">@color/brand_ivory</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/brand_splash_icon</item>
     </style>
 </resources>

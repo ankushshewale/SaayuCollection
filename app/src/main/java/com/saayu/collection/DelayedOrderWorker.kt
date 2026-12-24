@@ -42,7 +42,7 @@ class DelayedOrderWorker(private val context: Context, params: WorkerParameters)
                 )
                 val text = "Order #${order.id}: ${customer?.name.orEmpty()}, ${saree?.name.orEmpty()}${c.orderItems.getForOrder(order.id).size.let { if (it > 1) " +${it - 1} more" else "" }}. Expected by $expected. Ask the wholesaler or courier for an update."
                 val n = NotificationCompat.Builder(context, CHANNEL)
-                    .setSmallIcon(android.R.drawable.stat_notify_error)
+                    .setSmallIcon(R.drawable.ic_stat_saayu)
                     .setContentTitle("Delayed order")
                     .setContentText(text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))

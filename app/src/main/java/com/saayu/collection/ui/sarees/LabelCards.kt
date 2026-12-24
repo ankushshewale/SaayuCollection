@@ -41,7 +41,7 @@ enum class CardStyle {
 /** One set of cards at a time: each build empties the folder. */
 internal val labelCardLock = Any()
 
-private val PLUM = Color.parseColor("#7A1F4B")
+private val PLUM = Color.parseColor("#79051C")
 private val CREAM = Color.parseColor("#FBF7F2")
 private val GRAY = Color.parseColor("#5E5E5E")
 private val INK = Color.parseColor("#2B2B2B")

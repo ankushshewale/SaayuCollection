@@ -36,6 +36,8 @@ class AppContainer(context: Context) {
 
     /** A customer chosen before the cart (from the customer screen); checkout starts with them. */
     var cartCustomerId: Long = 0L
+
+    val catalogueHandoff = com.saayu.collection.domain.CatalogueHandoff()
     val payments = database.paymentDao()
     val photos = PhotoStore(context)
     val videos = VideoStore(context)

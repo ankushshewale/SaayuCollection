@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The approved gold peacock on the middle 72 of the 108 dp adaptive canvas, which is what a mask shows,
+     so the home screen icon has the proportions of the approved burgundy square. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@mipmap/brand_launcher_foreground"
+    android:inset="16.6667%" />

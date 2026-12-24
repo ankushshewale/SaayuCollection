@@ -21,9 +21,9 @@ import kotlin.math.ceil
 
 /** Draws an invoice with the Android canvas: the simple bill as a PNG image, the classic invoice as a PDF. */
 object InvoiceRenderer {
-    private val PLUM = 0xFF7A1F4B.toInt()
-    private val PLUM_DARK = 0xFF5A1638.toInt()
-    private val SOFT = 0xFFF6EAF0.toInt()
+    private val PLUM = 0xFF79051C.toInt()
+    private val PLUM_DARK = 0xFF5A0414.toInt()
+    private val SOFT = 0xFFF9EAEC.toInt()
     private val INK = 0xFF2A2A2A.toInt()
     private val GREY = 0xFF777777.toInt()
     private val LINE = 0xFFE4E4E4.toInt()

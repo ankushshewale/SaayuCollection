@@ -1,4 +1,6 @@
 <resources>
-    <color name="app_background">#FFFBF7F4</color>
-    <color name="ic_launcher_background">#FF7A1F4B</color>
+    <!-- Brand colours. The Compose theme (ui/theme/Theme.kt) and the laptop page use the same values. -->
+    <color name="brand_burgundy">#FF79051C</color>
+    <color name="brand_ivory">#FFFBF7F4</color>
+    <color name="app_background">@color/brand_ivory</color>
 </resources>

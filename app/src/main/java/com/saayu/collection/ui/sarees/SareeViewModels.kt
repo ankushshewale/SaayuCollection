@@ -77,6 +77,11 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Called as the Catalogue comes on screen: after Home, start on the wholesaler chosen there. */
+    fun followHome() {
+        _filters.value = c.catalogueHandoff.apply(_filters.value, c.settings.currentWholesalerId.value)
+    }
+
     fun setFilters(value: CatalogueFilter.Filters) {
         _filters.value = value
     }

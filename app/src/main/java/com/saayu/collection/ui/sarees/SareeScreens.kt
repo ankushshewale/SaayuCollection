@@ -128,9 +128,10 @@ import com.saayu.collection.ui.theme.Plum
 import com.saayu.collection.ui.theme.PlumDark
 
 @Composable
-fun WholesalerChip(name: String, onClick: () -> Unit) {
+fun WholesalerChip(name: String, onClick: () -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
     Surface(
         onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(999.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -140,7 +141,12 @@ fun WholesalerChip(name: String, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.Storefront, contentDescription = null, tint = Plum, modifier = Modifier.height(16.dp))
-            Text(" $name", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                " $name", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                // Full width: the arrow goes to the far end.
+                modifier = if (fill) Modifier.weight(1f) else Modifier,
+            )
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Muted)
         }
     }
@@ -159,6 +165,8 @@ fun SareesScreen(
     onOpenInbox: () -> Unit = {},
 ) {
     val vm = appViewModel { SareesViewModel(it) }
+    // Before the list is read, so it never shows another wholesaler's sarees first.
+    remember(vm) { vm.followHome() }
     val sarees by vm.sarees.collectAsStateWithLifecycle()
     val filters by vm.filters.collectAsStateWithLifecycle()
     val items by vm.items.collectAsStateWithLifecycle()
@@ -440,7 +448,7 @@ private fun SareeRow(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) Color(0xFFFBF1F6) else MaterialTheme.colorScheme.surface,
+        color = if (selected) Color(0xFFFCF1F2) else MaterialTheme.colorScheme.surface,
         border = if (selected) BorderStroke(2.dp, Plum) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -483,7 +491,7 @@ private fun SareeGridCard(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) Color(0xFFFBF1F6) else MaterialTheme.colorScheme.surface,
+        color = if (selected) Color(0xFFFCF1F2) else MaterialTheme.colorScheme.surface,
         border = if (selected) BorderStroke(2.dp, Plum) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),

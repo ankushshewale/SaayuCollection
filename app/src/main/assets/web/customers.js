@@ -96,7 +96,7 @@ const readAddr = (el, p = '') => Object.fromEntries(['address', 'city', 'taluka'
 
 /** The paste box: reads a message the customer filled in and fills the fields. */
 function pasteBox() {
-  return `<section class="card" style="background:var(--blush);border-color:#E9C9DA"><h2 class="h3" style="color:var(--plumd)">Paste customer details</h2>
+  return `<section class="card" style="background:var(--blush);border-color:#EAC9CD"><h2 class="h3" style="color:var(--plumd)">Paste customer details</h2>
     <textarea class="inp" id="paste" style="height:92px;font-size:14px" placeholder="Paste the message the customer filled in: Name, Mobile, Address, Taluka, District, State, Pin code"></textarea>
     <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button class="btn2" id="read" style="height:40px;font-size:14px">Read details</button><span class="mut" id="readNote" style="font-size:13px"></span></div><div id="pasteOut"></div></section>`;
 }

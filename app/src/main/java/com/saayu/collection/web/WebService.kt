@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.room.InvalidationTracker
+import com.saayu.collection.R
 import com.saayu.collection.MainActivity
 import com.saayu.collection.SaayuApp
 import com.saayu.collection.data.WebUploads
@@ -146,7 +147,7 @@ class WebService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Laptop view", NotificationManager.IMPORTANCE_LOW))
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+            .setSmallIcon(R.drawable.ic_stat_saayu)
             .setContentTitle("Laptop view is on")
             .setContentText("A laptop needs your approval in Settings.")
             .setOngoing(true)

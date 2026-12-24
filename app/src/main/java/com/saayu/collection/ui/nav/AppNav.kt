@@ -164,6 +164,16 @@ fun AppNav(
     val start = remember { if (known) Routes.HOME else Routes.WELCOME }
 
     val nav = rememberNavController()
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val container = (appContext as SaayuApp).container
+    // Each time Home is shown, the Catalogue will next start on the wholesaler chosen there.
+    androidx.compose.runtime.DisposableEffect(nav) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, _ ->
+            if (destination.route == Routes.HOME) container.catalogueHandoff.onHomeShown()
+        }
+        nav.addOnDestinationChangedListener(listener)
+        onDispose { nav.removeOnDestinationChangedListener(listener) }
+    }
     // A delayed-order notification was tapped: open that order on top of the current screen.
     androidx.compose.runtime.LaunchedEffect(openOrderId) {
         if (openOrderId != 0L) {
@@ -172,8 +182,6 @@ fun AppNav(
         }
     }
     // Something was shared from WhatsApp: save it first, then ask where it goes. Nothing on screen is closed.
-    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val container = (appContext as SaayuApp).container
     androidx.compose.runtime.LaunchedEffect(shared) {
         val s = shared ?: return@LaunchedEffect
         onSharedHandled()

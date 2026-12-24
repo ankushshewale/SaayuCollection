@@ -18,7 +18,7 @@ const val GROUP_CARD_LINES = 4
 /** One line of an order on a group card. [photo] is null when there is none; the line is still listed. */
 data class GroupLine(val photo: File?, val name: String, val code: String, val color: String, val colorHex: String, val quantity: Int, val price: Int = 0)
 
-private val PLUM = Color.parseColor("#7A1F4B")
+private val PLUM = Color.parseColor("#79051C")
 private val CREAM = Color.parseColor("#FBF7F2")
 private val GRAY = Color.parseColor("#5E5E5E")
 private val INK = Color.parseColor("#2B2B2B")
