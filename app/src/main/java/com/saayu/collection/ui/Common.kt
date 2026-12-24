@@ -1,5 +1,12 @@
 package com.saayu.collection.ui
 
+import androidx.compose.ui.composed
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,7 +56,11 @@ inline fun <reified VM : ViewModel> appViewModel(key: String? = null, crossinlin
 @Composable
 fun BackTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
     TopAppBar(
-        title = { Text(title, fontWeight = FontWeight.Bold) },
+        // The bar keeps one height, so the title stops growing at large text and wraps to two lines at most.
+        title = {
+            val grow = minOf(1f, 1.15f / androidx.compose.ui.platform.LocalDensity.current.fontScale)
+            Text(title, fontWeight = FontWeight.Bold, fontSize = (22 * grow).sp, lineHeight = (26 * grow).sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        },
         actions = actions,
         navigationIcon = {
             if (onBack != null) {
@@ -60,6 +71,19 @@ fun BackTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable androi
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
     )
+}
+
+/**
+ * Keeps the input being typed in above the keyboard: it is scrolled into view when it gets the cursor and
+ * again when the keyboard opens. Every text and number input has this (see CLAUDE.md).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+fun Modifier.stayAboveKeyboard(): Modifier = composed {
+    val into = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val keyboard = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    androidx.compose.runtime.LaunchedEffect(focused, keyboard) { if (focused && keyboard > 0) into.bringIntoView() }
+    bringIntoViewRequester(into).onFocusChanged { focused = it.hasFocus }
 }
 
 @Composable
@@ -78,7 +102,7 @@ fun Field(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().stayAboveKeyboard(),
         singleLine = singleLine,
         minLines = minLines,
         prefix = prefix?.let { { Text(it) } },

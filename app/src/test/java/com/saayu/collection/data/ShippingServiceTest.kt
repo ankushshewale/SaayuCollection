@@ -325,6 +325,22 @@ class ShippingServiceTest {
 
     // ----- a label photo added to an order that already left -----
 
+    /** The list under the pending parcels is in shipment order, whenever the parcel row last changed. */
+    @Test fun recentlyShippedFollowsTheShipmentDate() = runBlocking {
+        val older = readyOrder()
+        val newer = readyOrder()
+        val first = parcel()
+        confirm(first, pick(older))
+        val second = parcel(meeraLabel("1000000025"))
+        confirm(second, pick(newer))
+        db.orderDao().update(db.orderDao().get(older)!!.copy(shippedAt = 1_000L))
+        db.orderDao().update(db.orderDao().get(newer)!!.copy(shippedAt = 2_000L))
+        db.shippingDao().update(db.shippingDao().parcel(first)!!.copy(updatedAt = Long.MAX_VALUE))
+        val rows = shipping.board().shipped
+        assertEquals(listOf(newer, older), rows.map { it.orderId })
+        assertEquals(1, rows.first().units)
+    }
+
     private suspend fun left(docket: String = "1000000017", courier: String = ParcelLabel.ANJANI, delivered: Boolean = true, pincode: String = "422999"): Long {
         val id = readyOrder(pincode)
         db.orderDao().update(

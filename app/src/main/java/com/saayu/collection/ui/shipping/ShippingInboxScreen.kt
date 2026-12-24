@@ -1,6 +1,18 @@
 package com.saayu.collection.ui.shipping
 
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.HorizontalDivider
+import com.saayu.collection.ui.money.BesideOrAbove
+import com.saayu.collection.ui.MainPhotoNote
+import com.saayu.collection.ui.SareeThumb
+import com.saayu.collection.data.ShippedRow
+import java.util.Locale
+import java.time.format.DateTimeFormatter
+import com.saayu.collection.domain.DateGroups
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.saayu.collection.domain.LabelRegion
@@ -29,7 +41,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -186,7 +198,7 @@ private fun ListPage(vm: ParcelsViewModel, board: ShippingBoard?, onBack: () -> 
         topBar = { BackTopBar("Shipping Inbox", onBack) },
         bottomBar = {
             Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                Button(onClick = addPhotos, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Add label photos", fontWeight = FontWeight.SemiBold) }
+                Button(onClick = addPhotos, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Add label photos", fontWeight = FontWeight.SemiBold) }
             }
         },
     ) { padding ->
@@ -223,10 +235,38 @@ private fun ListPage(vm: ParcelsViewModel, board: ShippingBoard?, onBack: () -> 
             }
             if (board.pending.isEmpty() && unsorted.isEmpty()) Message("ok", "No parcels pending. Share label photos from WhatsApp, or add them here.")
             if (board.shipped.isNotEmpty()) Text("Recently shipped from here", color = Muted, fontSize = 13.sp)
-            board.shipped.forEach { (order, name) ->
-                TextButton(onClick = { onOpenOrder(order) }) { Text("Shipped: #$order $name") }
+            DateGroups.byDay(board.shipped, { it.shippedAt }).forEach { (day, rows) ->
+                Text(day?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: "Date not available", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Surface(
+                    shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        rows.forEachIndexed { i, row ->
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ShippedLine(row) { onOpenOrder(row.orderId) }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ShippedLine(row: ShippedRow, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open order", onClick = onOpen).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BesideOrAbove({ SareeThumb(row.photo, row.units, 48) }, Modifier.weight(1f)) {
+            Text(row.name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(listOf(row.courier, row.docket).filter { it.isNotBlank() }.joinToString(" \u00B7 "), fontSize = 13.sp)
+            Text("#${row.orderId} \u00B7 ${row.units} ${if (row.units == 1) "saree" else "sarees"}", color = Muted, fontSize = 12.sp)
+            MainPhotoNote(row.mainOnly)
+            if (row.delivered) StatusPill("Delivered", GreenSoft, Green)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
     }
 }
 
@@ -241,11 +281,11 @@ private fun ReviewPage(vm: ParcelsViewModel, board: ShippingBoard, p: PendingPar
         topBar = { BackTopBar("Parcel ${p.parcel.id}", { vm.toList() }) { TextButton(onClick = vm::decideLater) { Text("Decide later") } } },
         bottomBar = {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { if (vm.step > 0) vm.step-- else vm.toList() }, modifier = Modifier.weight(0.4f).height(52.dp)) { Text("Back", fontWeight = FontWeight.Bold) }
+                OutlinedButton(onClick = { if (vm.step > 0) vm.step-- else vm.toList() }, modifier = Modifier.weight(0.4f).heightIn(min = 52.dp)) { Text("Back", fontWeight = FontWeight.Bold) }
                 if (vm.step < 3) {
-                    Button(onClick = { vm.step++ }, modifier = Modifier.weight(0.6f).height(52.dp)) { Text("Next", fontWeight = FontWeight.Bold) }
+                    Button(onClick = { vm.step++ }, modifier = Modifier.weight(0.6f).heightIn(min = 52.dp)) { Text("Next", fontWeight = FontWeight.Bold) }
                 } else {
-                    Button(onClick = { vm.askToConfirm(p, board) }, enabled = blocker == null, modifier = Modifier.weight(0.6f).height(52.dp)) {
+                    Button(onClick = { vm.askToConfirm(p, board) }, enabled = blocker == null, modifier = Modifier.weight(0.6f).heightIn(min = 52.dp)) {
                         Text("Review and mark shipped", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     }
                 }
@@ -502,7 +542,7 @@ private fun SuccessPage(vm: ParcelsViewModel, board: ShippingBoard, s: Shipped, 
             }
             if (next != null) {
                 if (vm.countdown > 0) Message("plain", "Opening parcel ${next.parcel.id} for review in ${vm.countdown}s. It will not be confirmed for you.")
-                Button(onClick = { vm.open(next.parcel.id) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Next pending parcel (${next.parcel.id})") }
+                Button(onClick = { vm.open(next.parcel.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Next pending parcel (${next.parcel.id})") }
                 if (vm.countdown > 0) OutlinedButton(onClick = vm::stopCountdown, modifier = Modifier.fillMaxWidth()) { Text("Stay here") }
             } else {
                 Card {

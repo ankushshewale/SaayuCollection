@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.home
 
+import com.saayu.collection.ui.theme.PlumFill
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -86,6 +87,7 @@ data class HomeState(
     val numbers: HomeNumbers = HomeNumbers(),
     val cartCount: Int = 0,
     val loaded: Boolean = false,
+    val money: com.saayu.collection.domain.MoneyToSettle = com.saayu.collection.domain.MoneyToSettle(emptyList(), emptyList(), emptyList()),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -110,6 +112,7 @@ class HomeViewModel(c: AppContainer) : ViewModel() {
             numbers = HomeStats.compute(d.orders, d.items, d.payments, d.wholesalerOfSaree, id, period, nowAndCart.first),
             cartCount = nowAndCart.second,
             loaded = true,
+            money = com.saayu.collection.domain.Money.toSettle(d.orders, d.payments, d.wholesalerOfSaree, id),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeState())
 
@@ -130,6 +133,9 @@ fun HomeScreen(
     onOpenOrders: (OrderFilter) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenParcels: () -> Unit = {},
+    onOpenAdvances: () -> Unit = {},
+    onOpenCredits: () -> Unit = {},
+    onReviewOld: () -> Unit = {},
 ) {
     val vm = appViewModel { HomeViewModel(it) }
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.saayu.collection.SaayuApp
@@ -183,6 +189,38 @@ fun HomeScreen(
             if (state.loaded && n.allCaughtUp && parcels == 0) Text("All caught up!", color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
 
+        val advances = state.money.advanceTotal
+        val credits = state.money.creditTotal
+        val old = state.money.toReview.size
+        if (advances > 0 || credits > 0 || old > 0) {
+            Section("Money to settle") {
+                if (advances > 0 || credits > 0) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        MoneyHomeRow("Customer advances", "You are holding customers' money", advances, onOpenAdvances)
+                        androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        MoneyHomeRow("Wholesaler credits", "Wholesalers are holding your money", credits, onOpenCredits)
+                    }
+                }
+                if (old > 0) {
+                    Card(
+                        onClick = onReviewOld,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, Plum),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text("$old old cancelled ${if (old == 1) "order" else "orders"} to review", fontWeight = FontWeight.Bold)
+                            Text("Say what happened to the money on them. Tap to start.", color = Muted, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         Section("Quick actions") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickAction("New order", Icons.Filled.Add, primary = true, modifier = Modifier.weight(1f), onClick = onNewOrder)
@@ -196,7 +234,7 @@ fun HomeScreen(
 
         Section("Business overview", trailing = { PeriodSelector(state.period, vm::setPeriod) }) {
             Column(
-                Modifier.fillMaxWidth().background(Plum, RoundedCornerShape(20.dp)).padding(horizontal = 20.dp, vertical = 16.dp),
+                Modifier.fillMaxWidth().background(PlumFill, RoundedCornerShape(20.dp)).padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text("Delivered gross profit", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
@@ -204,10 +242,16 @@ fun HomeScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Orders placed", "${n.ordersPlaced}", Modifier.weight(1f))
-                StatCard("Received", Pricing.rupees(n.received), Modifier.weight(1f))
+                StatCard(
+                    "Received", Pricing.rupees(n.received), Modifier.weight(1f),
+                    note = if (n.refundedToCustomers > 0) "after ${Pricing.rupees(n.refundedToCustomers)} refunded" else null,
+                )
             }
             Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Paid out", Pricing.rupees(n.paidOut), Modifier.weight(1f).fillMaxHeight())
+                StatCard(
+                    "Paid out", Pricing.rupees(n.paidOut), Modifier.weight(1f).fillMaxHeight(),
+                    note = if (n.refundedByWholesalers > 0) "after ${Pricing.rupees(n.refundedByWholesalers)} refunded" else null,
+                )
                 StatCard(
                     "Unrealised profit", Pricing.rupees(n.unrealisedProfit), Modifier.weight(1f).fillMaxHeight(), highlight = true,
                     note = "${n.undeliveredOrders} ${if (n.undeliveredOrders == 1) "order" else "orders"} not delivered",
@@ -240,6 +284,21 @@ private fun Section(title: String, trailing: @Composable (() -> Unit)? = null, c
 }
 
 @Composable
+private fun MoneyHomeRow(label: String, sub: String, amount: Int, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 15.sp)
+            Text(sub, color = Muted, fontSize = 12.sp)
+        }
+        Text(Pricing.rupees(amount), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
+    }
+}
+
+@Composable
 private fun AttentionRow(label: String, count: Int, urgent: Boolean = false, onClick: () -> Unit) {
     val red = MaterialTheme.colorScheme.error
     val color = if (urgent && count > 0) red else MaterialTheme.colorScheme.onSurface
@@ -260,7 +319,7 @@ private fun QuickAction(label: String, icon: ImageVector, modifier: Modifier, pr
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = if (primary) Plum else MaterialTheme.colorScheme.surface,
+        color = if (primary) PlumFill else MaterialTheme.colorScheme.surface,
         contentColor = if (primary) Color.White else MaterialTheme.colorScheme.onSurface,
         border = if (primary) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
@@ -282,7 +341,7 @@ private fun PeriodSelector(selected: HomePeriod, onSelect: (HomePeriod) -> Unit)
                 color = if (on) Color.White else Plum,
                 modifier = Modifier
                     .clip(shape)
-                    .background(if (on) Plum else Color.Transparent)
+                    .background(if (on) PlumFill else Color.Transparent)
                     .clickable { onSelect(p) }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             )

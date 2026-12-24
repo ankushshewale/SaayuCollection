@@ -1,5 +1,8 @@
 package com.saayu.collection.ui.nav
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,6 +60,8 @@ import androidx.navigation.compose.dialog
 import com.saayu.collection.ui.settings.PayWholesalerScreen
 import com.saayu.collection.ui.settings.BackupScreen
 import com.saayu.collection.ui.settings.StorageScreen
+import com.saayu.collection.ui.money.MoneyListScreen
+import com.saayu.collection.ui.money.ReviewScreen
 import com.saayu.collection.ui.orders.OrderDetailScreen
 import com.saayu.collection.ui.orders.OrdersScreen
 import com.saayu.collection.ui.orders.RecordPaymentScreen
@@ -86,6 +91,7 @@ object Routes {
     const val ORDERS = "orders"
     const val CUSTOMERS = "customers"
     const val WHOLESALERS = "wholesalers"
+    const val WHOLESALER_ACCOUNT = "wholesalerAccount/{id}"
     const val PASTE = "paste"
     const val ONBOARD_DONE = "onboardDone"
     const val WHOLESALER_EDIT = "wholesalerEdit/{id}/{onboarding}"
@@ -114,7 +120,11 @@ object Routes {
     const val ORDER_PRICES = "orderPrices/{id}/{confirm}"
     const val ORDER_PAY_WHOLESALER = "orderPayWholesaler/{id}"
     const val ORDER_INVOICE = "orderInvoice/{id}"
+    const val MONEY_ADVANCES = "money/advances"
+    const val MONEY_CREDITS = "money/credits"
+    const val MONEY_REVIEW = "money/review"
 
+    fun wholesalerAccount(id: Long) = "wholesalerAccount/$id"
     fun wholesalerEdit(id: Long, onboarding: Boolean = false) = "wholesalerEdit/$id/$onboarding"
     fun terms(id: Long, onboarding: Boolean = false) = "terms/$id/$onboarding"
     fun inboxDraft(id: Long) = "inboxDraft/$id"
@@ -240,6 +250,9 @@ fun AppNav(
             TabScaffold(nav, Routes.HOME) { switcher ->
                 HomeScreen(
                     onSwitchWholesaler = switcher,
+                    onOpenAdvances = { nav.navigate(Routes.MONEY_ADVANCES) },
+                    onOpenCredits = { nav.navigate(Routes.MONEY_CREDITS) },
+                    onReviewOld = { nav.navigate(Routes.MONEY_REVIEW) },
                     onAddSaree = {
                         (appContext as SaayuApp).container.addSareeWholesaler = 0
                         nav.navigate(Routes.PASTE)
@@ -301,7 +314,18 @@ fun AppNav(
             WholesalersScreen(
                 onBack = { nav.popBackStack() },
                 onAdd = { nav.navigate(Routes.wholesalerEdit(0)) },
-                onOpen = { nav.navigate(Routes.wholesalerEdit(it)) },
+                onOpen = { nav.navigate(Routes.wholesalerAccount(it)) },
+            )
+        }
+        composable(Routes.WHOLESALER_ACCOUNT, arguments = listOf(idArg)) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
+            com.saayu.collection.ui.wholesalers.WholesalerAccountScreen(
+                id = id,
+                onBack = { nav.popBackStack() },
+                onEdit = { nav.navigate(Routes.wholesalerEdit(id)) },
+                onOpenOrder = { nav.navigate(Routes.order(it)) },
+                onPay = { nav.navigate(Routes.payWholesaler(id)) },
+                onReview = { nav.navigate(Routes.MONEY_REVIEW) },
             )
         }
         composable(Routes.PASTE) {
@@ -378,6 +402,8 @@ fun AppNav(
             val id = entry.arguments?.getLong("id") ?: 0L
             OrderDetailScreen(
                 orderId = id,
+                onOpenOrder = { nav.navigate("order/$it") },
+                onReview = { nav.navigate(Routes.MONEY_REVIEW) },
                 onBack = { nav.popBackStack() },
                 onRecordPayment = { nav.navigate(Routes.orderPay(it)) },
                 onSend = { nav.navigate(Routes.orderSend(it)) },
@@ -436,10 +462,14 @@ fun AppNav(
         composable(Routes.PAY_WHOLESALER, arguments = listOf(idArg)) { entry ->
             PayWholesalerScreen(entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
+        composable(Routes.MONEY_ADVANCES) { MoneyListScreen(credits = false, onBack = { nav.popBackStack() }, onOpenOrder = { nav.navigate("order/$it") }) }
+        composable(Routes.MONEY_CREDITS) { MoneyListScreen(credits = true, onBack = { nav.popBackStack() }, onOpenOrder = { nav.navigate("order/$it") }) }
+        composable(Routes.MONEY_REVIEW) { ReviewScreen(onBack = { nav.popBackStack() }, onOpenOrder = { nav.navigate("order/$it") }) }
         composable(Routes.STORAGE) {
             StorageScreen(
                 onBack = { nav.popBackStack() },
                 onPay = { nav.navigate(Routes.payWholesaler(it)) },
+                onOpenWholesaler = { nav.navigate(Routes.wholesalerAccount(it)) },
                 onTerms = { nav.navigate(Routes.terms(it, false)) },
                 onTemplate = { nav.navigate(Routes.template(0L)) },
                 onBackup = { nav.navigate(Routes.BACKUP) },
@@ -489,6 +519,7 @@ private val tabs = listOf(
 )
 
 /** Bottom navigation plus the wholesaler switcher sheet, shared by the four tabs. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TabScaffold(
     nav: NavHostController,
@@ -501,7 +532,8 @@ private fun TabScaffold(
 
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            // While typing the tabs step aside: above the keyboard they can push the field being typed in off the screen.
+            if (!WindowInsets.isImeVisible) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 tabs.forEach { tab ->
                     NavigationBarItem(
                         selected = route == tab.route,

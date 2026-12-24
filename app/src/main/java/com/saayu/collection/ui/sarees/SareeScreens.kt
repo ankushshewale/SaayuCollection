@@ -1,5 +1,11 @@
 package com.saayu.collection.ui.sarees
 
+import com.saayu.collection.ui.stayAboveKeyboard
+import com.saayu.collection.ui.theme.BurgundyDark
+import com.saayu.collection.ui.theme.Burgundy
+import com.saayu.collection.ui.theme.Green
+import com.saayu.collection.ui.theme.PlumFill
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.PlayArrow
@@ -91,7 +97,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -183,7 +189,7 @@ fun SareesScreen(
     var shareFor by remember { mutableStateOf<com.saayu.collection.data.Saree?>(null) }
     shareFor?.let { sh ->
         val detailVm = appViewModel(key = "saree-detail-${sh.id}") { SareeDetailViewModel(it, sh.id) }
-        ShareSheet(detailVm, sh, onDismiss = { shareFor = null })
+        com.saayu.collection.ui.share.SareeShareComposer(detailVm, sh, onDismiss = { shareFor = null })
     }
     val chosen = selected.filter { id -> sarees.any { it.id == id } }.toSet()
     val selecting = chosen.isNotEmpty()
@@ -224,18 +230,20 @@ fun SareesScreen(
     androidx.activity.compose.BackHandler(enabled = searchOpen && !selecting) { closeSearch() }
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
 
+    var statusShare by remember { mutableStateOf<List<Pair<Saree, List<java.io.File>>>?>(null) }
     fun shareToStatus(ids: Set<Long>) {
-        vm.statusShare(ids) { items, withPhotos ->
+        vm.statusShare(ids) { withPhotos ->
             val left = ids.size - withPhotos.size
             if (withPhotos.isEmpty()) {
                 android.widget.Toast.makeText(context, "No photos to share. Share a video from its saree.", android.widget.Toast.LENGTH_LONG).show()
                 return@statusShare
             }
             if (left > 0) android.widget.Toast.makeText(context, "$left without photos left out", android.widget.Toast.LENGTH_SHORT).show()
-            PostedPrompt.expect(withPhotos)
-            shareToWhatsAppStatus(context, items)
-            selected = emptySet()
+            statusShare = withPhotos
         }
+    }
+    statusShare?.let { list ->
+        com.saayu.collection.ui.share.StatusShareComposer(list, onDismiss = { statusShare = null }, onShared = { selected = emptySet() })
     }
 
     // The tab bar scaffold already pads for the system bars.
@@ -251,7 +259,7 @@ fun SareesScreen(
                     ) {
                         Button(
                             onClick = { shareToStatus(chosen) },
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) {
                             Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Text("  Share ${chosen.size} to Status", fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -300,7 +308,7 @@ fun SareesScreen(
                     }
                 }
                 com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
-                androidx.compose.material3.FilledIconButton(onClick = { vm.prepareAdd(); onAddSaree() }) {
+                androidx.compose.material3.FilledIconButton(onClick = { vm.prepareAdd(); onAddSaree() }, colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = PlumFill, contentColor = androidx.compose.ui.graphics.Color.White)) {
                     Icon(Icons.Filled.Add, contentDescription = "Add saree")
                 }
             }
@@ -417,7 +425,7 @@ private fun SareePhoto(saree: Saree, cover: String?, selecting: Boolean, selecte
         ) {
             Text(
                 Pricing.rupees(saree.sellingPrice),
-                color = PlumDark,
+                color = BurgundyDark,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -430,7 +438,7 @@ private fun SareePhoto(saree: Saree, cover: String?, selecting: Boolean, selecte
                     .padding(8.dp)
                     .size(26.dp)
                     .clip(CircleShape)
-                    .background(if (selected) Plum else Color.Black.copy(alpha = 0.25f))
+                    .background(if (selected) PlumFill else Color.Black.copy(alpha = 0.25f))
                     .border(2.dp, Color.White, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -448,7 +456,7 @@ private fun SareeRow(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) Color(0xFFFCF1F2) else MaterialTheme.colorScheme.surface,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
         border = if (selected) BorderStroke(2.dp, Plum) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -491,7 +499,7 @@ private fun SareeGridCard(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) Color(0xFFFCF1F2) else MaterialTheme.colorScheme.surface,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
         border = if (selected) BorderStroke(2.dp, Plum) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -508,7 +516,7 @@ private fun SareeGridCard(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(44.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Share, contentDescription = "Share", tint = Plum, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.Share, contentDescription = "Share", tint = Burgundy, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -528,7 +536,7 @@ private fun SareeGridCard(
     }
 }
 
-private val ProfitGreen = Color(0xFF1E6B45)
+private val ProfitGreen: Color @Composable get() = Green
 
 @Composable
 fun PasteMessageScreen(onBack: () -> Unit, onContinue: () -> Unit) {
@@ -550,7 +558,7 @@ fun PasteMessageScreen(onBack: () -> Unit, onContinue: () -> Unit) {
                         onContinue()
                     },
                     enabled = text.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Read message", fontWeight = FontWeight.SemiBold) }
                 TextButton(
                     onClick = {
@@ -612,7 +620,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
             ) {
                 Button(
                     onClick = { vm.save(onSaved) },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Save saree", fontWeight = FontWeight.SemiBold) }
             }
         },
@@ -744,11 +752,13 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
         .summary.collectAsStateWithLifecycle().value.first
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
+    var priceReply by remember { mutableStateOf<com.saayu.collection.domain.share.PriceVariant?>(null) }
     var showShare by remember { mutableStateOf(false) }
     var viewerAt by remember { mutableStateOf<Int?>(null) }
     var fullscreenVideo by remember { mutableStateOf<java.io.File?>(null) }
     val s = saree
-    if (showShare && s != null) ShareSheet(vm, s, onDismiss = { showShare = false })
+    if (showShare && s != null) com.saayu.collection.ui.share.SareeShareComposer(vm, s, onDismiss = { showShare = false })
+    priceReply?.let { variant -> com.saayu.collection.ui.share.PriceReplyComposer(s?.id ?: 0L, variant, onDismiss = { priceReply = null }) }
 
     @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     Scaffold(
@@ -796,7 +806,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                     ) {
                         OutlinedButton(
                             onClick = { showShare = true },
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             border = BorderStroke(1.5.dp, Plum),
                         ) {
                             Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -804,7 +814,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                         }
                         Button(
                             onClick = { onNewOrder(s.id) },
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp),
                         ) {
                             Icon(Icons.Filled.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -883,7 +893,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 }
             }
             PriceCard(s)
-            if (s.notes.isNotBlank()) DetailsCard(s.notes)
+            if (s.notes.isNotBlank()) DetailsCard(s.id, s.notes)
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -897,15 +907,11 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                         )
                     }
                     MarkupText(message, maxLines = 2)
-                    // Copy stays on the left, Copy + terms in the middle and Terms only on the right.
-                    val withTerms: (String) -> Unit = { text ->
-                        if (terms.isBlank()) android.widget.Toast.makeText(context, "No terms saved yet. Add them in Edit template.", android.widget.Toast.LENGTH_LONG).show()
-                        else copyMessage(context, text)
-                    }
+                    // Copy stays on the left, Copy + terms in the middle and Terms only on the right. Each opens the composer.
                     Box(Modifier.fillMaxWidth()) {
-                        TextAction("Copy", Modifier.align(Alignment.CenterStart)) { copyMessage(context, message) }
-                        TextAction("Copy + terms", Modifier.align(Alignment.Center)) { withTerms(CustomerMessage.withTerms(message, terms)) }
-                        TextAction("Terms only", Modifier.align(Alignment.CenterEnd)) { withTerms(terms.trim()) }
+                        TextAction("Copy", Modifier.align(Alignment.CenterStart)) { priceReply = com.saayu.collection.domain.share.PriceVariant.MESSAGE }
+                        TextAction("Copy + terms", Modifier.align(Alignment.Center)) { priceReply = com.saayu.collection.domain.share.PriceVariant.WITH_TERMS }
+                        TextAction("Terms only", Modifier.align(Alignment.CenterEnd)) { priceReply = com.saayu.collection.domain.share.PriceVariant.TERMS_ONLY }
                     }
                 }
             }
@@ -917,7 +923,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
 
     viewerAt?.let { start ->
         val app = context.applicationContext as com.saayu.collection.SaayuApp
-        val wholesalerNumber by vm.wholesalerNumber.collectAsStateWithLifecycle()
+        var sharingPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
         val colorNames = photos.map { p -> sareeColors.filter { it.photoPath == p.filePath }.map { it.colorName }.distinct().joinToString(", ") }
         PhotoViewer(
             photos.map { it.filePath }, colorNames, start, onClose = { viewerAt = null },
@@ -925,13 +931,12 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
                 val ok = savePhotoToGallery(context, app.container.photos.file(path), listOf(s?.name.orEmpty(), color).filter { it.isNotBlank() }.joinToString(" "))
                 android.widget.Toast.makeText(context, if (ok) "Saved to Pictures/Saayu's Collection" else "Could not save the photo", android.widget.Toast.LENGTH_SHORT).show()
             },
-            onShareCustomer = { path, color ->
-                com.saayu.collection.ui.orders.openWhatsApp(context, "", photoDetails(s, color, forWholesaler = false), app.container.photos.file(path))
-            },
-            onShareWholesaler = { path, color ->
-                com.saayu.collection.ui.orders.openWhatsApp(context, wholesalerNumber, photoDetails(s, color, forWholesaler = true), app.container.photos.file(path))
-            },
+            onShare = { path, color -> sharingPhoto = path to color },
         )
+        val shared = sharingPhoto
+        if (shared != null && s != null) {
+            com.saayu.collection.ui.share.PhotoShareComposer(s, app.container.photos.file(shared.first), shared.second, onDismiss = { sharingPhoto = null })
+        }
     }
 
     fullscreenVideo?.let { f -> VideoViewer(f, onClose = { fullscreenVideo = null }) }
@@ -999,7 +1004,7 @@ private fun PhotoPicker(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .padding(6.dp)
-                                .background(Plum, RoundedCornerShape(999.dp))
+                                .background(PlumFill, RoundedCornerShape(999.dp))
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }
@@ -1215,22 +1220,6 @@ internal fun VideoViewer(file: java.io.File, onClose: () -> Unit) {
     }
 }
 
-/**
- * The words sent with one photo: name, code, color and details. The customer gets the selling price;
- * the wholesaler gets only the wholesale price, so neither ever sees the other's number.
- */
-private fun photoDetails(s: Saree?, color: String, forWholesaler: Boolean): String {
-    if (s == null) return ""
-    val details = CustomerMessage.detailsOf(s.notes)
-    return buildList {
-        add(s.name)
-        if (s.code.isNotBlank()) add("Code: ${s.code}")
-        if (color.isNotBlank()) add("Color: $color")
-        if (details.isNotBlank()) add("\n$details")
-        add("\nPrice: \u20B9${if (forWholesaler) s.wholesalePrice else s.sellingPrice}")
-    }.joinToString("\n")
-}
-
 /** Full-screen photos: swipe between them, pinch or double tap to zoom. Shows the color name, with save and share. */
 @Composable
 private fun PhotoViewer(
@@ -1239,10 +1228,8 @@ private fun PhotoViewer(
     start: Int,
     onClose: () -> Unit,
     onSave: (path: String, color: String) -> Unit,
-    onShareCustomer: (path: String, color: String) -> Unit,
-    onShareWholesaler: (path: String, color: String) -> Unit,
+    onShare: (path: String, color: String) -> Unit,
 ) {
-    var shareMenu by remember { mutableStateOf(false) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onClose,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -1273,24 +1260,10 @@ private fun PhotoViewer(
                 IconButton(onClick = { onSave(paths[page], color) }) {
                     Icon(Icons.Filled.Download, contentDescription = "Save to gallery", tint = Color.White)
                 }
-                IconButton(onClick = { shareMenu = true }) {
+                IconButton(onClick = { onShare(paths[page], color) }) {
                     Icon(Icons.Filled.Share, contentDescription = "Share", tint = Color.White)
                 }
             }
-        }
-        if (shareMenu) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { shareMenu = false },
-                title = { Text(if (color.isBlank()) "Share this photo" else "Share $color photo") },
-                text = { Text("The customer gets the selling price. The wholesaler gets only the wholesale price.") },
-                confirmButton = {
-                    Column(horizontalAlignment = Alignment.End) {
-                        TextButton(onClick = { shareMenu = false; onShareCustomer(paths[page], color) }) { Text("To customer") }
-                        TextButton(onClick = { shareMenu = false; onShareWholesaler(paths[page], color) }) { Text("To wholesaler") }
-                    }
-                },
-                dismissButton = { TextButton(onClick = { shareMenu = false }) { Text("Cancel") } },
-            )
         }
     }
 }
@@ -1434,7 +1407,7 @@ private fun ColorSection(
                         label = { Text("Color name") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().stayAboveKeyboard(),
                     )
                     Text(if (typed.isBlank()) "Common colors" else "Matching colors", color = Muted, fontSize = 12.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1542,7 +1515,7 @@ private fun ColorSwatches(
         videos.forEachIndexed { i, v ->
             DetailCircle(videoName(i, videos.size), shown = i == shownVideo, onTap = { onVideo(i) }) {
                 if (v.thumbPath.isNotEmpty()) PhotoImage(v.thumbPath, Modifier.size(32.dp).clip(CircleShape), maxSide = 200)
-                Box(Modifier.size(32.dp).background(if (v.thumbPath.isEmpty()) Plum else Color.Black.copy(alpha = 0.3f), CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(32.dp).background(if (v.thumbPath.isEmpty()) PlumFill else Color.Black.copy(alpha = 0.3f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }

@@ -1,5 +1,7 @@
 package com.saayu.collection.ui
 
+import com.saayu.collection.ui.theme.PlumFill
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -111,7 +113,7 @@ fun ColumnSwitch(columns: Int, onChange: (Int) -> Unit) {
         listOf(2 to Icons.Filled.GridView, 3 to Icons.Filled.Apps).forEach { (n, icon) ->
             val on = columns == n
             Box(
-                Modifier.size(40.dp, 34.dp).background(if (on) Plum else Color.Transparent)
+                Modifier.size(40.dp, 34.dp).background(if (on) PlumFill else Color.Transparent)
                     .clickable(role = Role.Button) { onChange(n) }.semantics { selected = on },
                 contentAlignment = Alignment.Center,
             ) {
@@ -170,7 +172,7 @@ fun ColorPhotoGrid(
                     if (ticks) {
                         Box(
                             Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape)
-                                .background(if (on) Plum else Color(0x55000000)).border(2.dp, Color.White, CircleShape),
+                                .background(if (on) PlumFill else Color(0x55000000)).border(2.dp, Color.White, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
@@ -188,7 +190,7 @@ fun ColorPhotoGrid(
                     if (onAdd != null) {
                         Box(
                             Modifier.align(Alignment.BottomEnd).padding(6.dp).size(34.dp).clip(CircleShape)
-                                .background(Plum).border(1.dp, Color.White, CircleShape).clickable(role = Role.Button) { onAdd(tile) },
+                                .background(PlumFill).border(1.dp, Color.White, CircleShape).clickable(role = Role.Button) { onAdd(tile) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Filled.AddShoppingCart, contentDescription = "Add ${tile.name} to cart", tint = Color.White, modifier = Modifier.size(18.dp))
@@ -246,7 +248,7 @@ fun ColorViewer(
                 Button(
                     onClick = { onAdd(tile) },
                     modifier = Modifier.fillMaxWidth().padding(start = 60.dp, end = 60.dp, top = 8.dp).height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Plum, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = PlumFill, contentColor = Color.White),
                 ) { Text("Add to cart", fontWeight = FontWeight.SemiBold) }
             }
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -255,8 +257,8 @@ fun ColorViewer(
                 }
                 Button(
                     onClick = { onPick(tile) },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = if (picked(tile.name)) Plum else Color(0xFF3A3236), contentColor = Color.White),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (picked(tile.name)) PlumFill else Color(0xFF3A3236), contentColor = Color.White),
                 ) { Text(buttonText(tile), fontWeight = FontWeight.SemiBold) }
                 IconButton(onClick = { scope.launch { pager.animateScrollToPage(at + 1) } }, enabled = at < shown.lastIndex) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next color", tint = Color.White)

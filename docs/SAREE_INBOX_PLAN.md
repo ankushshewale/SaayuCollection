@@ -32,7 +32,7 @@ never acted on. What Dot reads (messages, photos, prices) reaches Dot's provider
   only to add it to the catalogue.
 - Ready goes back to Collecting when content is shared or added, or when something is changed on the phone.
   Saving or removing repeats on the laptop (review) keeps it Ready; removing the last photo does not.
-- Only the phone marks Ready. Only the laptop adds to the catalogue.
+- Only the phone marks Ready. The laptop adds to the catalogue, and since 2026-12-24 the phone can too (Add to Catalogue on a Ready draft, same rules; typed changes are saved first and it stays Ready if refused).
 - Wholesaler starts unchosen and the wholesale price empty; neither is guessed.
 - Margin (changed 2026-12-22 at the owner's request): where a draft has no saved margin, the phone and laptop
   fill in the chosen wholesaler's default. 0 is a margin and is shown as 0; blank means none. A default of 0
@@ -103,3 +103,6 @@ Step 1 is done. Backups and the pre-upgrade APK are on the owner's Mac in `~/Saa
 8. Check the labels printed on photos are still readable at the stored size.
 9. Check the new saree's colors, then place a test order and see the wholesaler message carries color and photo.
 10. Take a new backup and restore it.
+
+## Grouping by day (2026-12-24)
+Collecting, Ready and Added are grouped by day, newest first. Added uses the day the draft became a saree. An unknown date is shown as "Date not available", never guessed. Built and checked on the emulator and a local test page; on the phone since 2026-12-24 20:07.

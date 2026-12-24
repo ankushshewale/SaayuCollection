@@ -1,7 +1,9 @@
 package com.saayu.collection.ui.cart
 
+import com.saayu.collection.ui.stayAboveKeyboard
 import com.saayu.collection.ui.SectionTitle
 import com.saayu.collection.ui.FillFromRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,7 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -102,7 +104,7 @@ internal fun CustomerSheet(customers: List<Customer>, onDismiss: () -> Unit, onP
                 Text("Choose customer", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 OutlinedTextField(
                     query, { query = it }, placeholder = { Text("Search name or number") }, singleLine = true,
-                    shape = RoundedCornerShape(999.dp), modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(999.dp), modifier = Modifier.fillMaxWidth().stayAboveKeyboard(),
                 )
                 val typed = query.trim()
                 val found = customers.filter { it.name.contains(typed, true) || it.mobile.contains(typed) }
@@ -130,10 +132,10 @@ internal fun CustomerSheet(customers: List<Customer>, onDismiss: () -> Unit, onP
                             if (typed.all { it.isDigit() }) mobile = typed else name = typed
                             adding = true
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) { Text("+ New customer \"$typed\"", fontWeight = FontWeight.SemiBold, maxLines = 1) }
                 } else {
-                    OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text("+ New customer", fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -191,7 +193,7 @@ internal fun CustomerSheet(customers: List<Customer>, onDismiss: () -> Unit, onP
                 Button(
                     enabled = name.isNotBlank() && owner == null,
                     onClick = { onCreate(CustomerDraft(name = name, mobile = mobile, firstAddress = address)) },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text("Save customer", fontWeight = FontWeight.SemiBold) }
             }
         }

@@ -7,12 +7,34 @@ data class WholesalerDraft(
     val id: Long = 0, val name: String, val whatsapp: String = "", val deliveryDays: Int = 6, val margin: Int = 200, val freeShipping: Boolean = true,
 )
 
-data class WholesalerOverview(val wholesaler: Wholesaler, val sareeCount: Int, val owed: Int)
+data class WholesalerOverview(
+    val wholesaler: Wholesaler, val sareeCount: Int, val owed: Int,
+    /** What they hold of yours, never taken off [owed]. */
+    val credit: Int = 0,
+    /** Old cancelled orders with money you paid that are not reviewed. */
+    val toReview: Int = 0,
+)
+
+/** One source of credit with what is needed to show it. */
+data class CreditRow(val source: com.saayu.collection.domain.CreditSource, val customerName: String, val lines: List<OrderPic>)
+
+/** A wholesaler's account: what they hold for you and, separately, what you owe. Read only. */
+data class WholesalerAccount(
+    val wholesaler: Wholesaler, val owed: Int, val owingCount: Int,
+    val outstanding: List<CreditRow>, val settled: List<CreditRow>,
+    val history: List<com.saayu.collection.domain.CreditEvent>, val toReview: List<Long>,
+) {
+    val credit: Int get() = outstanding.sumOf { it.source.remaining }
+}
 
 data class OwedOrder(val order: SareeOrder, val customerName: String, val sareeName: String, val owed: Int)
 data class PaidRow(val payment: Payment, val sareeName: String, val customerName: String)
 
-data class WholesalerLedger(val wholesaler: Wholesaler, val sareeCount: Int, val owing: List<OwedOrder>, val history: List<PaidRow>, val paidThisMonth: Int) {
+data class WholesalerLedger(
+    val wholesaler: Wholesaler, val sareeCount: Int, val owing: List<OwedOrder>, val history: List<PaidRow>, val paidThisMonth: Int,
+    /** Money this wholesaler holds from cancelled orders. */
+    val credit: Int = 0,
+) {
     val totalOwed: Int get() = owing.sumOf { it.owed }
 }
 
@@ -28,14 +50,31 @@ class WholesalerService(private val db: AppDatabase) {
 
     private fun paidOutByOrder(all: List<Payment>) = all.filter { it.direction == PaymentDirection.OUT }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
 
-    suspend fun overview(): List<WholesalerOverview> {
+    /** The wholesalers in use. */
+    suspend fun overview(): List<WholesalerOverview> = manageList().filter { !it.wholesaler.isArchived }
+
+    /** The wholesalers in use, then removed ones that still have (or may have) your money. */
+    suspend fun manageList(): List<WholesalerOverview> {
         val sarees = db.sareeDao().getAll(0)
-        val paid = paidOutByOrder(payments.getAll())
+        val all = payments.getAll()
+        val paid = paidOutByOrder(all)
         val orders = db.orderDao().getAll()
-        return wholesalers.getActive().map { w ->
+        val bySaree = sarees.associate { it.id to it.wholesalerId }
+        return wholesalers.getAll().map { w ->
             val ids = sarees.filter { it.wholesalerId == w.id }.map { it.id }.toSet()
-            WholesalerOverview(w, ids.size, orders.filter { it.sareeId in ids }.sumOf { Ledger.owed(it, paid[it.id] ?: 0) })
-        }
+            val account = com.saayu.collection.domain.CreditAccounts.of(orders, all, bySaree, w.id)
+            WholesalerOverview(w, ids.size, orders.filter { it.sareeId in ids }.sumOf { Ledger.owed(it, paid[it.id] ?: 0) }, account.total, account.toReview.size)
+        }.filter { !it.wholesaler.isArchived || it.credit > 0 || it.toReview > 0 }
+    }
+
+    suspend fun account(id: Long): WholesalerAccount? = db.withTransaction {
+        val l = ledger(id) ?: return@withTransaction null
+        val a = com.saayu.collection.domain.CreditAccounts.of(
+            db.orderDao().getAll(), payments.getAll(), db.sareeDao().getAll(0).associate { it.id to it.wholesalerId }, id,
+        )
+        suspend fun row(s: com.saayu.collection.domain.CreditSource) =
+            CreditRow(s, db.customerDao().get(s.order.customerId)?.name.orEmpty(), db.orderPics(s.order.id))
+        WholesalerAccount(l.wholesaler, l.totalOwed, l.owing.size, a.outstanding.map { row(it) }, a.settled.map { row(it) }, a.history, a.toReview.map { it.id })
     }
 
     suspend fun ledger(id: Long): WholesalerLedger? {
@@ -50,14 +89,19 @@ class WholesalerService(private val db: AppDatabase) {
             if (owed > 0) OwedOrder(o, customers[o.customerId]?.name.orEmpty(), sarees.getValue(o.sareeId).name, owed) else null
         }.sortedBy { it.order.sentToWholesalerAt }
         val byId = mine.associateBy { it.id }
-        val history = allPayments.filter { it.direction == PaymentDirection.OUT && it.orderId in byId }.sortedByDescending { it.paidAt }.map { p ->
+        // Money moving between orders is listed only when a credit was spent; splits and undos are not payments.
+        val cancelled = mine.filter { it.status == OrderStatus.CANCELLED }.map { it.id }.toSet()
+        fun shown(p: Payment) = p.kind != PaymentKind.TRANSFER || (p.amount > 0 && p.orderId !in cancelled && p.linkedOrderId in cancelled)
+        val history = allPayments.filter { it.direction == PaymentDirection.OUT && it.orderId in byId && shown(it) }.sortedByDescending { it.paidAt }.map { p ->
             val o = byId.getValue(p.orderId)
             PaidRow(p, sarees[o.sareeId]?.name.orEmpty(), customers[o.customerId]?.name.orEmpty())
         }
         val start = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
         }.timeInMillis
-        return WholesalerLedger(w, sarees.size, owing, history, history.filter { it.payment.paidAt >= start }.sumOf { it.payment.amount })
+        val cash = history.map { it.payment }.filter { it.paidAt >= start }
+        val credit = mine.sumOf { com.saayu.collection.domain.Money.held(it, allPayments.filter { p -> p.orderId == it.id }, PaymentDirection.OUT) }
+        return WholesalerLedger(w, sarees.size, owing, history, com.saayu.collection.domain.Money.cash(cash, PaymentDirection.OUT), credit)
     }
 
     suspend fun save(d: WholesalerDraft): WholesalerResult {
@@ -80,13 +124,58 @@ class WholesalerService(private val db: AppDatabase) {
         return true
     }
 
-    /** Records one payment for each chosen order, for what is still owed on it. Returns the rupees paid, or null if nothing was due. */
-    suspend fun markPaid(wholesalerId: Long, orderIds: Collection<Long>, method: PayMethod): Int? = db.withTransaction {
+    suspend fun creditSources(wholesalerId: Long): List<MoneySource> = money.creditSources(wholesalerId)
+
+    /** Spreads one chosen amount of credit per source over the orders, in the order they are listed. */
+    fun spread(owed: List<Pair<Long, Int>>, pool: Map<Long, Int>): Map<Long, Map<Long, Int>> {
+        val left = pool.toMutableMap()
+        return owed.associate { (orderId, amount) ->
+            var due = amount
+            val from = mutableMapOf<Long, Int>()
+            left.keys.toList().forEach { source ->
+                val n = minOf(due, left.getValue(source))
+                if (n > 0) {
+                    from[source] = n
+                    left[source] = left.getValue(source) - n
+                    due -= n
+                }
+            }
+            orderId to from.toMap()
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    /**
+     * Pays each chosen order what is still owed on it: any credit chosen for it, and cash for the rest.
+     * [credit] is order id to (source order id to rupees). Returns the rupees of cash paid, or null if nothing
+     * was due or a credit amount cannot be used.
+     */
+    suspend fun markPaid(wholesalerId: Long, orderIds: Collection<Long>, method: PayMethod, credit: Map<Long, Map<Long, Int>> = emptyMap()): Int? = db.withTransaction {
         val l = ledger(wholesalerId) ?: return@withTransaction null
         val rows = l.owing.filter { it.order.id in orderIds }
         if (rows.isEmpty()) return@withTransaction null
+        if (creditError(l, rows, credit) != null) return@withTransaction null
         val now = System.currentTimeMillis()
-        rows.forEach { payments.insert(Payment(orderId = it.order.id, direction = PaymentDirection.OUT, amount = it.owed, method = method, paidAt = now)) }
-        rows.sumOf { it.owed }
+        rows.sumOf { row ->
+            val use = credit[row.order.id].orEmpty()
+            use.forEach { (source, amount) -> money.transfer(source, row.order.id, PaymentDirection.OUT, amount, now) }
+            val cash = row.owed - use.values.sum()
+            if (cash > 0) payments.insert(Payment(orderId = row.order.id, direction = PaymentDirection.OUT, amount = cash, method = method, paidAt = now))
+            cash
+        }
+    }
+
+    private val money = MoneyService(db)
+
+    private suspend fun creditError(l: WholesalerLedger, rows: List<OwedOrder>, credit: Map<Long, Map<Long, Int>>): String? {
+        if (credit.keys.any { id -> rows.none { it.order.id == id } }) return "That order is no longer owed"
+        if (rows.any { credit[it.order.id].orEmpty().values.sum() > it.owed }) return "The credit is more than what is due"
+        val perSource = credit.values.flatMap { it.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
+        return money.checkCredit(l.wholesaler.id, perSource)
+    }
+
+    /** Why [credit] cannot be used on these orders, or null. */
+    suspend fun checkCredit(wholesalerId: Long, orderIds: Collection<Long>, credit: Map<Long, Map<Long, Int>>): String? {
+        val l = ledger(wholesalerId) ?: return "Wholesaler not found"
+        return creditError(l, l.owing.filter { it.order.id in orderIds }, credit)
     }
 }

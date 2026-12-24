@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.sarees
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,7 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -109,7 +110,7 @@ fun CopySareeScreen(sareeId: Long, onBack: () -> Unit, onCopied: (Long) -> Unit)
         topBar = { BackTopBar("Copy to another wholesaler", onBack) },
         bottomBar = {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                Button(enabled = !busy && others.isNotEmpty(), onClick = { vm.save(onCopied) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Button(enabled = !busy && others.isNotEmpty(), onClick = { vm.save(onCopied) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(if (busy) "Copying..." else "Copy saree", fontWeight = FontWeight.SemiBold)
                 }
             }

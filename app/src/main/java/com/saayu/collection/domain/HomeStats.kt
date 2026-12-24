@@ -23,6 +23,9 @@ data class HomeNumbers(
     /** Profit on orders not delivered yet (and not cancelled), for all dates. */
     val unrealisedProfit: Int = 0,
     val undeliveredOrders: Int = 0,
+    /** Money really returned in the period; [received] and [paidOut] already have it taken off. */
+    val refundedToCustomers: Int = 0,
+    val refundedByWholesalers: Int = 0,
 ) {
     val allCaughtUp: Boolean get() = delayed == 0 && toSend == 0 && awaitingShipment == 0
 }
@@ -80,8 +83,10 @@ object HomeStats {
                 .filter { it.status == OrderStatus.DELIVERED && it.deliveredAt != null && it.deliveredAt in r }
                 .sumOf { profit(it, itemsByOrder[it.id].orEmpty()) },
             ordersPlaced = mine.count { it.status != OrderStatus.CANCELLED && it.orderedAt in r },
-            received = inPay.filter { it.paidAt in r }.sumOf { it.amount },
-            paidOut = outPay.filter { it.paidAt in r }.sumOf { it.amount },
+            received = Money.cash(inPay.filter { it.paidAt in r }, PaymentDirection.IN),
+            paidOut = Money.cash(outPay.filter { it.paidAt in r }, PaymentDirection.OUT),
+            refundedToCustomers = Money.refunded(inPay.filter { it.paidAt in r }, PaymentDirection.IN),
+            refundedByWholesalers = Money.refunded(outPay.filter { it.paidAt in r }, PaymentDirection.OUT),
             owed = mine.sumOf { Ledger.owed(it, paidByOrder[it.id] ?: 0) },
             unrealisedProfit = undelivered.sumOf { profit(it, itemsByOrder[it.id].orEmpty()) },
             undeliveredOrders = undelivered.size,

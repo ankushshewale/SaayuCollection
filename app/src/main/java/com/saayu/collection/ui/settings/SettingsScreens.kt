@@ -1,9 +1,15 @@
 package com.saayu.collection.ui.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.border
+import com.saayu.collection.ui.theme.PlumFill
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,7 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -84,6 +90,9 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
     val selectedTotal by vm.selectedTotal.collectAsStateWithLifecycle()
     val month by vm.paidThisMonth.collectAsStateWithLifecycle()
     val history by vm.history.collectAsStateWithLifecycle()
+    val sources by vm.sources.collectAsStateWithLifecycle()
+    val credit by vm.credit.collectAsStateWithLifecycle()
+    val cash = (selectedTotal - credit.values.sum()).coerceAtLeast(0)
     var showHistory by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -93,8 +102,8 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
                 Button(
                     enabled = selectedTotal > 0,
                     onClick = { vm.markPaid {} },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) { Text("Mark ${Pricing.rupees(selectedTotal)} as paid", fontWeight = FontWeight.SemiBold) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) { Text(if (cash == 0 && selectedTotal > 0) "Use credit of ${Pricing.rupees(selectedTotal)}" else "Mark ${Pricing.rupees(cash)} as paid", fontWeight = FontWeight.SemiBold) }
                 TextButton(onClick = { showHistory = !showHistory }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (showHistory) "Hide payment history" else "View payment history", color = Muted)
                 }
@@ -105,7 +114,7 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
             Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.fillMaxWidth().background(Plum, RoundedCornerShape(20.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxWidth().background(PlumFill, RoundedCornerShape(20.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Total to pay", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
                 Text(Pricing.rupees(total), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Text(
@@ -113,6 +122,7 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
                     color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
                 )
             }
+            sources.sumOf { it.available }.let { if (it > 0 && owing.isEmpty()) Text("${wholesaler?.name.orEmpty()} holds ${Pricing.rupees(it)} of your money as credit.", fontWeight = FontWeight.SemiBold) }
             if (owing.isEmpty()) Text("Nothing to pay. Orders appear here once you send them to the wholesaler.", color = Muted)
             else Text("Select orders you are paying now", color = Muted, fontWeight = FontWeight.SemiBold)
             owing.forEach { r ->
@@ -124,7 +134,7 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
                 ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = r.order.id in selected, onCheckedChange = { vm.toggle(r.order.id) })
-                        Column(Modifier.weight(1f)) {
+                        com.saayu.collection.ui.money.BesideOrAbove({ com.saayu.collection.ui.OrderPicThumb(r.order.id, 44) }, Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(r.customer?.name.orEmpty(), fontWeight = FontWeight.Bold)
                             Text("Order #${r.order.id} \u00B7 ${r.saree?.name.orEmpty()} ${r.saree?.code.orEmpty()}", color = Muted, fontSize = 13.sp)
                         }
@@ -133,6 +143,7 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
                 }
             }
             if (owing.isNotEmpty()) {
+                com.saayu.collection.ui.money.UseBalanceCard("credit", sources, credit, selectedTotal, vm::setCredit)
                 Text("Paid by", color = Muted, fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PayMethod.entries.forEach { m -> FilterChip(method == m, { vm.setMethod(m) }, { Text(methodLabel(m)) }) }
@@ -143,13 +154,43 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
                 if (history.isEmpty()) Text("No payments yet.", color = Muted)
                 history.forEach { h ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${h.customer?.name.orEmpty()} \u00B7 ${h.saree?.name.orEmpty()}", fontWeight = FontWeight.SemiBold)
-                            Text("${formatDay(h.payment.paidAt)} \u00B7 ${methodLabel(h.payment.method)} \u00B7 Order #${h.payment.orderId}", color = Muted, fontSize = 13.sp)
+                        com.saayu.collection.ui.money.BesideOrAbove({ com.saayu.collection.ui.OrderPicThumb(h.payment.orderId, 44) }, Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("${h.customerName} \u00B7 ${h.sareeName}", fontWeight = FontWeight.SemiBold)
+                            val how = when (h.payment.kind) {
+                                com.saayu.collection.data.PaymentKind.CASH -> methodLabel(h.payment.method)
+                                com.saayu.collection.data.PaymentKind.REFUND -> "Refunded to you"
+                                com.saayu.collection.data.PaymentKind.TRANSFER -> "Credit from order #${h.payment.linkedOrderId}"
+                            }
+                            Text("${formatDay(h.payment.paidAt)} \u00B7 $how \u00B7 Order #${h.payment.orderId}", color = Muted, fontSize = 13.sp)
                         }
                         Text(Pricing.rupees(h.payment.amount), fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Light, Dark or System default, for this phone. */
+@Composable
+private fun AppearanceChoice() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings = (context.applicationContext as com.saayu.collection.SaayuApp).container.settings
+    val choice by settings.appearance.collectAsStateWithLifecycle()
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).selectableGroup(),
+    ) {
+        com.saayu.collection.data.Appearance.entries.forEach { a ->
+            Row(
+                Modifier.fillMaxWidth().selectable(selected = choice == a, role = Role.RadioButton) {
+                    settings.setAppearance(a)
+                    a.apply(context)
+                }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                androidx.compose.material3.RadioButton(selected = choice == a, onClick = null)
+                Text(a.label, fontSize = 15.sp, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -160,6 +201,7 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
 fun StorageScreen(
     onBack: () -> Unit,
     onPay: (Long) -> Unit,
+    onOpenWholesaler: (Long) -> Unit,
     onTerms: (Long) -> Unit,
     onTemplate: () -> Unit,
     onBackup: () -> Unit,
@@ -195,6 +237,7 @@ fun StorageScreen(
             }
             wholesalers.forEach { w ->
                 Card(
+                    onClick = { onOpenWholesaler(w.wholesaler.id) },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shape = RoundedCornerShape(16.dp),
@@ -216,7 +259,7 @@ fun StorageScreen(
                     }
                 }
             }
-            OutlinedButton(onClick = onAddWholesaler, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            OutlinedButton(onClick = onAddWholesaler, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Text("  Add another wholesaler")
             }
@@ -234,7 +277,7 @@ fun StorageScreen(
                     }
                     Text("Photos are shrunk to about 1280 px when you add them, so each takes a few hundred KB.", color = Muted, fontSize = 13.sp)
                     if (storage.trashBytes > 0) Text("Includes ${formatSize(storage.trashBytes)} in Trash", color = Muted, fontSize = 13.sp)
-                    OutlinedButton(onClick = onUnusedPhotos, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Unused photos and Trash", fontWeight = FontWeight.SemiBold) }
+                    OutlinedButton(onClick = onUnusedPhotos, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Unused photos and Trash", fontWeight = FontWeight.SemiBold) }
                 }
             }
 
@@ -244,8 +287,12 @@ fun StorageScreen(
             Text("Added to messages for wholesalers so they can call you.", color = Muted, fontSize = 13.sp)
 
             Text("Messages for all wholesalers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-            OutlinedButton(onClick = { onTerms(0L) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Terms & Conditions") }
-            OutlinedButton(onClick = onTemplate, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Customer message") }
+            OutlinedButton(onClick = { onTerms(0L) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Terms & Conditions") }
+            OutlinedButton(onClick = onTemplate, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Customer message") }
+            if (!com.saayu.collection.data.Appearance.LIGHT_ONLY) {
+                Text("Appearance", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                AppearanceChoice()
+            }
             Text("Laptop", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             LaptopViewCard()
             Text("Backup", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))

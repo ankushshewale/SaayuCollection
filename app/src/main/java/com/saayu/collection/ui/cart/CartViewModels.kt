@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class CartLine(val item: CartItem, val saree: Saree?, val cover: String?) {
+data class CartLine(val item: CartItem, val saree: Saree?, val cover: String?, val mainOnly: Boolean = false) {
     val total: Int get() = item.unitPrice * item.quantity
 }
 
@@ -39,7 +39,7 @@ private fun cartLines(c: AppContainer): Flow<List<CartLine>> =
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
         items.map { item ->
             val colorPhoto = colors.firstOrNull { it.sareeId == item.sareeId && it.colorName == item.colorName && it.photoPath.isNotBlank() }?.photoPath
-            CartLine(item, byId[item.sareeId], colorPhoto ?: covers[item.sareeId])
+            CartLine(item, byId[item.sareeId], colorPhoto ?: covers[item.sareeId], com.saayu.collection.domain.ItemPic.of(item.colorName, colorPhoto, covers[item.sareeId]).mainOnly)
         }
     }
 
@@ -138,6 +138,8 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
         val customer: Customer? = null, val paidConfirmed: Boolean = false, val method: PayMethod = PayMethod.UPI,
         /** The address for the whole cart, and the lines that go to a different one (cart line id to address id). */
         val addressId: Long = 0, val lineAddress: Map<Long, Long> = emptyMap(),
+        /** Advance chosen for each delivery address. */
+        val advance: Map<Long, Map<Long, Int>> = emptyMap(),
     )
 
     private val _form = MutableStateFlow(Form())
@@ -158,8 +160,21 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
         if (c.cartCustomerId != 0L) viewModelScope.launch { c.customers.get(c.cartCustomerId)?.let { pickCustomer(it) } }
     }
 
+    /** The picked customer's advance, offered but not used until chosen. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val sources: StateFlow<List<com.saayu.collection.data.MoneySource>> = kotlinx.coroutines.flow.combine(
+        _form.map { it.customer?.id ?: 0L }.distinctUntilChanged(), c.orders.observeAll(), c.payments.observeAll(),
+    ) { id, _, _ -> if (id == 0L) emptyList() else c.orderService.money.advanceSources(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun setAdvance(address: Long, use: Map<Long, Int>) {
+        val f = _form.value
+        _form.value = f.copy(advance = if (use.isEmpty()) f.advance - address else f.advance + (address to use))
+        _error.value = null
+    }
+
     fun pickCustomer(customer: Customer) {
-        _form.value = _form.value.copy(customer = customer, addressId = 0, lineAddress = emptyMap())
+        _form.value = _form.value.copy(customer = customer, addressId = 0, lineAddress = emptyMap(), advance = emptyMap())
         _error.value = null
         // Start with the customer's default address.
         viewModelScope.launch {
@@ -168,14 +183,14 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun setAddress(a: com.saayu.collection.data.CustomerAddress) {
-        _form.value = _form.value.copy(addressId = a.id, lineAddress = emptyMap())
+        _form.value = _form.value.copy(addressId = a.id, lineAddress = emptyMap(), advance = emptyMap())
         _error.value = null
     }
 
     /** Sends one cart line to another address; it then becomes a separate order. */
     fun setLineAddress(lineId: Long, a: com.saayu.collection.data.CustomerAddress) {
         val f = _form.value
-        _form.value = f.copy(lineAddress = if (a.id == f.addressId) f.lineAddress - lineId else f.lineAddress + (lineId to a.id))
+        _form.value = f.copy(lineAddress = if (a.id == f.addressId) f.lineAddress - lineId else f.lineAddress + (lineId to a.id), advance = emptyMap())
         _error.value = null
     }
 
@@ -198,7 +213,7 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
     fun place(onDone: (orderId: Long, paidInFull: Boolean) -> Unit) {
         val f = _form.value
         viewModelScope.launch {
-            val r = c.orderService.place(com.saayu.collection.data.PlaceRequest(f.customer?.id ?: 0L, f.addressId, f.lineAddress, f.paidConfirmed, f.method))
+            val r = c.orderService.place(com.saayu.collection.data.PlaceRequest(f.customer?.id ?: 0L, f.addressId, f.lineAddress, f.paidConfirmed, f.method, f.advance))
             when (r) {
                 is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
                 is com.saayu.collection.data.OrderResult.Ok -> {

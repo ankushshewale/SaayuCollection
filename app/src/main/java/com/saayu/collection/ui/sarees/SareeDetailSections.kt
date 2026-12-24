@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.sarees
 
+import com.saayu.collection.ui.theme.PlumFill
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,7 +82,7 @@ internal fun PriceCard(saree: Saree) {
                 Amount("Margin", saree.margin, Modifier.weight(1f))
                 Sign("=")
                 Column(
-                    Modifier.weight(1.35f).clip(RoundedCornerShape(12.dp)).background(Plum).padding(vertical = 8.dp, horizontal = 4.dp),
+                    Modifier.weight(1.35f).clip(RoundedCornerShape(12.dp)).background(PlumFill).padding(vertical = 8.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("Selling price", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1)
@@ -108,8 +110,11 @@ private fun Sign(sign: String) {
 
 /** The saree's details, folded to a few lines until "Show more". The copy icon copies all of them, without price lines. */
 @Composable
-internal fun DetailsCard(notes: String) {
+internal fun DetailsCard(sareeId: Long, notes: String) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var refused by remember { mutableStateOf<String?>(null) }
+    refused?.let { com.saayu.collection.ui.ConfirmSheet("Not copied", it, onDismiss = { refused = null }) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflows by remember(notes) { mutableStateOf(false) }
     SectionCard {
@@ -121,7 +126,15 @@ internal fun DetailsCard(notes: String) {
                     onClick = {
                         val text = CustomerMessage.detailsOf(notes)
                         if (text.isBlank()) android.widget.Toast.makeText(context, "No details to copy", android.widget.Toast.LENGTH_SHORT).show()
-                        else copyMessage(context, text, "Details copied")
+                        else scope.launch {
+                            // One tap, but checked like any message to a customer.
+                            val container = (context.applicationContext as com.saayu.collection.SaayuApp).container
+                            val sensitive = container.composeService.sarees(listOf(sareeId)).sensitive
+                            val found = com.saayu.collection.domain.share.ShareCheck.check(listOf(text), com.saayu.collection.domain.share.Audience.CUSTOMER, sensitive)
+                            val block = found.firstOrNull { it.block }
+                            if (block != null) refused = "${block.why}\n\n\u201C${block.line}\u201D\n\nEdit the saree\u2019s details to fix this."
+                            else copyMessage(context, text, found.firstOrNull()?.let { "Details copied. Check: ${it.why}" } ?: "Details copied")
+                        }
                     },
                     modifier = Modifier.offset(x = 10.dp).size(40.dp),
                 ) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy details", tint = Plum, modifier = Modifier.size(20.dp)) }

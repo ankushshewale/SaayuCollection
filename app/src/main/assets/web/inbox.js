@@ -2,7 +2,7 @@
 /* Saree Inbox: review drafts shared to the phone and add the Ready ones to the catalogue.
    Supplier messages are shown as text only. */
 
-const INBOX_STATE = { COLLECTING: ['Collecting', '#FDF0D2', '#6B4A00'], READY: ['Ready', '#E4F2EA', '#1E6B45'], ADDED: ['Added', '#EFE9EC', '#6F5F67'] };
+const INBOX_STATE = { COLLECTING: ['Collecting', 'var(--warn-soft)', 'var(--warn-ink)'], READY: ['Ready', 'var(--ok-soft)', 'var(--ok-ink)'], ADDED: ['Added', 'var(--grey-soft)', 'var(--mut)'] };
 const inboxPill = s => { const [l, bg, fg] = INBOX_STATE[s]; return `<span class="pill-s" style="background:${bg};color:${fg}">${l}</span>`; };
 const inboxView = { filter: 'READY' };
 
@@ -22,9 +22,9 @@ async function inboxList(el) {
     const all = (await api('/api/inbox')).drafts;
     const shown = all.filter(d => d.state === inboxView.filter);
     el.innerHTML = `<div class="tabs">${Object.keys(INBOX_STATE).map(k => `<button class="chip${inboxView.filter === k ? '' : ' off'}" data-f="${k}">${INBOX_STATE[k][0]} (${all.filter(d => d.state === k).length})</button>`).join('')}</div>
-      ${shown.length ? `<div class="grid">${shown.map(d => `<div class="scard" data-id="${d.id}" tabindex="0" role="link" aria-label="${esc(d.title)}">
+      ${shown.length ? byDay(shown, d => d.at).map(([day, group]) => `<div class="dayhead">${day}</div><div class="grid">${group.map(d => `<div class="scard" data-id="${d.id}" tabindex="0" role="link" aria-label="${esc(d.title)}">
         <div class="ph">${d.cover ? `<img loading="lazy" src="${photoUrl(d.cover, 420)}" alt="">` : blank(d)}${d.sareeDeleted ? '' : `<span class="cnt">${d.photoCount} photo${d.photoCount === 1 ? '' : 's'}</span>`}</div>
-        <div class="b"><div style="font-weight:700;margin-bottom:6px">${esc(d.title)}</div>${inboxPill(d.state)} <span class="mut" style="font-size:12px">${new Date(d.updatedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></div></div>`).join('')}</div>`
+        <div class="b"><div style="font-weight:700;margin-bottom:6px">${esc(d.title)}</div>${inboxPill(d.state)} <span class="mut" style="font-size:12px">Changed ${new Date(d.updatedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></div></div>`).join('')}</div>`).join('')
         : `<div class="card"><p class="mut" style="margin:0">${inboxView.filter === 'READY' ? 'No drafts are Ready. Mark a draft Ready on the phone.' : 'Nothing here.'}</p></div>`}`;
     el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { inboxView.filter = b.dataset.f; draw(); });
     // A picture that cannot be loaded gets the same words.
@@ -74,12 +74,12 @@ async function inboxDraft(el, id) {
       ${d.missingCount ? `<div class="banner">${d.missingCount} shared file(s) could not be saved on the phone.</div>` : ''}
       ${d.sameName ? '<div class="banner">Another saree or draft has this name.</div>' : ''}
       ${d.sameCode ? '<div class="banner">Another saree or draft of this wholesaler has this code.</div>' : ''}
-      ${error ? `<div class="banner" role="alert" style="background:#FDECEA;color:var(--bad)">${esc(error)}</div>` : ''}
+      ${error ? `<div class="banner" role="alert" style="background:var(--bad-soft);color:var(--bad)">${esc(error)}</div>` : ''}
       <div class="two"><div class="stack">
         <section class="card"><h2 class="h3">Supplier's messages, as received</h2>${d.messages.map(m => `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px"><div style="flex:1;white-space:pre-wrap;word-break:break-word;background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px;line-height:1.55">${esc(m.text)}</div>${added ? '' : `<button class="btnq" data-del="${m.id}" aria-label="Remove message">&times;</button>`}</div>`).join('') || '<p class="mut" style="margin:0">No messages.</p>'}</section>
         <section class="card"><h2 class="h3">Photos${added ? '' : ` (${d.photos.length})`}</h2>
           ${added ? `<p class="mut" style="margin:0">${d.sareeId ? 'The photos are on the saree now.' : 'The saree was deleted, and its photos with it.'}</p>` : `<p class="mut" style="margin:0 0 14px;font-size:13px">Give each photo its own color or label. Left empty, the color is read from the photo. Click a photo to see it large.</p>
-          <div style="display:flex;gap:16px;flex-wrap:wrap">${d.photos.map((p, i) => `<div style="width:200px"><div style="position:relative;height:260px;border-radius:12px;overflow:hidden;background:#EFE5EA"><img src="${photoUrl(p.path, 500)}" alt="Photo ${i + 1}" data-big="${esc(p.path)}" style="width:100%;height:100%;object-fit:cover;cursor:zoom-in"><button class="xbtn" data-del="${p.id}" aria-label="Remove photo ${i + 1}">&times;</button></div>
+          <div style="display:flex;gap:16px;flex-wrap:wrap">${d.photos.map((p, i) => `<div style="width:200px"><div style="position:relative;height:260px;border-radius:12px;overflow:hidden;background:var(--line2)"><img src="${photoUrl(p.path, 500)}" alt="Photo ${i + 1}" data-big="${esc(p.path)}" style="width:100%;height:100%;object-fit:cover;cursor:zoom-in"><button class="xbtn" data-del="${p.id}" aria-label="Remove photo ${i + 1}">&times;</button></div>
             <input class="inp" data-label="${p.id}" aria-label="Color or label of photo ${i + 1}" placeholder="Color or label" value="${esc(f.labels[p.id])}" style="margin-top:8px">${p.alsoIn.length ? `<div class="err">Also on <a href="#/inbox/${p.alsoIn[0]}">another draft</a></div>` : ''}</div>`).join('')}</div>`}</section></div>
       <div class="stack">
         <section class="card"><h2 class="h3">Details</h2>

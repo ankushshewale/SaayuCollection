@@ -128,7 +128,7 @@ object OrderRules {
      */
     fun wholesalerMessage(
         lines: List<Line>, delivery: Delivery, fields: CardFields = CardFields.ORDER_WHOLESALER, myMobile: String = "",
-        heading: String = "*New order* | Saayu's Collection", note: String = "",
+        heading: String = "*New order* | Saayu's Collection", note: String = "", showPrice: Boolean = true,
     ): String = buildString {
         appendLine(heading)
         if (note.isNotBlank()) appendLine(note)
@@ -139,11 +139,12 @@ object OrderRules {
             if (l.code.isNotBlank()) appendLine("Code: ${l.code}")
             if (l.color.isNotBlank()) appendLine("Color: ${l.color}")
             appendLine(
-                if (l.quantity > 1) "Qty: ${l.quantity} x ${Pricing.rupees(l.unitWholesalePrice)} = ${Pricing.rupees(l.unitWholesalePrice * l.quantity)}"
+                if (!showPrice) "Qty: ${l.quantity}"
+                else if (l.quantity > 1) "Qty: ${l.quantity} x ${Pricing.rupees(l.unitWholesalePrice)} = ${Pricing.rupees(l.unitWholesalePrice * l.quantity)}"
                 else "Qty: 1 | Price: ${Pricing.rupees(l.unitWholesalePrice)}",
             )
         }
-        if (lines.size > 1) {
+        if (lines.size > 1 && showPrice) {
             appendLine()
             appendLine("*Total: ${Pricing.rupees(lines.sumOf { it.unitWholesalePrice * it.quantity })}*")
         }
@@ -158,8 +159,9 @@ object OrderRules {
     /** The same order again, as a reminder to ship it. [sentOn] is the day it was first sent, such as "12 Dec". */
     fun wholesalerReminder(
         lines: List<Line>, delivery: Delivery, fields: CardFields = CardFields.ORDER_WHOLESALER, myMobile: String = "", sentOn: String?,
+        showPrice: Boolean = true,
     ): String = wholesalerMessage(
-        lines, delivery, fields, myMobile,
+        lines, delivery, fields, myMobile, showPrice = showPrice,
         heading = "*Reminder: please ship this order* | Saayu's Collection",
         note = (if (sentOn != null) "Sent to you on $sentOn. " else "") + "Please ship it soon and share the courier and tracking number.",
     )
@@ -169,7 +171,10 @@ object OrderRules {
      * [items] are the order lines as name and quantity. Up to three sarees are all named; for more, the first two
      * products are listed with their quantities and the rest counted. A detail with no value is left out.
      */
-    fun shippedMessage(customerName: String, items: List<Pair<String, Int>>, courier: String, tracking: String, expected: String): String {
+    fun shippedMessage(
+        customerName: String, items: List<Pair<String, Int>>, courier: String, tracking: String, expected: String,
+        showTracking: Boolean = true, showLink: Boolean = true,
+    ): String {
         // The same product in two colors is one entry, in the order the products first appear.
         val products = LinkedHashMap<String, Pair<String, Int>>()
         items.forEach { (name, quantity) ->
@@ -201,10 +206,10 @@ object OrderRules {
         }
         val number = tracking.trim()
         val details = listOfNotNull(
-            number.takeIf { it.isNotEmpty() }?.let { "*Tracking number:* $it" },
+            number.takeIf { showTracking && it.isNotEmpty() }?.let { "*Tracking number:* $it" },
             expected.trim().takeIf { it.isNotEmpty() && it != "-" }?.let { "*Expected delivery:* $it" },
         ).joinToString("\n")
-        val link = if (number.isEmpty()) null else ParcelLabel.trackingUrl(courier, number)?.let {
+        val link = if (!showLink || number.isEmpty()) null else ParcelLabel.trackingUrl(courier, number)?.let {
             // India Post has no link to one parcel, so its page is where the number is typed.
             val label = if (courier.trim() == ParcelLabel.INDIA_POST) "*Track here* (enter the tracking number):" else "*Track here:*"
             "$label\n$it"

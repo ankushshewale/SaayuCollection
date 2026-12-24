@@ -46,7 +46,7 @@ class BigCatalogueTest {
         val uploads = WebUploads(context)
         val cart = CartStore(db.cartDao(), db.sareeDao())
         app = WebApp({ null }, handlers = listOf(
-            SareesApi(SareeService(db, photos, VideoStore(context), uploads), photos, db.wholesalerDao(), uploads),
+            SareesApi(SareeService(db, photos, VideoStore(context), uploads), photos, db.wholesalerDao(), uploads, compose = com.saayu.collection.data.ComposeService(db, com.saayu.collection.data.OrderService(db, com.saayu.collection.data.CartStore(db.cartDao(), db.sareeDao())) { "" }) { "" }),
             OrdersApi(OrderService(db, cart) { "" }, photos),
             WholesalerApiHolder.api(db), HomeApi(HomeService(db)),
         ))

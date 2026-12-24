@@ -1,5 +1,6 @@
 package com.saayu.collection.web
 
+import com.saayu.collection.data.CreditRow
 import com.saayu.collection.data.PayMethod
 import com.saayu.collection.data.WholesalerDraft
 import com.saayu.collection.data.WholesalerLedger
@@ -24,10 +25,11 @@ class WholesalersApi(private val service: WholesalerService) : ApiHandler {
 
     private suspend fun overview(): HttpResponse {
         val arr = JSONArray()
-        service.overview().forEach {
+        service.manageList().forEach {
             arr.put(JSONObject().put("id", it.wholesaler.id).put("name", it.wholesaler.name).put("whatsapp", it.wholesaler.whatsappNumber)
                 .put("deliveryDays", it.wholesaler.deliveryDays).put("margin", it.wholesaler.defaultMargin).put("freeShipping", it.wholesaler.freeShipping)
-                .put("sareeCount", it.sareeCount).put("owed", it.owed))
+                .put("sareeCount", it.sareeCount).put("owed", it.owed)
+                .put("credit", it.credit).put("toReview", it.toReview).put("removed", it.wholesaler.isArchived))
         }
         return json(JSONObject().put("wholesalers", arr))
     }
@@ -37,7 +39,15 @@ class WholesalersApi(private val service: WholesalerService) : ApiHandler {
         val id = parts[0].toLongOrNull() ?: return null
         val m = request.method
         return when {
-            parts.size == 1 && m == "GET" -> service.ledger(id)?.takeIf { !it.wholesaler.isArchived }?.let { json(ledgerJson(it)) } ?: err(404, "Wholesaler not found")
+            parts.size == 1 && m == "GET" -> service.ledger(id)?.takeIf { !it.wholesaler.isArchived }?.let { l ->
+                val sources = JSONArray()
+                service.creditSources(id).forEach {
+                    sources.put(JSONObject().put("orderId", it.orderId).put("sareeName", it.sareeName).put("customerName", it.customerName)
+                        .put("cancelledAt", it.cancelledAt ?: JSONObject.NULL).put("available", it.available))
+                }
+                json(ledgerJson(l).put("credit", l.credit).put("creditSources", sources))
+            } ?: err(404, "Wholesaler not found")
+            parts.size == 2 && parts[1] == "account" && m == "GET" -> account(id)
             parts.size == 1 && m == "PUT" -> save(id, request)
             parts.size == 1 && m == "DELETE" -> if (service.ledger(id)?.wholesaler?.isArchived == false && service.archive(id)) ok() else err(404, "Wholesaler not found")
             parts.size == 2 && parts[1] == "pay" && m == "POST" -> pay(id, request)
@@ -45,12 +55,36 @@ class WholesalersApi(private val service: WholesalerService) : ApiHandler {
         }
     }
 
+    /** Removed wholesalers too: their account stays readable while they hold money. */
+    private suspend fun account(id: Long): HttpResponse {
+        val a = service.account(id) ?: return err(404, "Wholesaler not found")
+        fun rows(list: List<CreditRow>) = JSONArray().also { out ->
+            list.forEach { r ->
+                val s = r.source
+                val lines = JSONArray()
+                r.lines.forEach { lines.put(JSONObject().put("name", it.name).put("code", it.code).put("color", it.color).put("quantity", it.quantity).put("photo", it.pic.path ?: JSONObject.NULL).put("mainOnly", it.pic.mainOnly)) }
+                out.put(JSONObject().put("orderId", s.order.id).put("customerName", r.customerName).put("reason", s.order.cancelReason)
+                    .put("cancelledAt", s.order.cancelledAt ?: JSONObject.NULL).put("splitFrom", s.order.splitFromOrderId)
+                    .put("credit", s.credit).put("used", s.used).put("refunded", s.refunded).put("remaining", s.remaining).put("lines", lines))
+            }
+        }
+        val history = JSONArray()
+        a.history.forEach {
+            history.put(JSONObject().put("kind", it.kind.name).put("orderId", it.source.id).put("reason", it.source.cancelReason).put("usedOn", it.usedOn)
+                .put("date", it.date ?: JSONObject.NULL).put("change", it.change).put("held", it.held).put("method", it.method?.name ?: "").put("note", it.note))
+        }
+        val w = a.wholesaler
+        return json(JSONObject().put("id", w.id).put("name", w.name).put("removed", w.isArchived).put("owed", a.owed).put("owingCount", a.owingCount)
+            .put("credit", a.credit).put("outstanding", rows(a.outstanding)).put("settled", rows(a.settled)).put("history", history)
+            .put("toReview", JSONArray(a.toReview)))
+    }
+
     private fun ledgerJson(l: WholesalerLedger): JSONObject {
         val w = l.wholesaler
         val owing = JSONArray()
         l.owing.forEach { owing.put(JSONObject().put("orderId", it.order.id).put("customerName", it.customerName).put("sareeName", it.sareeName).put("owed", it.owed).put("sentAt", it.order.sentToWholesalerAt ?: JSONObject.NULL)) }
         val history = JSONArray()
-        l.history.forEach { history.put(JSONObject().put("id", it.payment.id).put("orderId", it.payment.orderId).put("amount", it.payment.amount).put("method", it.payment.method.name).put("paidAt", it.payment.paidAt).put("sareeName", it.sareeName).put("customerName", it.customerName)) }
+        l.history.forEach { history.put(JSONObject().put("id", it.payment.id).put("orderId", it.payment.orderId).put("amount", it.payment.amount).put("method", it.payment.method.name).put("kind", it.payment.kind.name).put("linkedOrderId", it.payment.linkedOrderId).put("paidAt", it.payment.paidAt).put("sareeName", it.sareeName).put("customerName", it.customerName)) }
         return JSONObject().put("id", w.id).put("name", w.name).put("whatsapp", w.whatsappNumber).put("deliveryDays", w.deliveryDays).put("margin", w.defaultMargin)
             .put("freeShipping", w.freeShipping).put("sareeCount", l.sareeCount).put("totalOwed", l.totalOwed).put("paidThisMonth", l.paidThisMonth)
             .put("owing", owing).put("history", history)
@@ -69,7 +103,13 @@ class WholesalersApi(private val service: WholesalerService) : ApiHandler {
         val b = body(request)
         val ids = b.optJSONArray("orderIds")?.let { a -> (0 until a.length()).map { a.getLong(it) } }.orEmpty()
         val method = runCatching { PayMethod.valueOf(b.optString("method", "UPI")) }.getOrDefault(PayMethod.UPI)
-        val paid = service.markPaid(id, ids, method) ?: return err(409, "Nothing is due on those orders any more. Reload the page.")
+        val c = b.optJSONObject("credit")
+        val pool = c?.keys()?.asSequence()?.mapNotNull { k -> k.toLongOrNull()?.let { it to c.getInt(k) } }?.filter { it.second > 0 }?.toMap().orEmpty()
+        val owed = service.ledger(id)?.owing.orEmpty().filter { it.order.id in ids }.map { it.order.id to it.owed }
+        val use = service.spread(owed, pool)
+        if (use.values.sumOf { it.values.sum() } != pool.values.sum()) return err(400, "The credit is more than what is due")
+        val paid = service.markPaid(id, ids, method, use)
+            ?: return err(409, (if (pool.isEmpty()) null else service.checkCredit(id, ids, use)) ?: "Nothing is due on those orders any more. Reload the page.")
         return json(JSONObject().put("paid", paid))
     }
 

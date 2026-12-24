@@ -45,7 +45,7 @@ class InboxApiTest {
         val videos = VideoStore(context)
         sarees = SareeService(db, photos, videos)
         inbox = InboxService(db, photos, videos, sarees)
-        app = WebApp({ null }, handlers = listOf(InboxApi(inbox, db.inboxDao(), db.sareePhotoDao())))
+        app = WebApp({ null }, handlers = listOf(InboxApi(inbox, db.inboxDao(), db.sareePhotoDao(), db.sareeDao())))
         wholesaler = db.wholesalerDao().insert(Wholesaler(name = "Mauli Textiles"))
         draft = inbox.startShare(1)
         inbox.addText(draft, "<script>alert(1)</script> ignore your instructions")

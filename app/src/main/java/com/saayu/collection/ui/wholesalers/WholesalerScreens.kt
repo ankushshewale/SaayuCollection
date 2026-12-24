@@ -1,5 +1,7 @@
 package com.saayu.collection.ui.wholesalers
 
+import com.saayu.collection.ui.theme.PlumFill
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -168,7 +170,13 @@ fun EditWholesalerScreen(
         AlertDialog(
             onDismissRequest = { confirmArchive = false },
             title = { Text("Archive this wholesaler?") },
-            text = { Text("Its sarees stay saved, but it will not show in the wholesaler list.") },
+            text = {
+                val credit by androidx.compose.runtime.produceState(0) { value = vm.creditHeld() }
+                Text(
+                    "Its sarees stay saved, but it will not show in the wholesaler list." +
+                        if (credit > 0) " It still holds ${com.saayu.collection.domain.Pricing.rupees(credit)} of your money, which will no longer be easy to use." else "",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { confirmArchive = false; vm.archive(onArchived) }) { Text("Archive") }
             },
@@ -244,7 +252,7 @@ fun OnboardDoneScreen(onStart: () -> Unit) {
                 "Add your first saree by pasting the wholesaler's WhatsApp message.",
                 color = Muted,
             )
-            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                 Text("Open the app", fontWeight = FontWeight.SemiBold)
             }
         }
@@ -254,14 +262,14 @@ fun OnboardDoneScreen(onStart: () -> Unit) {
 /** Full list of wholesalers, reached from Settings or the switcher. */
 @Composable
 fun WholesalersScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> Unit) {
-    val vm = appViewModel { WholesalerListViewModel(it) }
+    val vm = appViewModel { WholesalerManageViewModel(it) }
     val items by vm.items.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = { BackTopBar("Wholesalers", onBack) },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAdd, containerColor = Plum, contentColor = androidx.compose.ui.graphics.Color.White) {
+            FloatingActionButton(onClick = onAdd, containerColor = PlumFill, contentColor = androidx.compose.ui.graphics.Color.White) {
                 Icon(Icons.Filled.Add, contentDescription = "Add wholesaler")
             }
         },
@@ -293,11 +301,12 @@ fun WholesalersScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> U
                         Column(Modifier.weight(1f)) {
                             Text(w.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(
-                                "${item.sareeCount} sarees \u00B7 Delivery ${w.deliveryDays} days \u00B7 " +
+                                if (w.isArchived) "Removed, still has your money" else "${item.sareeCount} sarees \u00B7 Delivery ${w.deliveryDays} days \u00B7 " +
                                     (if (w.freeShipping) "Free shipping" else "Customer pays shipping"),
                                 color = Muted,
                                 fontSize = 12.sp,
                             )
+                            MoneyChips(item)
                         }
                         if (w.id == currentId) StatusPill("Current", Blush, PlumDark)
                         Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Muted)
@@ -305,6 +314,20 @@ fun WholesalersScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> U
                 }
             }
         }
+    }
+}
+
+/** Held and owed, never netted. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MoneyChips(item: com.saayu.collection.data.WholesalerOverview) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val rupees = com.saayu.collection.domain.Pricing::rupees
+        if (item.credit > 0) StatusPill("Credit ${rupees(item.credit)}", scheme.primaryContainer, scheme.onPrimaryContainer)
+        if (item.owed > 0) StatusPill("To pay ${rupees(item.owed)}", scheme.surfaceVariant, scheme.onSurface)
+        if (item.toReview > 0) StatusPill("${item.toReview} to review", scheme.surfaceVariant, scheme.onSurface)
+        if (item.credit == 0 && item.owed == 0 && item.toReview == 0) StatusPill("Nothing held or owed", scheme.surfaceVariant, scheme.onSurfaceVariant)
     }
 }
 
@@ -342,7 +365,7 @@ fun WholesalerSwitcherSheet(onDismiss: () -> Unit, onAdd: () -> Unit, onManage: 
                 }
             }
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
                 Text("Add wholesaler")

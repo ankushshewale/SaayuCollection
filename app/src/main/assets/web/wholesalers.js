@@ -1,25 +1,26 @@
 'use strict';
-/* Wholesalers: list with what is owed, paying, add and edit. */
+/* Wholesalers: list with what is owed and held, the account, paying, add and edit. */
 
 const wl = { all: [] };
 
 async function wlLoad(el) {
   wl.all = (await api('/api/wholesaler-overview')).wholesalers;
   wholesalerCache = null;
-  const total = wl.all.reduce((a, w) => a + w.owed, 0);
+  const total = wl.all.filter(w => !w.removed).reduce((a, w) => a + w.owed, 0);
   el.innerHTML = !wl.all.length
     ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No wholesalers yet</h2><p class="mut" style="margin:0 0 16px">Add the wholesaler you buy sarees from.</p><a class="btn" href="#/wholesalers/new">${PLUS}Add wholesaler</a></div>`
-    : `<div class="card" style="display:flex;align-items:center;gap:20px;background:var(--blush);border-color:#EAC9CD"><div style="flex:1"><div class="mut" style="font-size:13px;font-weight:600">You owe wholesalers</div><div style="font-size:32px;font-weight:700;color:var(--plumd)">${rupees(total)}</div></div><div class="mut" style="font-size:13px;max-width:320px;line-height:1.5">Owed once an order is sent to the wholesaler and not yet paid for.</div></div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${wl.all.map(w => `<div class="card" data-id="${w.id}" style="cursor:pointer"><div style="display:flex;align-items:center;gap:12px"><div class="av">${esc(initials(w.name))}</div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:17px">${esc(w.name)}</div><div class="mut" style="font-size:13px">${w.sareeCount} saree${w.sareeCount === 1 ? '' : 's'} &middot; delivery ${w.deliveryDays} days &middot; margin ${rupees(w.margin)}</div></div></div>
-        <div style="display:flex;align-items:center;margin-top:16px"><div style="flex:1"><div class="mut" style="font-size:12px">To pay</div><div style="font-size:22px;font-weight:700;${w.owed ? 'color:var(--plum)' : 'color:var(--mut)'}">${rupees(w.owed)}</div></div>${w.owed ? `<a class="btn" href="#/wholesalers/${w.id}" data-pay style="height:40px;font-size:14px">Pay wholesaler</a>` : '<span class="pill-s" style="background:#E4F2EA;color:#1E6B45">All paid</span>'}</div></div>`).join('')}</div>`;
-  el.querySelectorAll('[data-id]').forEach(c => c.onclick = () => { location.hash = '#/wholesalers/' + c.dataset.id; });
+    : `<div class="card" style="display:flex;align-items:center;gap:20px;background:var(--blush);border-color:var(--blush-line)"><div style="flex:1"><div class="mut" style="font-size:13px;font-weight:600">You owe wholesalers</div><div style="font-size:32px;font-weight:700;color:var(--plumd)">${rupees(total)}</div></div><div class="mut" style="font-size:13px;max-width:320px;line-height:1.5">Owed once an order is sent to the wholesaler and not yet paid for.</div></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${wl.all.map(w => `<div class="card" data-id="${w.id}" style="cursor:pointer"><div style="display:flex;align-items:center;gap:12px"><div class="av">${esc(initials(w.name))}</div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:17px">${esc(w.name)}</div><div class="mut" style="font-size:13px">${w.removed ? 'Removed, still has your money' : `${w.sareeCount} saree${w.sareeCount === 1 ? '' : 's'} &middot; delivery ${w.deliveryDays} days &middot; margin ${rupees(w.margin)}`}</div></div></div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px"><div style="flex:1;display:flex;gap:8px;flex-wrap:wrap">${wlChips(w)}</div>${w.owed && !w.removed ? `<a class="btn" href="#/wholesalers/${w.id}/pay" data-pay style="height:40px;font-size:14px">Pay wholesaler</a>` : ''}</div></div>`).join('')}</div>`;
+  el.querySelectorAll('[data-id]').forEach(c => c.onclick = e => { if (!e.target.closest('a')) location.hash = '#/wholesalers/' + c.dataset.id; });
 }
 
 page('wholesalers', {
   title: 'Wholesalers', crumb: '',
   async render(el, args) {
     if (args[0] === 'new') return wholesalerForm(el, 0);
-    if (args[0]) return args[1] === 'edit' ? wholesalerForm(el, Number(args[0])) : wholesalerDetail(el, Number(args[0]));
+    if (args[0] && args[1] === 'edit') return wholesalerForm(el, Number(args[0]));
+    if (args[0]) return args[1] === 'pay' ? wholesalerDetail(el, Number(args[0])) : wholesalerAccount(el, Number(args[0]));
     setTop({ title: 'Wholesalers', actions: `<a class="btn" href="#/wholesalers/new">${PLUS}Add wholesaler</a>` });
     pages.wholesalers.refresh = () => wlLoad(el);
     await wlLoad(el);
@@ -27,10 +28,76 @@ page('wholesalers', {
   async refresh() {},
 });
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Held and owed, never netted. */
+function wlChips(w) {
+  const chips = [];
+  if (w.credit) chips.push(`<span class="pill-s ok">Credit ${rupees(w.credit)}</span>`);
+  if (w.owed) chips.push(`<span class="pill-s" style="background:var(--grey-soft)">To pay ${rupees(w.owed)}</span>`);
+  if (w.toReview) chips.push(`<span class="pill-s warn">${w.toReview} to review</span>`);
+  return chips.join('') || '<span class="pill-s" style="background:var(--grey-soft);color:var(--mut)">Nothing held or owed</span>';
+}
+
+function creditCard(r) {
+  const amount = (label, value, strong) => `<div><div class="mut" style="font-size:12px">${label}</div><div style="font-weight:700;${strong ? 'font-size:19px;color:var(--plum)' : ''}">${rupees(value)}</div></div>`;
+  return `<div class="card csrc"><div class="csrc-head"><a href="#/orders/${r.orderId}"><b>Order #${r.orderId} &rsaquo;</b></a><span class="mut">${r.cancelledAt ? dateText(r.cancelledAt) : 'Date not recorded'}</span></div>
+    <div style="font-size:14px">${[r.customerName, r.reason || 'Reason not recorded', r.splitFrom ? 'part of order #' + r.splitFrom : ''].filter(Boolean).map(esc).join(' &middot; ')}</div>
+    <div class="csrc-lines">${r.lines.map(i => `<div class="sline">${sareeThumb(i.photo, i.quantity)}<span><b>${esc(i.name)}</b><div class="mut" style="font-size:13px">${[i.code, i.color, 'Qty ' + i.quantity].filter(Boolean).map(esc).join(' &middot; ')}</div>${mainOnlyNote(i)}</span></div>`).join('')}</div>
+    <div class="csrc-sums">${amount('Credit', r.credit)}${amount('Used', r.used)}${amount('Refunded', r.refunded)}${amount('Remaining', r.remaining, true)}</div>
+    ${r.remaining === 0 ? '<div class="mut" style="font-size:12px;font-weight:700">Settled</div>' : r.lines.length > 1 ? '<div class="mut" style="font-size:12px">Credit is recorded for the order as a whole, not per saree.</div>' : ''}</div>`;
+}
+
+function creditHistory(list, sources) {
+  if (!list.length) return '<div class="card mut">No credit history.</div>';
+  // Every history line comes out of one of the source orders, so its sarees are already here.
+  const sarees = Object.fromEntries(sources.map(r => [r.orderId, r.lines]));
+  return `<div class="card"><div class="mut" style="font-size:13px;margin-bottom:6px">Newest first. Right: the change, then the credit held after it.</div>${list.map(e => {
+    const used = e.kind === 'USED';
+    const title = used ? 'Used on order #' + e.usedOn : e.kind === 'REFUNDED' ? 'Refunded to you &middot; ' + esc((METHODS.find(m => m[0] === e.method) || [0, e.method])[1]) : 'Credit from cancelled order #' + e.orderId;
+    const sub = e.kind === 'ARRIVED' ? esc(e.reason || 'Reason not recorded') : ['From order #' + e.orderId, e.note].filter(Boolean).map(esc).join(' &middot; ');
+    const lines = sarees[e.orderId] || [], first = lines[0] || {};
+    return `<a class="chist" href="#/orders/${used ? e.usedOn : e.orderId}"><span>${sareeThumb(first.photo, lines.reduce((n, i) => n + i.quantity, 0))}${first.mainOnly ? '<span class="mut" style="font-size:10px">Main photo</span>' : ''}</span><span class="mut">${e.date ? dateText(e.date) : 'Date not recorded'}</span><span><b>${title} &rsaquo;</b><span class="mut">${sub}</span></span><span style="text-align:right"><b>${e.change > 0 ? '+' : ''}${rupees(e.change)}</b><span class="mut">${rupees(e.held)}</span></span></a>`;
+  }).join('')}</div>`;
+}
+
+/** What one wholesaler holds of yours and, separately, what you owe them. View only. */
+async function wholesalerAccount(el, id) {
+  let a, tab = 'outstanding';
+  const load = async () => { a = await api(`/api/wholesalers/${id}/account`); };
+  try { await load(); } catch (e) {
+    setTop({ crumb: '<a href="#/wholesalers" style="text-decoration:none">Wholesalers</a>', title: 'Wholesaler' });
+    el.innerHTML = '<div class="card"><h2 class="h3">Wholesaler not found</h2><a class="btn2" href="#/wholesalers">Back to wholesalers</a></div>'; return;
+  }
+  const draw = () => {
+    setTop({ crumb: `<a href="#/wholesalers" style="text-decoration:none">Wholesalers</a> / ${esc(a.name)}`, title: a.name,
+      actions: a.removed ? '' : `${a.owed ? `<a class="btn" href="#/wholesalers/${id}/pay">Pay ${rupees(a.owed)}</a>` : `<a class="btn2" href="#/wholesalers/${id}/pay">Payments</a>`}<a class="btn2" href="#/wholesalers/${id}/edit">Edit wholesaler</a><button class="btnq" id="wl-remove" style="color:var(--bad)">Remove</button>` });
+    const list = (rows, none) => rows.length ? rows.map(creditCard).join('') : `<div class="card mut">${none}</div>`;
+    const tabs = [['outstanding', `Outstanding (${a.outstanding.length})`], ['settled', `Settled (${a.settled.length})`], ['history', 'History']];
+    const n = a.toReview.length;
+    el.innerHTML = `<div class="stack" style="max-width:860px">
+      <div class="ctot"><div class="card held"><div class="mut">Credit held for you</div><b>${rupees(a.credit)}</b><div class="mut">${a.outstanding.length ? plural(a.outstanding.length, 'cancelled order') : '&nbsp;'}</div></div>
+        <div class="card"><div class="mut">You owe</div><b>${rupees(a.owed)}</b><div class="mut">${a.owingCount ? plural(a.owingCount, 'sent order') : '&nbsp;'}</div></div></div>
+      <div class="mut" style="font-size:13px">${a.removed ? 'Removed wholesaler. It stays listed while it holds your money.' : 'Shown separately. Credit is taken off a payment only when you choose it.'}</div>
+      <div class="tabs">${tabs.map(t => `<button class="chip${tab === t[0] ? '' : ' off'}" data-tab="${t[0]}" aria-pressed="${tab === t[0]}">${t[1]}</button>`).join('')}</div>
+      ${tab === 'outstanding' ? list(a.outstanding, 'No credit is held.') : tab === 'settled' ? list(a.settled, 'Nothing has been settled yet.') : creditHistory(a.history, [...a.outstanding, ...a.settled])}
+      ${n && tab === 'outstanding' ? `<a class="banner" href="#/money/review">${n} old cancelled order${n === 1 ? ' is' : 's are'} not reviewed yet and not counted. <b>Review &rsaquo;</b></a>` : ''}</div>`;
+    el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
+    const remove = document.getElementById('wl-remove');
+    if (remove) remove.onclick = async () => {
+      const w = await api('/api/wholesalers/' + id);
+      if (!await confirmBox('Remove this wholesaler?', `${w.name} will no longer be offered. Its ${plural(w.sareeCount, 'saree')} and old orders stay on the phone.${w.totalOwed ? ` You still owe ${rupees(w.totalOwed)}.` : ''}${a.credit ? ` It still holds ${rupees(a.credit)} of your money.` : ''}`, 'Remove', true)) return;
+      try { await api('/api/wholesalers/' + id, { method: 'DELETE' }); if (store.wholesaler === id) store.wholesaler = 0; wholesalerCache = null; toast('Wholesaler removed'); location.hash = '#/wholesalers'; } catch (e) { toast(e.message, true); }
+    };
+  };
+  draw();
+  pages.wholesalers.refresh = async () => { try { await load(); draw(); } catch (e) { /* keeps what is shown */ } };
+}
+
 async function wholesalerDetail(el, id) {
   let l;
   const skipped = new Set();
-  let method = 'UPI', paying = false;
+  let method = 'UPI', paying = false, credit = {};
   const load = async () => { l = await api('/api/wholesalers/' + id); };
   try { await load(); } catch (e) {
     setTop({ crumb: '<a href="#/wholesalers" style="text-decoration:none">Wholesalers</a>', title: 'Wholesaler' });
@@ -39,31 +106,30 @@ async function wholesalerDetail(el, id) {
   const draw = () => {
     const sel = l.owing.filter(o => !skipped.has(o.orderId));
     const selTotal = sel.reduce((a, o) => a + o.owed, 0);
-    setTop({ crumb: `<a href="#/wholesalers" style="text-decoration:none">Wholesalers</a> / ${esc(l.name)}`, title: 'Pay ' + l.name,
-      actions: `<a class="btn2" href="#/wholesalers/${id}/edit">Edit wholesaler</a><button class="btnq" id="remove" style="color:var(--bad)">Remove</button>` });
+    const used = Object.values(credit).reduce((a, b) => a + b, 0);
+    const cash = Math.max(0, selTotal - used);
+    setTop({ crumb: `<a href="#/wholesalers" style="text-decoration:none">Wholesalers</a> / <a href="#/wholesalers/${id}" style="text-decoration:none">${esc(l.name)}</a>`, title: 'Pay ' + l.name, actions: '' });
     el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 380px"><div class="stack">
-      <section class="card"><h2 class="h3">Orders to pay</h2>${l.owing.length ? l.owing.map(o => `<label class="orow" style="grid-template-columns:28px minmax(0,1fr) 110px;cursor:pointer"><input type="checkbox" data-o="${o.orderId}" ${skipped.has(o.orderId) ? '' : 'checked'} style="accent-color:var(--plum);width:18px;height:18px">
+      <section class="card"><h2 class="h3">Orders to pay</h2>${l.owing.length ? l.owing.map(o => `<label class="orow" style="grid-template-columns:28px 48px minmax(0,1fr) 110px;cursor:pointer"><input type="checkbox" data-o="${o.orderId}" ${skipped.has(o.orderId) ? '' : 'checked'} style="accent-color:var(--plum);width:18px;height:18px"><span data-pic="${o.orderId}"></span>
         <div><div style="font-weight:700">${esc(o.sareeName)}</div><div class="mut" style="font-size:12px">${esc(o.customerName)} &middot; order #${o.orderId} &middot; sent ${o.sentAt ? dateText(o.sentAt) : '-'}</div></div><div style="font-weight:700;text-align:right">${rupees(o.owed)}</div></label>`).join('') : '<p class="mut" style="margin:0">Nothing to pay. All sent orders are paid for.</p>'}</section>
-      <section class="card"><h2 class="h3">Payment history</h2>${l.history.length ? l.history.map(h => `<div class="orow" style="grid-template-columns:minmax(0,1fr) 100px 120px;cursor:default"><div><div style="font-weight:600">${esc(h.sareeName)}</div><div class="mut" style="font-size:12px">${esc(h.customerName)} &middot; order #${h.orderId}</div></div><div class="mut" style="font-size:13px">${esc((METHODS.find(m => m[0] === h.method) || [0, h.method])[1])}<br>${dateText(h.paidAt)}</div><div style="text-align:right;font-weight:700">${rupees(h.amount)}</div></div>`).join('') : '<p class="mut" style="margin:0">No payments yet.</p>'}</section></div>
-      <div class="stack"><section class="card" style="position:sticky;top:0"><div class="kv"><span>Total to pay</span><span style="font-size:20px;color:var(--plum)">${rupees(l.totalOwed)}</span></div><div class="kv"><span>Paid this month</span><span>${rupees(l.paidThisMonth)}</span></div>
-        ${l.owing.length ? `<div style="border-top:1px solid var(--line2);margin-top:10px;padding-top:14px"><label class="lbl">Method</label>${methodSelect()}
-          <button class="btn" id="pay" style="width:100%;justify-content:center;margin-top:14px"${sel.length ? '' : ' disabled'}>Mark ${sel.length} as paid &middot; ${rupees(selTotal)}</button>
+      <section class="card"><h2 class="h3">Payment history</h2>${l.history.length ? l.history.map(h => `<div class="orow" style="grid-template-columns:48px minmax(0,1fr) 100px 120px;cursor:default"><span data-pic="${h.orderId}"></span><div><div style="font-weight:600">${esc(h.sareeName)}</div><div class="mut" style="font-size:12px">${esc(h.customerName)} &middot; order #${h.orderId}</div></div><div class="mut" style="font-size:13px">${h.kind === 'TRANSFER' ? 'Credit from #' + h.linkedOrderId : h.kind === 'REFUND' ? 'Refunded to you' : esc((METHODS.find(m => m[0] === h.method) || [0, h.method])[1])}<br>${dateText(h.paidAt)}</div><div style="text-align:right;font-weight:700">${rupees(h.amount)}</div></div>`).join('') : '<p class="mut" style="margin:0">No payments yet.</p>'}</section></div>
+      <div class="stack"><section class="card" style="position:sticky;top:0"><div class="kv"><span>Total to pay</span><span style="font-size:20px;color:var(--plum)">${rupees(l.totalOwed)}</span></div><div class="kv"><span>Paid this month</span><span>${rupees(l.paidThisMonth)}</span></div>${l.credit ? `<div class="kv"><span>Your credit here</span><span>${rupees(l.credit)}</span></div>` : ''}
+        ${l.owing.length ? `<div style="border-top:1px solid var(--line2);margin-top:10px;padding-top:14px"><div id="cred" style="margin-bottom:12px"></div><label class="lbl">Method</label>${methodSelect()}
+          <button class="btn" id="pay" style="width:100%;justify-content:center;margin-top:14px"${sel.length ? '' : ' disabled'}>${used && !cash ? `Use credit for ${sel.length}` : `Mark ${sel.length} as paid`} &middot; ${rupees(used && !cash ? selTotal : cash)}</button>
           <div class="mut" style="font-size:12px;margin-top:8px;line-height:1.5">This records that you paid. Send the money yourself, then click here.</div></div>` : ''}
         <div style="border-top:1px solid var(--line2);margin-top:14px;padding-top:10px;font-size:14px;line-height:1.7"><div class="mut">${esc(l.whatsapp) || 'No WhatsApp number'}</div><div class="mut">Delivery ${l.deliveryDays} days &middot; margin ${rupees(l.margin)} &middot; ${l.freeShipping ? 'free shipping' : 'shipping charged'}</div><div class="mut">${l.sareeCount} saree${l.sareeCount === 1 ? '' : 's'}</div></div></section></div></div>`;
-    el.querySelectorAll('[data-o]').forEach(c => c.onchange = () => { const o = Number(c.dataset.o); c.checked ? skipped.delete(o) : skipped.add(o); draw(); });
+    hydratePics(el);
+    el.querySelectorAll('[data-o]').forEach(c => c.onchange = () => { const o = Number(c.dataset.o); c.checked ? skipped.delete(o) : skipped.add(o); credit = {}; draw(); });
+    balanceCard(document.getElementById('cred'), 'credit', l.creditSources, credit, selTotal, use => { credit = use; draw(); });
     const m = document.getElementById('method'); if (m) { m.value = method; m.onchange = () => { method = m.value; }; }
     const pay = document.getElementById('pay');
     if (pay) pay.onclick = async () => {
       if (paying || !sel.length) return;
-      if (!await confirmBox('Mark as paid?', `Record ${rupees(selTotal)} paid to ${l.name} for ${sel.length} order${sel.length > 1 ? 's' : ''}.`, 'Mark paid')) return;
+      if (!await confirmBox('Mark as paid?', `Record ${rupees(cash)} paid to ${l.name} for ${sel.length} order${sel.length > 1 ? 's' : ''}${used ? `, and ${rupees(used)} of credit used` : ''}.`, 'Mark paid')) return;
       paying = true;
-      try { const r = await api(`/api/wholesalers/${id}/pay`, { method: 'POST', json: { orderIds: sel.map(o => o.orderId), method } }); toast(`${rupees(r.paid)} recorded as paid`); skipped.clear(); }
+      try { const r = await api(`/api/wholesalers/${id}/pay`, { method: 'POST', json: { orderIds: sel.map(o => o.orderId), method, credit } }); toast(`${rupees(r.paid)} recorded as paid`); skipped.clear(); credit = {}; }
       catch (e) { toast(e.message, true); }
       paying = false; await load(); draw();
-    };
-    document.getElementById('remove').onclick = async () => {
-      if (!await confirmBox('Remove this wholesaler?', `${l.name} will no longer be offered. Its ${l.sareeCount} saree${l.sareeCount === 1 ? '' : 's'} and old orders stay on the phone.${l.totalOwed ? ` You still owe ${rupees(l.totalOwed)}.` : ''}`, 'Remove', true)) return;
-      try { await api('/api/wholesalers/' + id, { method: 'DELETE' }); if (store.wholesaler === id) store.wholesaler = 0; wholesalerCache = null; toast('Wholesaler removed'); location.hash = '#/wholesalers'; } catch (e) { toast(e.message, true); }
     };
   };
   draw();

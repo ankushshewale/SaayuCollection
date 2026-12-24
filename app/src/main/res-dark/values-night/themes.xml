@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.SaayuCollection" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/app_background</item>
+        <!-- Dark mode: a dark splash, with the logo on its own light disc (drawable-night). -->
+        <item name="android:windowSplashScreenBackground">@color/app_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/brand_splash_icon</item>
+    </style>
+</resources>

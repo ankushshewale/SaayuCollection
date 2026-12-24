@@ -50,8 +50,8 @@ private val INK = Color.parseColor("#2B2B2B")
  * Draws each photo with a label strip under it (name, code, color) and saves it as a JPEG in the cache
  * folder. The original photos are never touched. Call from a background thread.
  */
-fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, fields: CardFields = CardFields.SAREE): List<File> = synchronized(labelCardLock) {
-    val dir = File(context.cacheDir, "label_cards").also { it.mkdirs() }
+fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, fields: CardFields = CardFields.SAREE, folder: String = "label_cards"): List<File> = synchronized(labelCardLock) {
+    val dir = File(context.cacheDir, folder).also { it.mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val stamp = System.currentTimeMillis()
     specs.mapIndexedNotNull { index, spec ->

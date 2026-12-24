@@ -20,11 +20,13 @@ sealed interface CustomerResult {
     data class Invalid(val message: String) : CustomerResult
 }
 
-data class CustomerRowData(val customer: Customer, val orderCount: Int, val lastOrderAt: Long?, val owes: Boolean, val addressCount: Int) {
+data class CustomerRowData(val customer: Customer, val orderCount: Int, val lastOrderAt: Long?, val owes: Boolean, val addressCount: Int, val advance: Int = 0) {
     val isRepeat: Boolean get() = orderCount >= 2
 }
 
-data class CustomerOrderRow(val order: SareeOrder, val sareeName: String, val cover: String?, val received: Int, val state: OrderState)
+data class CustomerOrderRow(val order: SareeOrder, val sareeName: String, val cover: String?, val received: Int, val state: OrderState, val advance: Int = 0,
+    /** [cover] is the main photo standing in for an ordered color that has none. */
+    val mainOnly: Boolean = false)
 
 data class CustomerFull(val customer: Customer, val addresses: List<CustomerAddress>, val orders: List<CustomerOrderRow>) {
     val activeOrders: List<CustomerOrderRow> get() = orders.filter { it.order.status != OrderStatus.CANCELLED }
@@ -41,14 +43,16 @@ class CustomerService(private val db: AppDatabase) {
     suspend fun list(): List<CustomerRowData> {
         val all = db.customerDao().getAll()
         val orderList = orders.getAll()
-        val received = payments.getAll().filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
+        val pays = payments.getAll()
+        val received = pays.filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
         val addressCounts = addresses.getAll().filter { !it.hidden }.groupingBy { it.customerId }.eachCount()
         val now = System.currentTimeMillis()
         val byCustomer = orderList.filter { it.status != OrderStatus.CANCELLED }.groupBy { it.customerId }
         return all.map { cu ->
             val mine = byCustomer[cu.id].orEmpty()
             val owes = mine.any { OrderRules.state(it, received[it.id] ?: 0, now) == OrderState.BALANCE_DUE }
-            CustomerRowData(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes, addressCounts[cu.id] ?: 0)
+            CustomerRowData(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes, addressCounts[cu.id] ?: 0,
+                orderList.filter { it.customerId == cu.id }.sumOf { o -> com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN) })
         }
     }
 
@@ -58,9 +62,13 @@ class CustomerService(private val db: AppDatabase) {
         val pays = payments.getAll()
         val sareeMap = db.sareeDao().getAll(0).associateBy { it.id }
         val covers = db.sareePhotoDao().getAll().groupBy { it.sareeId }.mapValues { e -> e.value.minWith(compareBy({ it.sortOrder }, { it.id })).filePath }
+        val lines = db.orderItemDao().getAll()
+        val colors = db.sareeColorDao().getAll()
         val rows = orders.getAll().filter { it.customerId == id }.sortedWith(compareByDescending<SareeOrder> { it.orderedAt }.thenByDescending { it.id }).map { o ->
             val r = OrderRules.received(o, pays)
-            CustomerOrderRow(o, sareeMap[o.sareeId]?.name ?: "Saree removed", covers[o.sareeId], r, OrderRules.state(o, r, now))
+            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, lines, colors, covers[o.sareeId])
+            CustomerOrderRow(o, sareeMap[o.sareeId]?.name ?: "Saree removed", pic.path, r, OrderRules.state(o, r, now),
+                com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN), pic.mainOnly)
         }
         return CustomerFull(cu, addresses.listFor(id), rows)
     }
@@ -145,11 +153,38 @@ class CustomerService(private val db: AppDatabase) {
         return true
     }
 
-    /** Deletes the customer and their cancelled orders. Customers with any other order are kept. Returns false when refused. */
+    suspend fun hasPayments(customerId: Long): Boolean {
+        val ids = db.orderDao().getAll().filter { it.customerId == customerId }.map { it.id }.toSet()
+        return db.paymentDao().getAll().any { it.orderId in ids }
+    }
+
+    /** Why a customer with payments is not deleted: money still held is named first. */
+    suspend fun keptReason(customerId: Long): String {
+        val (held, on) = advance(customerId)
+        return keptMessage(customers.get(customerId)?.name.orEmpty(), held, on)
+    }
+
+    /** Money held for them from cancelled orders, and the orders it is on. */
+    suspend fun advance(customerId: Long): Pair<Int, List<Long>> {
+        val held = MoneyService(db).advanceSources(customerId)
+        return held.sumOf { it.available } to held.map { it.orderId }
+    }
+
+    /**
+     * Deletes the customer and their cancelled orders. Customers with any other order, or with any payment ever
+     * recorded, are kept. Returns false when refused.
+     */
     suspend fun delete(id: Long): Boolean = db.withTransaction {
         if (orders.getAll().any { it.customerId == id && it.status != OrderStatus.CANCELLED }) return@withTransaction false
+        val theirs = orders.getAll().filter { it.customerId == id }.map { it.id }.toSet()
+        if (payments.getAll().any { it.orderId in theirs }) return@withTransaction false
         orders.deleteCancelledFor(id)
         customers.delete(id)
         true
     }
 }
+
+fun keptMessage(name: String, advance: Int, orders: List<Long>): String =
+    if (advance <= 0) "This customer has payment history, so their records are kept."
+    else "$name has ${com.saayu.collection.domain.Pricing.rupees(advance)} advance on ${if (orders.size == 1) "order" else "orders"} " +
+        orders.joinToString(", ") { "#$it" } + ". Use it or refund it first."

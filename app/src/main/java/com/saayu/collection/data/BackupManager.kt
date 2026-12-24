@@ -141,6 +141,6 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
 
     companion object {
         const val DB_NAME = "saayu.db"
-        const val DB_VERSION = 14
+        const val DB_VERSION = 15
     }
 }

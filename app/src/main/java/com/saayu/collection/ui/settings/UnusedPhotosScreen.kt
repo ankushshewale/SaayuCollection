@@ -1,5 +1,7 @@
 package com.saayu.collection.ui.settings
 
+import com.saayu.collection.ui.theme.PlumFill
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -148,13 +150,13 @@ fun UnusedPhotosScreen(onBack: () -> Unit) {
                 ) { Text(if (s.picked.size == list.size) "Clear selection" else "Select all ${list.size}") }
                 if (inTrash) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { askEmpty = true }, enabled = !s.loading, modifier = Modifier.weight(1f).height(48.dp)) { Text("Empty Trash") }
-                        Button(onClick = vm::restore, enabled = !s.loading && s.picked.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp)) {
+                        OutlinedButton(onClick = { askEmpty = true }, enabled = !s.loading, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Empty Trash") }
+                        Button(onClick = vm::restore, enabled = !s.loading && s.picked.isNotEmpty(), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                             Text(if (s.picked.isEmpty()) "Restore" else "Restore ${s.picked.size}")
                         }
                     }
                 } else {
-                    Button(onClick = { askMove = true }, enabled = !s.loading && s.picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Button(onClick = { askMove = true }, enabled = !s.loading && s.picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(if (s.picked.isEmpty()) "Move to Trash" else "Move ${s.picked.size} to Trash · ${formatSize(pickedBytes)}", fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -227,7 +229,7 @@ private fun Tile(item: MediaCleaner.Item, path: String, picked: Boolean, onToggl
             PhotoImage(path, Modifier.fillMaxSize(), maxSide = 300)
             Box(
                 Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape)
-                    .background(if (picked) Plum else Color.Black.copy(alpha = 0.35f)).border(2.dp, Color.White, CircleShape),
+                    .background(if (picked) PlumFill else Color.Black.copy(alpha = 0.35f)).border(2.dp, Color.White, CircleShape),
                 contentAlignment = Alignment.Center,
             ) { if (picked) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp)) }
             Box(

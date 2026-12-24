@@ -73,7 +73,13 @@ class ShippingApi(
         val ready = JSONArray()
         b.ready.forEach { ready.put(order(it)) }
         val shipped = JSONArray()
-        b.shipped.forEach { shipped.put(JSONObject().put("id", it.first).put("name", it.second)) }
+        b.shipped.forEach {
+            shipped.put(
+                JSONObject().put("id", it.orderId).put("name", it.name).put("courier", it.courier).put("docket", it.docket)
+                    .put("units", it.units).put("photo", it.photo ?: JSONObject.NULL).put("mainOnly", it.mainOnly)
+                    .put("delivered", it.delivered).put("shippedAt", it.shippedAt),
+            )
+        }
         val out = JSONObject().put("pending", pending).put("ready", ready).put("shipped", shipped)
             .put("done", b.done).put("total", b.total)
             .put("couriers", JSONArray(ParcelLabel.couriers))

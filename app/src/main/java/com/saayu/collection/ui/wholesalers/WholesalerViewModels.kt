@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -32,6 +33,15 @@ class WholesalerListViewModel(private val c: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     fun select(id: Long) = c.settings.setCurrentWholesaler(id)
+}
+
+/** The Manage list: each wholesaler with the credit they hold and what is owed. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class WholesalerManageViewModel(private val c: AppContainer) : ViewModel() {
+    val items = combine(c.wholesalers.observeActive(), c.sarees.observeCounts(), c.orders.observeAll(), c.payments.observeAll()) { _, _, _, _ -> }
+        .mapLatest { c.wholesalerService.manageList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val currentId: StateFlow<Long> = c.settings.currentWholesalerId
 }
 
 class EditWholesalerViewModel(private val c: AppContainer, private val id: Long) : ViewModel() {
@@ -86,6 +96,9 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
             }
         }
     }
+
+    /** Money this wholesaler still holds, to warn before archiving. */
+    suspend fun creditHeld(): Int = loaded?.id?.let { c.wholesalerService.ledger(it)?.credit } ?: 0
 
     fun archive(onDone: () -> Unit) {
         val id0 = loaded?.id ?: return

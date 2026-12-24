@@ -1,5 +1,8 @@
 package com.saayu.collection.ui.sarees
 
+import com.saayu.collection.ui.stayAboveKeyboard
+import com.saayu.collection.ui.theme.Burgundy
+import com.saayu.collection.ui.theme.PlumFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.defaultMinSize
@@ -25,7 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -135,7 +138,7 @@ private fun ChosenChip(label: String, count: Int, onOpen: () -> Unit, onClear: (
                 if (count > 1) Box(
                     Modifier.padding(start = 6.dp).defaultMinSize(minWidth = 18.dp).height(18.dp).background(Color.White, CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Text("$count", color = Plum, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("$count", color = Burgundy, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             }
         },
         trailingIcon = {
@@ -144,7 +147,7 @@ private fun ChosenChip(label: String, count: Int, onOpen: () -> Unit, onClear: (
             }
         },
         shape = CircleShape,
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Plum, selectedLabelColor = Color.White),
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = PlumFill, selectedLabelColor = Color.White),
     )
 }
 
@@ -156,7 +159,7 @@ private fun Choice(label: String, on: Boolean, leading: (@Composable () -> Unit)
         label = { Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1) },
         leadingIcon = leading,
         shape = CircleShape,
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Plum, selectedLabelColor = Color.White),
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = PlumFill, selectedLabelColor = Color.White),
     )
 }
 
@@ -256,7 +259,7 @@ private fun PriceBox(label: String, value: String, modifier: Modifier, onValue: 
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = modifier,
+        modifier = modifier.stayAboveKeyboard(),
     )
 }
 

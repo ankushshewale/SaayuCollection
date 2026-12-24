@@ -104,24 +104,14 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch { c.sareeService.markSold(ids) }
     }
 
-    /**
-     * Photos and Status caption for the chosen sarees, in list order. With several sarees the
-     * captions are joined with a divider line. Never includes the price. Videos are shared from the saree's own
-     * Share sheet. [onReady] also gets the ids of the sarees that had a photo to share.
-     */
-    fun statusShare(ids: Set<Long>, onReady: (List<Pair<java.io.File, String>>, Set<Long>) -> Unit) {
+    /** The chosen sarees that have a photo, each with its photo files, in list order. */
+    fun statusShare(ids: Set<Long>, onReady: (List<Pair<com.saayu.collection.data.Saree, List<java.io.File>>>) -> Unit) {
         viewModelScope.launch {
             val chosen = sarees.value.filter { it.id in ids }
-            val items = mutableListOf<Pair<java.io.File, String>>()
-            val withPhotos = mutableSetOf<Long>()
-            for (s in chosen) {
-                val names = c.sareeColors.observe(s.id).first().map { it.colorName }.distinct()
-                val caption = CustomerMessage.statusCaption(s.name, s.code, emptyList(), s.notes)
+            onReady(chosen.mapNotNull { s ->
                 val files = c.sareePhotos.observe(s.id).first().map { c.photos.file(it.filePath) }.filter { it.exists() }
-                if (files.isNotEmpty()) withPhotos += s.id
-                items += files.map { it to caption }
-            }
-            onReady(items, withPhotos)
+                if (files.isEmpty()) null else s to files
+            })
         }
     }
 }
@@ -408,16 +398,6 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
-
-    /** Full paths of the photos, for sharing. */
-    fun photoFiles(): List<java.io.File> = photos.value.map { c.photos.file(it.filePath) }.filter { it.exists() }
-
-    /** Photos to share for the chosen colors: those colors' photos, or all photos if a typed (photo-less) color is chosen. */
-    fun photoFilesFor(chosen: List<SareeColor>): List<java.io.File> {
-        if (chosen.isEmpty() || chosen.any { it.photoPath.isBlank() }) return photoFiles()
-        val paths = chosen.map { it.photoPath }.toSet()
-        return photos.value.filter { it.filePath in paths }.map { c.photos.file(it.filePath) }.filter { it.exists() }
-    }
 
     val colors: StateFlow<List<SareeColor>> = c.sareeColors.observe(sareeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

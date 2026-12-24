@@ -42,3 +42,6 @@ This replaces the earlier "no late attachment" rule, on Order Details only (phon
 - The sheet has the same viewer as the Inbox, with **Read number from this view**. Numbers are offered to tap, none preselected; a tap only fills a box that is waiting. Parts read before attaching are read again with the whole photo, so a later read cannot hide another order's docket or a mismatch.
 - Shipment card: Track shipment and Reshare sit side by side (stacked when narrow or with large text); Add label photo is a small text action.
 - On Orders, the Shipping Inbox row hides on scrolling down and returns on scrolling up (same as the Saree Inbox row on the Catalogue, `HidingHeader`; the row gives its room back because the day headings stick).
+
+## Recently shipped list (2026-12-24)
+Grouped by the day the order was shipped, newest first, last 10, each with the saree's thumbnail (ordered colour, else the main photo marked as such) and a Delivered pill. Phone and laptop. Built and checked on the emulator and a local test page; on the phone since 2026-12-24 20:07.

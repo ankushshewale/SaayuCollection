@@ -25,6 +25,14 @@ class SettingsStore(context: Context) {
         _ownerMobile.value = number
     }
 
+    private val _appearance = MutableStateFlow(Appearance.of(prefs.getString(KEY_APPEARANCE, null)))
+    val appearance: StateFlow<Appearance> = _appearance.asStateFlow()
+
+    fun setAppearance(choice: Appearance) {
+        prefs.edit().putString(KEY_APPEARANCE, choice.name).apply()
+        _appearance.value = choice
+    }
+
     private val _backupVideos = MutableStateFlow(prefs.getBoolean(KEY_BACKUP_VIDEOS, false))
     /** When on, backups also include saree videos (they can make the file very large). Off by default. */
     val backupIncludeVideos: StateFlow<Boolean> = _backupVideos.asStateFlow()
@@ -81,7 +89,35 @@ class SettingsStore(context: Context) {
         prefs.edit().putInt("card_fields2_$key", fields.toBits()).apply()
     }
 
+    /** The message ticks of the composer, remembered per kind of message and audience. */
+    fun messageTicks(kind: com.saayu.collection.domain.share.ComposeKind, audience: com.saayu.collection.domain.share.Audience): Map<String, Boolean> {
+        val key = "share_msg_${kind.memoryKey}_${audience.key}"
+        if (prefs.contains(key)) return com.saayu.collection.domain.share.TickMemory.decode(prefs.getString(key, null))
+        return com.saayu.collection.domain.share.RememberedTicks.messageSeed(kind, legacyCardFields(kind))
+    }
+
+    fun setMessageTicks(kind: com.saayu.collection.domain.share.ComposeKind, audience: com.saayu.collection.domain.share.Audience, values: Map<String, Boolean>) {
+        prefs.edit().putString("share_msg_${kind.memoryKey}_${audience.key}", com.saayu.collection.domain.share.TickMemory.encode(values)).apply()
+    }
+
+    /** The image labels of the composer, kept apart from the message ticks. */
+    fun imageTicks(kind: com.saayu.collection.domain.share.ComposeKind, audience: com.saayu.collection.domain.share.Audience): com.saayu.collection.domain.CardFields {
+        val key = "share_img_${kind.memoryKey}_${audience.key}"
+        if (prefs.contains(key)) return com.saayu.collection.domain.CardFields.fromBits(prefs.getInt(key, 0))
+        return legacyCardFields(kind) ?: com.saayu.collection.domain.share.RememberedTicks.imageDefault(kind)
+    }
+
+    fun setImageTicks(kind: com.saayu.collection.domain.share.ComposeKind, audience: com.saayu.collection.domain.share.Audience, fields: com.saayu.collection.domain.CardFields) {
+        prefs.edit().putInt("share_img_${kind.memoryKey}_${audience.key}", fields.toBits()).apply()
+    }
+
+    private fun legacyCardFields(kind: com.saayu.collection.domain.share.ComposeKind): com.saayu.collection.domain.CardFields? {
+        val old = com.saayu.collection.domain.share.RememberedTicks.legacyCardKey(kind) ?: return null
+        return if (prefs.contains("card_fields2_$old")) com.saayu.collection.domain.CardFields.fromBits(prefs.getInt("card_fields2_$old", 0)) else null
+    }
+
     private companion object {
+        const val KEY_APPEARANCE = "appearance"
         const val KEY_ALERTED = "alerted_order_ids"
         const val KEY_OWNER_MOBILE = "owner_mobile"
         const val KEY_ASKED_NOTIF = "asked_notification_permission"

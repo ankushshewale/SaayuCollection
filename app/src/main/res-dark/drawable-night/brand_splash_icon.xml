@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark splash: the unchanged full-colour lockup on an ivory disc, so its burgundy lettering stays readable. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <inset android:insetLeft="16.667%" android:insetRight="16.667%" android:insetTop="16.667%" android:insetBottom="16.667%">
+            <shape android:shape="oval">
+                <solid android:color="@color/brand_ivory" />
+            </shape>
+        </inset>
+    </item>
+    <item>
+        <inset android:drawable="@drawable/brand_lockup" android:insetLeft="26.56%" android:insetRight="26.56%" android:insetTop="23.63%" android:insetBottom="23.63%" />
+    </item>
+</layer-list>

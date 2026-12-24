@@ -42,10 +42,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app is always light, so keep the clock, battery and signal icons dark even when the phone is in dark mode.
+        // The clock, battery and navigation icons are dark in light mode and light in dark mode (the app's own choice).
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
         openOrderId = intent.getLongExtra(DelayedOrderWorker.EXTRA_ORDER_ID, 0L)
         // A rotation or process restart gives the same intent again; only read a share the first time.

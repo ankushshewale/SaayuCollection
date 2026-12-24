@@ -1,5 +1,8 @@
 package com.saayu.collection.ui.customers
 
+import androidx.compose.foundation.clickable
+import com.saayu.collection.ui.theme.PlumFill
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.remember
 import com.saayu.collection.ui.SectionTitle
 import com.saayu.collection.ui.FillFromRow
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,7 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
@@ -114,7 +118,7 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () ->
                         if (searchOpen) closeSearch() else { searchOpened = true; focusSearch = true }
                     }
                     com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
-                    FilledIconButton(onClick = onAdd) { Icon(Icons.Filled.Add, contentDescription = "Add customer") }
+                    FilledIconButton(onClick = onAdd, colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = PlumFill, contentColor = androidx.compose.ui.graphics.Color.White)) { Icon(Icons.Filled.Add, contentDescription = "Add customer") }
                 }
             }
             com.saayu.collection.ui.SearchBox(
@@ -161,6 +165,7 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () ->
                                 ).joinToString(" \u00B7 "),
                                 color = Muted, fontSize = 13.sp,
                             )
+                            if (r.advance > 0) StatusPill("Advance ${Pricing.rupees(r.advance)}", AmberSoft, Amber, Modifier.padding(top = 4.dp))
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(if (r.orderCount == 1) "1 order" else "${r.orderCount} orders", fontWeight = FontWeight.Bold)
@@ -190,6 +195,7 @@ fun CustomerDetailScreen(
     val d = detail
     var confirmDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var cannotDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var refunding by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
     var deleteAddress by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.saayu.collection.data.CustomerAddress?>(null) }
 
     Scaffold(
@@ -197,7 +203,7 @@ fun CustomerDetailScreen(
         bottomBar = {
             if (d != null) {
                 Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    Button(onClick = { onNewOrder(customerId) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Button(onClick = { onNewOrder(customerId) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                         Text("New order for ${d.customer.name.substringBefore(' ')}", fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -213,29 +219,82 @@ fun CustomerDetailScreen(
             Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Avatar(c.name, 72)
-                Column(Modifier.weight(1f)) {
-                    Text(c.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    if (c.mobile.isNotBlank()) Text(c.mobile, color = Muted)
-                    Text("${d.orderCount} ${if (d.orderCount == 1) "order" else "orders"} \u00B7 ${Pricing.rupees(d.spent)} spent", fontWeight = FontWeight.SemiBold)
-                }
+            // With large text on a narrow phone, Edit goes below so the name, number and amount are not split.
+            val config = androidx.compose.ui.platform.LocalConfiguration.current
+            val narrow = config.screenWidthDp / config.fontScale < 240f
+            val edit: @androidx.compose.runtime.Composable () -> Unit = {
                 OutlinedButton(onClick = { onEdit(c.id) }) {
                     Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text(" Edit")
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Avatar(c.name, if (narrow) 48 else 72)
+                Column(Modifier.weight(1f)) {
+                    Text(c.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    if (c.mobile.isNotBlank()) Text(c.mobile, color = Muted)
+                    Text("${d.orderCount} ${if (d.orderCount == 1) "order" else "orders"} \u00B7 ${Pricing.rupees(d.spent)} spent", fontWeight = FontWeight.SemiBold)
+                }
+                if (!narrow) edit()
+            }
+            if (narrow) edit()
             if (d.orderCount >= 2) StatusPill("Repeat customer", AmberSoft, Amber)
+            // One card for each cancelled order that holds money, so every action names its source order.
+            val held = d.orders.filter { it.advance > 0 }.sortedBy { it.order.id }
+            if (held.size > 1) Text("Advance you are holding: ${Pricing.rupees(d.advance)}", fontWeight = FontWeight.Bold)
+            held.forEach { r ->
+                com.saayu.collection.ui.money.MoneyCard {
+                    com.saayu.collection.ui.money.AmountRow("Customer advance", Pricing.rupees(r.advance), strong = true)
+                    // Every saree of the source order, each with its ordered color and the order it came from.
+                    val pics = com.saayu.collection.ui.orderPics(r.order.id)
+                    Column(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = "Open order") { onOpenOrder(r.order.id) }.heightIn(min = 48.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val from: @androidx.compose.runtime.Composable () -> Unit = {
+                            Text("From cancelled order #${r.order.id}  \u203A", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (pics.isEmpty()) from()
+                        pics.forEach { p ->
+                            com.saayu.collection.ui.money.BesideOrAbove({ com.saayu.collection.ui.SareeThumb(p.pic.path) }) {
+                                Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text(listOfNotNull(p.color.ifBlank { null }, "\u00D7 ${p.quantity}").joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp)
+                                com.saayu.collection.ui.MainPhotoNote(p.pic.mainOnly)
+                                from()
+                            }
+                        }
+                    }
+                    val use = {
+                        android.widget.Toast.makeText(context, "Add sarees, then choose Use advance at checkout.", android.widget.Toast.LENGTH_LONG).show()
+                        onNewOrder(customerId)
+                    }
+                    val refund = { vm.refundError = null; refunding = r.order.id }
+                    val words: @androidx.compose.runtime.Composable (String) -> Unit = { Text(it, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+                    if (narrow) {
+                        // Too little width for two buttons of words at this text size.
+                        Button(onClick = use, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { words("Use in new order") }
+                        OutlinedButton(onClick = refund, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { words("Refund customer") }
+                    } else {
+                        // Equal halves, and equally tall when one label needs two lines.
+                        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val half = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+                            val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                            Button(onClick = use, modifier = half, contentPadding = padding) { words("Use in new order") }
+                            OutlinedButton(onClick = refund, modifier = half, contentPadding = padding) { words("Refund customer") }
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     enabled = c.mobile.isNotBlank(),
                     onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${c.mobile}"))) },
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text("Call") }
                 OutlinedButton(
                     enabled = c.mobile.isNotBlank(),
                     onClick = { openWhatsApp(context, c.mobile, "") },
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text("WhatsApp") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -291,8 +350,11 @@ fun CustomerDetailScreen(
                         Column(Modifier.weight(1f)) {
                             Text(r.saree?.name.orEmpty(), fontWeight = FontWeight.SemiBold)
                             Text(listOfNotNull(Pricing.rupees(r.order.sellingPrice), formatDay(r.order.orderedAt), r.order.shipLabel.ifBlank { null }).joinToString(" \u00B7 "), color = Muted, fontSize = 13.sp)
+                            if (r.advance > 0) Text("Advance ${Pricing.rupees(r.advance)}", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            com.saayu.collection.ui.MainPhotoNote(r.mainOnly)
+                            if (narrow) OrderStatePill(r.state)
                         }
-                        OrderStatePill(r.state)
+                        if (!narrow) OrderStatePill(r.state)
                     }
                 }
             }
@@ -300,10 +362,17 @@ fun CustomerDetailScreen(
                 "Customer since " + SimpleDateFormat("MMM yyyy", Locale.ENGLISH).format(Date(d.orders.minOfOrNull { it.order.orderedAt } ?: System.currentTimeMillis())),
                 color = Muted, fontSize = 12.sp,
             )
-            TextButton(onClick = { if (d.orders.all { it.order.status == com.saayu.collection.data.OrderStatus.CANCELLED }) confirmDelete = true else cannotDelete = true }, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = { if (!d.hasPayments && d.orders.all { it.order.status == com.saayu.collection.data.OrderStatus.CANCELLED }) confirmDelete = true else cannotDelete = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Delete customer", color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+    refunding?.let { orderId ->
+        val most = d?.orders?.firstOrNull { it.order.id == orderId }?.advance ?: 0
+        com.saayu.collection.ui.money.RefundSheet(
+            orderId, "Refund customer", "Money you return to ${d?.customer?.name.orEmpty()} from order #$orderId.",
+            most, vm.refundError, onDismiss = { refunding = null },
+        ) { amount, method, at, reference -> vm.refund(orderId, amount, most, method, at, reference) { refunding = null } }
     }
     deleteAddress?.let { a ->
         ConfirmSheet(
@@ -314,12 +383,16 @@ fun CustomerDetailScreen(
     if (confirmDelete) {
         ConfirmSheet(
             "Delete this customer?",
-            if (d?.orders?.isNotEmpty() == true) "Their cancelled orders and payment records will be deleted too. This cannot be undone." else "This cannot be undone.",
+            if (d?.orders?.isNotEmpty() == true) "Their cancelled orders will be deleted too. This cannot be undone." else "This cannot be undone.",
             onDismiss = { confirmDelete = false }, confirm = "Delete", onConfirm = { confirmDelete = false; vm.delete(onBack) { cannotDelete = true } },
         )
     }
     if (cannotDelete) {
-        ConfirmSheet("Cannot delete", "This customer has an order that is not cancelled. Cancel it first, then you can delete the customer.", onDismiss = { cannotDelete = false })
+        ConfirmSheet(
+            "Cannot delete",
+            if (d?.hasPayments == true) com.saayu.collection.data.keptMessage(d?.customer?.name.orEmpty(), d?.advance ?: 0, d?.advanceOrders.orEmpty())
+            else "This customer has an order that is not cancelled. Cancel it first, then you can delete the customer.",
+            onDismiss = { cannotDelete = false })
     }
 }
 

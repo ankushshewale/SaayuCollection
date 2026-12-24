@@ -84,10 +84,18 @@ data class PendingParcel(
 /** What one confirm sends: the chosen orders with the [ReadyOrder.key] each had when it was shown. */
 data class Pick(val orderId: Long, val key: String)
 
+/** An order shipped from the inbox, as the list under the pending parcels shows it. */
+data class ShippedRow(
+    val orderId: Long, val name: String, val courier: String, val docket: String,
+    /** Sarees in the order, counting quantities. */
+    val units: Int,
+    val photo: String?, val mainOnly: Boolean, val delivered: Boolean, val shippedAt: Long,
+)
+
 data class ShippingBoard(
     val pending: List<PendingParcel>, val ready: List<ReadyOrder>,
-    /** Orders already shipped from the inbox, newest parcel first. */
-    val shipped: List<Pair<Long, String>>,
+    /** Orders already shipped from the inbox, latest shipment first. */
+    val shipped: List<ShippedRow>,
     /** Parcels of the current batch: shipped from it, and all of it. */
     val done: Int, val total: Int,
 ) {
@@ -159,6 +167,8 @@ data class Shipment(
     val courier: String, val docket: String, val trackingUrl: String?,
     val photos: List<ParcelPhoto>, val sameParcel: List<Long>, val history: List<String>, val canFix: Boolean,
     val message: String,
+    /** The expected delivery date as written in the message. */
+    val expected: String = "",
     /** Photos added after shipping: only these can be removed. */
     val removable: List<Long> = emptyList(),
 )
@@ -361,8 +371,7 @@ class ShippingService(
         }
         val links = dao.links().groupBy { it.parcelId }
         val names = db.orderDao().getAll().associateBy { it.id }
-        val shipped = parcels.filter { it.state == ParcelState.ATTACHED }.sortedByDescending { it.updatedAt }.take(10)
-            .flatMap { links[it.id].orEmpty() }.mapNotNull { l -> names[l.orderId]?.let { l.orderId to it.shipName } }
+        val shipped = shippedRows(parcels.filter { it.state == ParcelState.ATTACHED }.flatMap { links[it.id].orEmpty() }.map { it.orderId })
         val ids = parcels.map { it.id }.toSet()
         synchronized(batch) {
             batch.retainAll(ids)
@@ -370,6 +379,21 @@ class ShippingService(
         }
         val done = parcels.count { it.state == ParcelState.ATTACHED && it.id in batch }
         return ShippingBoard(pending, ready, shipped, done, done + waiting.size)
+    }
+
+    /** By the order's own shipment date, so a label added later does not move an old order up. */
+    private suspend fun shippedRows(orderIds: List<Long>): List<ShippedRow> {
+        val ids = orderIds.toSet()
+        return db.orderDao().getAll().filter { it.id in ids && it.shippedAt != null }
+            .sortedByDescending { it.shippedAt }.take(10)
+            .mapNotNull { o ->
+                val d = orderService.full(o.id) ?: return@mapNotNull null
+                val pics = orderService.orderPics(o.id)
+                ShippedRow(
+                    o.id, d.order.delivery(d.customer).name, o.courier, o.trackingNumber, pics.sumOf { it.quantity },
+                    pics.firstOrNull()?.pic?.path, pics.firstOrNull()?.pic?.mainOnly == true, o.deliveredAt != null, o.shippedAt!!,
+                )
+            }
     }
 
     /** Docket to order id, for every order that already left, whether shipped from the inbox or by hand. */
@@ -497,7 +521,7 @@ class ShippingService(
             o.courier, o.trackingNumber, url,
             link?.let { dao.photosOf(it.parcelId) }.orEmpty(),
             link?.let { l -> dao.ordersOf(l.parcelId).filter { it != orderId } }.orEmpty(),
-            dao.events(orderId).map(::line), o.status == OrderStatus.SHIPPED, message,
+            dao.events(orderId).map(::line), o.status == OrderStatus.SHIPPED, message, expected,
             addedLater(orderId).toList(),
         )
     }

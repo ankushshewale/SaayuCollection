@@ -50,7 +50,7 @@ class MigrationAndBackupTest {
     }
 
     private fun openApp(): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, BackupManager.DB_NAME)
-        .addMigrations(AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14).allowMainThreadQueries().build().also { db = it }
+        .addMigrations(AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15).allowMainThreadQueries().build().also { db = it }
 
     @Test fun version11DataSurvivesAndTheInboxWorks() = runBlocking {
         createVersion11(context.getDatabasePath(BackupManager.DB_NAME))
@@ -132,14 +132,19 @@ class MigrationAndBackupTest {
     @Test fun aVersion13OrderArrivesUnarchivedAndStaysWholeWhenArchived() = runBlocking {
         createVersion13WithACancelledOrder(context.getDatabasePath(BackupManager.DB_NAME))
         val db = openApp()
-        val before = db.orderDao().get(3)!!
-        assertNull(before.archivedAt)
+        val old = db.orderDao().get(3)!!
+        assertNull(old.archivedAt)
         val service = OrderService(db, CartStore(db.cartDao(), db.sareeDao()))
+        // Its payment has not been reviewed, so it cannot be put away yet.
+        assertTrue(service.setArchived(3, true) is OrderResult.Invalid)
+        assertEquals(OrderResult.Ok(), service.money.review(3, ReviewAnswer.Refunded(100, PayMethod.CASH), null))
+        val before = db.orderDao().get(3)!!
         assertTrue(service.setArchived(3, true) is OrderResult.Ok)
         val archived = db.orderDao().get(3)!!
         assertEquals(before, archived.copy(archivedAt = null))
         assertEquals(2, db.orderItemDao().getForOrder(3).single().quantity)
-        assertEquals(100, db.paymentDao().totalReceived(3))
+        assertEquals(0, db.paymentDao().totalReceived(3))
+        assertEquals(2, db.paymentDao().forOrder(3).size)
         assertTrue(service.setArchived(3, false) is OrderResult.Ok)
         assertEquals(before, db.orderDao().get(3))
     }
@@ -216,5 +221,35 @@ class MigrationAndBackupTest {
         val draft = after.inboxDao().draft(id)!!
         assertEquals(AddedPhotos(path, 1, false), AddedPhotos.of(draft.sareeId, after.sareePhotoDao().get(saree)))
         assertTrue(photo.isFile)
+    }
+
+    // ----- money on cancelled orders (database 15) -----
+
+    private fun counts(file: File): Map<String, Int> = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { sql ->
+        listOf("orders", "order_item", "payment", "customer").associateWith { t -> sql.rawQuery("SELECT COUNT(*) FROM $t", null).use { it.moveToFirst(); it.getInt(0) } }
+    }
+
+    @Test fun aVersion14DatabaseKeepsEveryRowAndItsCancelledMoneyWaitsForReview() = runBlocking {
+        val file = context.getDatabasePath(BackupManager.DB_NAME)
+        createVersion(14, file)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            sql.execSQL("INSERT INTO customer (id, name, mobile, address, city, pincode, notes, taluka, district, state) VALUES (1, 'Demo', '', '', '', '', '', '', '', '')")
+            sql.execSQL("INSERT INTO orders (id, customerId, sareeId, colorName, sellingPrice, wholesalePrice, status, addressId, shipLabel, shipName, shipMobile, shipAddress, shipStreet, shipTaluka, shipDistrict, shipState, shipPincode, courier, trackingNumber, orderedAt, issueNote) VALUES (3, 1, 7, '', 999, 799, 'CANCELLED', 0, '', '', '', '', '', '', '', '', '', '', '', 1, '')")
+            sql.execSQL("INSERT INTO order_item (orderId, sareeId, colorName, quantity, unitPrice, unitWholesalePrice) VALUES (3, 7, '', 1, 999, 799)")
+            sql.execSQL("INSERT INTO payment (orderId, direction, amount, method, paidAt, note) VALUES (3, 'IN', 999, 'UPI', 1, ''), (3, 'OUT', 799, 'UPI', 2, '')")
+        }
+        val before = counts(file)
+        val db = openApp()
+        val order = db.orderDao().get(3)!!
+        assertNull(order.moneyReviewedAt)
+        assertNull(order.cancelledAt)
+        assertEquals("", order.cancelReason)
+        assertTrue(db.paymentDao().forOrder(3).all { it.kind == PaymentKind.CASH && it.linkedOrderId == 0L })
+        val money = MoneyService(db).toSettle()
+        assertEquals(0, money.advanceTotal)
+        assertEquals(0, money.creditTotal)
+        assertEquals(listOf(3L), money.toReview.map { it.id })
+        db.close()
+        assertEquals(before, counts(file))
     }
 }

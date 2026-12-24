@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share and message composer · approved design board</title>
+<style>
+@font-face{font-family:'OS';font-weight:400 800;src:url(../../app/src/main/assets/web/opensans.woff2) format('woff2')}
+:root{--plum:#79051C;--blush:#F6E4E6;--cream:#FBF7F4;--ink:#2A1A22;--mut:#6F5F67;--line:#E6DAE0;--ok:#1E6B45;--oks:#E4F2EA;--warn:#6B4A00;--warns:#FDF0D2;--bad:#B3261E;--bads:#FDECEA}
+*{box-sizing:border-box}
+body{margin:0;background:var(--cream);color:var(--ink);font:15px/1.5 'OS',-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1280px;margin:0 auto;padding:24px}
+h1{color:var(--plum);margin:0;font-size:25px}h2{margin:34px 0 8px;font-size:19px}h3{margin:18px 0 6px;font-size:16px}
+p{margin:6px 0}.mut{color:var(--mut)}.small{font-size:13px}
+.note{background:var(--blush);border-radius:12px;padding:10px 14px}
+.tag{display:inline-block;border-radius:6px;padding:0 6px;font-size:11px;font-weight:700;vertical-align:middle;white-space:nowrap}
+.tag.now{background:#EFE9EC;color:#4a3d43}.tag.new{background:var(--warns);color:var(--warn)}.tag.gap{background:var(--bads);color:var(--bad)}
+nav a{margin-right:14px;color:var(--plum);font-weight:600}
+.tbl{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:13px;min-width:900px}
+th,td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}th{background:#F7F0F2}
+button{font:inherit;cursor:pointer;color:inherit}
+.try{border:1px solid var(--plum);background:#fff;color:var(--plum);border-radius:14px;font-size:12px;font-weight:700;padding:2px 10px;white-space:nowrap}
+/* controls */
+#ctl{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
+#ctl label{display:block;font-size:12px;font-weight:700;color:var(--mut)}
+#ctl select{font:inherit;height:36px;border:1px solid var(--line);border-radius:8px;background:#fff;max-width:100%}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;flex:none}
+.seg button{border:0;background:#fff;color:var(--plum);font-weight:600;padding:6px 12px;min-height:34px}
+.seg button[aria-pressed=true]{background:var(--plum);color:#fff}
+#stage{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+#side{flex:1 1 260px;min-width:250px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:13px}
+.panel ul{margin:4px 0;padding-left:18px}
+/* devices */
+.phone{width:360px;height:760px;border:9px solid #222;border-radius:38px;background:var(--cream);overflow:hidden;position:relative;flex:none;--fs:1;font-size:calc(14px * var(--fs))}
+.phone.narrow{width:338px;height:660px}
+.phone.big{--fs:1.3}
+.laptop{width:100%;max-width:960px;height:700px;border:8px solid #333;border-radius:14px;background:var(--cream);overflow:hidden;position:relative;font-size:14px;flex:1 1 640px}
+.laptop.slim{max-width:720px;flex-basis:560px}
+.src{height:100%;overflow:auto}
+.bar{padding:14px 16px;font-weight:700;font-size:1.2em;background:#fff;border-bottom:1px solid var(--line)}
+.sbody{padding:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:10px;align-items:center}.grow{flex:1;min-width:0}
+.btn,.btn2{border-radius:22px;min-height:2.9em;padding:4px 14px;font-weight:700;border:1px solid var(--plum);line-height:1.25}
+.btn{background:var(--plum);color:#fff}.btn2{background:#fff;color:var(--plum)}
+.btn:disabled,.btn2:disabled{opacity:.45;cursor:default}
+.hot{box-shadow:0 0 0 3px #E2A84B;animation:p 1.6s infinite}@keyframes p{50%{box-shadow:0 0 0 6px #E2A84B55}}
+.shade{position:absolute;inset:0;background:#0006;display:flex;align-items:flex-end;flex-direction:column;justify-content:flex-end}
+.laptop .shade{justify-content:center;align-items:center}
+.sheet{background:var(--cream);width:100%;height:calc(100% - 28px);border-radius:22px 22px 0 0;display:flex;flex-direction:column;min-height:0}
+.laptop .sheet{width:min(880px,calc(100% - 40px));height:calc(100% - 32px);border-radius:18px}
+.kbdon .sheet{height:calc(100% - 6px)}
+.shead{display:flex;gap:8px;align-items:center;padding:10px 14px 6px}
+.shead b{font-size:1.2em;display:block;line-height:1.25}
+.x{border:0;background:none;font-size:22px;padding:0 4px}
+.scroll{overflow:auto;flex:1;min-height:0;padding:4px 14px 14px;position:relative}
+.cols{display:block}.laptop .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:start}
+.laptop.slim .cols{gap:12px}
+.sec .seg{display:flex;flex-wrap:wrap}.sec .seg button{flex:1 1 auto;min-width:0;padding:6px 8px}
+.sec{margin-top:12px}.sec>h4{margin:0 0 5px;font-size:.93em;color:var(--mut);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.sec>h4 .grow{flex:1}
+.link{border:0;background:none;color:var(--plum);font-weight:700;padding:2px 6px}
+.ticks{display:flex;flex-wrap:wrap;gap:6px}
+.deliv{margin-top:6px}.deliv summary{cursor:pointer;font-weight:700;color:var(--plum);font-size:.93em;padding:4px 0}.deliv .ticks{margin-top:4px}
+.tick{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:9px;background:#fff;padding:4px 9px;min-height:2.4em;cursor:pointer;font-size:.93em}
+.tick:has(input:checked){background:var(--blush);border-color:#d9aab3}
+.tick input{accent-color:var(--plum)}.tick.off{opacity:.55;cursor:default}
+.newdot{width:7px;height:7px;border-radius:4px;background:#E2A84B;display:inline-block}
+.colors{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.col{min-width:0;border:2px solid var(--line);background:#fff;border-radius:10px;padding:2px;font-size:.78em;line-height:1.2;overflow-wrap:anywhere}
+.col img,.col .ph{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:7px;display:block}
+.col[aria-pressed=true]{border-color:var(--plum);background:var(--blush)}
+.strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;align-items:flex-start}
+.thumb{flex:none;width:118px;position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff;padding:0;cursor:zoom-in}
+.thumb.wide{width:170px}
+.laptop .thumb{width:130px}.laptop .thumb.wide{width:190px}
+.thumb img{width:100%;display:block}
+.num{position:absolute;top:4px;left:4px;background:var(--plum);color:#fff;border-radius:11px;min-width:22px;height:22px;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+.bubble{background:#E7F3E4;border-radius:12px 4px 12px 12px;padding:9px 11px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #cfe3ca;cursor:text;min-height:44px;max-height:230px;overflow:auto}
+.laptop .bubble{max-height:340px}
+.bubble blockquote{margin:0;border-left:3px solid #7a9;padding-left:8px}
+textarea{width:100%;font:inherit;font-size:1em;border:2px solid var(--plum);border-radius:12px;padding:9px;background:#fff;color:var(--ink);resize:vertical;display:block}
+.tools{display:flex;gap:6px;margin-bottom:5px;flex-wrap:wrap}
+.tools button{border:1px solid var(--line);background:#fff;border-radius:8px;min-width:34px;height:30px}
+.banner{border-radius:10px;padding:8px 10px;margin-bottom:7px;font-size:.92em}
+.banner.stale{background:var(--warns);color:var(--warn)}.banner.bad{background:var(--bads);color:var(--bad)}.banner.info{background:var(--blush)}.banner.ok{background:var(--oks);color:var(--ok)}
+.banner .row{gap:6px;margin-top:6px;flex-wrap:wrap}
+.banner .btn,.banner .btn2{min-height:2.3em;font-size:.95em}
+.banner .bubble{margin-top:6px;color:var(--ink);cursor:default}
+.foot{border-top:1px solid var(--line);background:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px;flex:none}
+.foot button{flex:1 1 40%}
+.foot .why{flex:1 0 100%;font-size:.85em;color:var(--bad)}
+.confirm{position:absolute;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:18px;z-index:6}.confirm .card{max-width:340px;margin:0}
+mark{background:#fff;border-radius:4px;padding:0 3px;overflow-wrap:anywhere}
+.kbd{width:100%;background:#d5d8de;padding:6px;flex:none;height:262px}
+.phone.narrow .kbd{height:232px}
+.kbd .k{display:flex;gap:4px;justify-content:center;margin-bottom:7px}.kbd i{font-style:normal;background:#fff;border-radius:5px;flex:1;height:34px;display:flex;align-items:center;justify-content:center;font-size:14px}
+.phone.narrow .kbd i{height:30px}
+.kbd button{height:34px;border:0;border-radius:6px;background:var(--plum);color:#fff;padding:0 16px;font-weight:700}
+.wa{background:#EFE7DE;flex:1;overflow:auto;padding:12px}
+.wa .b{margin:0 0 8px auto;max-width:82%;background:#DCF8C6;border-radius:10px;padding:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.wa .b img,.wa .b video{width:100%;border-radius:8px;display:block}.wa .b div{padding:5px 7px}
+.toast{position:absolute;left:12px;right:12px;bottom:76px;background:#222;color:#fff;border-radius:10px;padding:9px 12px;font-size:13px;z-index:5;text-align:center}
+#zoom{position:fixed;inset:0;background:#000d;z-index:20;overflow:auto;padding:24px;cursor:zoom-out}#zoom img{display:block;margin:auto;max-width:min(560px,100%)}
+ol.q li{margin-bottom:8px}
+@media(max-width:700px){main{padding:12px}.laptop{flex-basis:100%}}
+</style>
+</head>
+<body>
+<main>
+<h1>One share and message composer, everywhere</h1>
+<p class="note"><b>Design board only, updated with your approved decisions. No app code has changed, nothing is built, and nothing here sends anything.</b> The build plan is <code>docs/SHARE_COMPOSER_PLAN.md</code>. All names, numbers, prices, couriers' links and photos are made up. <span class="tag now">Today</span> is how the app behaves now (read from the code on 24 Dec 2026, including the uncommitted work in the folder). <span class="tag new">Proposed</span> or an orange dot <span class="newdot"></span> is new. <span class="tag gap">Not on laptop</span> marks a phone-only place.</p>
+<nav><a href="#demo">Working demo</a><a href="#inv">Entry points</a><a href="#rules">Rules</a><a href="#ask">Approved decisions</a></nav>
+
+<h2>The proposed flow</h2>
+<p>Source screen → <b>one sheet</b> (laptop: one dialog), always in this order: <b>1</b> who it goes to → <b>2</b> which photos and layout → <b>3</b> image preview, numbered in send order → <b>4</b> “On the image” ticks, right under it → <b>5</b> the message, previewed and edited in the same box → <b>6</b> “In the message” ticks, right under it → <b>7</b> Copy message / WhatsApp. On a laptop, images are the left column and the message is the right. A section that does not apply is left out; the order never changes. Every tick redraws the images and message at once. No “Next” step, no second confirmation.</p>
+<p class="small mut">Image labels (printed on the picture) and message fields (typed text) are separate lists with separate remembered choices. A new tick starts so that the message is exactly what the app writes today.</p>
+
+<h2 id="demo">Working demo</h2>
+<div id="ctl">
+  <div><label>Device</label><div class="seg" id="cDev"></div></div>
+  <div style="flex:1 1 260px"><label for="cEntry">Entry point</label><select id="cEntry" style="width:100%"></select></div>
+  <div><label>Sample order / selection</label><div class="seg" id="cLines"></div></div>
+  <div><label>Sample text</label><div class="seg" id="cLong"></div></div>
+  <div><label>Phone text size</label><div class="seg" id="cBig"></div></div>
+  <div><label>Customer template</label><div class="seg" id="cTpl"></div></div>
+  <div><label>Sample problem in saree details</label><div class="seg" id="cProb"></div></div>
+  <div><button class="btn2" id="cReset">Reset demo</button></div>
+</div>
+<div id="stage"><div id="device"></div><div id="side"></div></div>
+
+<h2 id="inv">Every entry point, mapped</h2>
+<p class="small mut">Found by searching all phone and laptop code for WhatsApp, share, copy and download calls. “Try” loads it in the demo.</p>
+<h3>Phone</h3><div class="tbl" id="tPhone"></div>
+<h3>Laptop</h3><div class="tbl" id="tLaptop"></div>
+<h3 id="oc">Order page image cards</h3>
+<div class="tbl"><table>
+<tr><th>Flow</th><th>Images in the preview</th><th>Plan stage / checks</th></tr>
+<tr><td><button class="try" data-try="P6">P6 Try</button> Share with customer → Send order cards to customer</td><td>One label card per order line</td><td>Stage 6 · OC1, 2, 4, 6–8</td></tr>
+<tr><td><button class="try" data-try="P8">P8 Try</button> Share with wholesaler → Order cards / reminder</td><td>Separate cards, or group card with at most 4 lines</td><td>Stage 6 · OC1–4, 6–8</td></tr>
+<tr><td><button class="try" data-try="P10">P10 Try</button> Send to wholesaler, first send</td><td>Same as P8, with Attach order cards</td><td>Stage 6 · OC1–8</td></tr>
+<tr><td><button class="try" data-try="L6">L6 Try</button> Laptop → Send to wholesaler</td><td>Plain photo per line. No labels or group card on the laptop</td><td>Stage 7 · OC6, OC9</td></tr>
+</table></div>
+<p class="small">All on one sheet with the editable message. Label ticks redraw the images; message ticks change the text. Every order line is included (no per-line photo picking). <b>Phone only, as agreed:</b> customer order cards (G2) and wholesaler reminders, cards or details (G3); also saree and photo share to a person (G1), invoice (G4) and customer WhatsApp (G5).</p>
+<p class="small mut">Looked at and found no customer or wholesaler share: Cart, Checkout, Money pending, Wholesaler account, Pay wholesaler, Shipping Inbox review (it says no message is sent), laptop Customers and Wholesalers. “Paste message” and “share to this app” are incoming, not sharing. The Laptop view card copies its own web address only.</p>
+
+<h2 id="rules">Rules that hold everywhere</h2>
+<div class="tbl"><table>
+<tr><th style="width:230px">Rule</th><th>Behaviour</th></tr>
+<tr><td><b>Edits are never overwritten</b> <span class="tag new">Proposed</span></td><td>After you edit, a later tick or color change keeps your words and shows “Your selections changed”, with <b>Keep my edit</b>, <b>Use new message</b> (with Undo) and <b>See new message</b>. Images still follow the ticks. Each recipient keeps its own edit until the sheet closes. Today: the Send to wholesaler screen silently replaces your edit when a delivery box is ticked; this fixes it.</td></tr>
+<tr><td><b>Privacy: excluded by design</b></td><td>Customer and Status have no field for wholesale cost, margin, wholesaler name or number. Wholesaler messages have no field for selling price or margin. Lines with a price are still dropped from saree details.</td></tr>
+<tr><td><b>Privacy: blocked</b> (Copy, share and captions off until fixed)</td><td>Customer or Status text or label with a saved wholesaler’s full name or number, or a labelled cost (“wholesale 2450”, “cost price: …”, “margin ₹450”). Wholesaler text with a labelled “selling price”, “customer price” or “margin”. Each finding shows the line, with <b>Remove this line</b>, <b>Edit</b>, and where to fix the source.</td></tr>
+<tr><td><b>Privacy: warning only</b></td><td>Words such as “supplier”, part of a wholesaler’s name, another phone number, “rate / cost / paid” next to an amount that equals the cost, or a price in a Status caption. <b>An amount that merely equals the cost or price shows nothing.</b> Text inside photos cannot be read; the parcel-photo warning stays.</td></tr>
+<tr><td><b>Remembered ticks</b></td><td>Image labels and message ticks are stored apart, per audience and kind of message. Colors and photos are picked afresh each time, as today.</td></tr>
+<tr><td><b>Closing with unsent edits</b></td><td>×, outside tap, Back, swipe down, Esc or leaving the page asks <b>Keep editing</b> / <b>Discard</b>. After Copy or Share of that exact text it closes without asking. Switching recipient does not ask: each keeps its edit.</td></tr>
+<tr><td><b>Kept from today</b></td><td>Videos shared apart from photos, “Did you post it?” after a Status share, “I sent it”, “Save and mark shipped”, Attach order cards, Separate or Group card (4 per card), parcel photo off by default, invoice styles.</td></tr>
+<tr><td><b>Nothing is sent by itself</b></td><td>The last button opens WhatsApp; you press Send there. “I sent it” on Send to wholesaler stays separate. Payment, shipping and order status are not changed by previewing.</td></tr>
+<tr><td><b>How text travels</b> (unchanged)</td><td>One image: the message is its caption. Two or more images: WhatsApp loses text sent with them, so it is <b>copied</b> and you paste it (last message, or caption). Status and video: always copied. No image: WhatsApp opens with the text filled in. Laptop cannot attach: you download, then attach by hand.</td></tr>
+<tr><td><b>Image order</b> (unchanged)</td><td>Saree share: saree photo order, filtered by color. Orders: order-line order; numbers on group cards match the message. Several sarees: list order, each saree's photos together. Group card: wholesaler only, only with 2+ lines, at most 4 lines per card, delivery on every card, “N items · Card p of n”.</td></tr>
+<tr><td><b>Empty selections</b></td><td>No color or video picked, no label ticked on a label card, or an empty message: the send button is off and says why. Copy message stays usable whenever there is text.</td></tr>
+<tr><td><b>Keyboard</b></td><td>The message box scrolls to stay above the keyboard and any button bar, at 320 dp with large text too; the box scrolls inside itself. To be built with <code>stayAboveKeyboard()</code> and the laptop focus handler.</td></tr>
+<tr><td><b>Saree pictures</b></td><td>Ordered color's photo; if that color has none, the main photo labelled “Main photo: none for this color”.</td></tr>
+<tr><td><b>Untouched</b></td><td>Customer advance, payments and refunds (another session is working there), templates and terms editors, card drawing design, grouped card limit, data model (no schema change expected).</td></tr>
+</table></div>
+
+<h2 id="ask">Approved decisions</h2>
+<div class="tbl"><table>
+<tr><th style="width:40px">#</th><th>Decision (approved)</th><th style="width:240px">Where to see it</th></tr>
+<tr><td>1</td><td>One sheet for recipient, photos, image labels, message fields, live previews and editing.</td><td>P1, P2</td></tr>
+<tr><td>2</td><td>Copy / Copy + terms / Terms only open the composer, preset to that choice.</td><td>P5, L3</td></tr>
+<tr><td>3</td><td>Details copy, tracking or docket copy, Track and the empty WhatsApp chat stay one tap.</td><td>P18–P20, L2, L13</td></tr>
+<tr><td>4</td><td>Customer saree share: selling price, terms and color list start off, and can be ticked. <i>This changes today’s message, which lists available colors by default.</i> The color is still printed on each card.</td><td>P1, P2 → Customer</td></tr>
+<tr><td>5</td><td>The default template follows the price tick. Your own template decides its price; the tick is disabled and the preview shows the real text. Typed text is never changed silently.</td><td>P5, P7 · “Customer template: My own”</td></tr>
+<tr><td>6</td><td>Full-screen photo → To customer: selling price starts off.</td><td>P3</td></tr>
+<tr><td>7</td><td>Supplier data is excluded from customer and Status fields, selling price from wholesaler fields. Clear cases block Copy and Share with a way to fix; doubtful ones warn. A matching amount alone does nothing.</td><td>“Sample problem” control</td></tr>
+<tr><td>8</td><td>G1–G5 stay phone only.</td><td>Laptop, G1–G5</td></tr>
+<tr><td>9</td><td>Ticks are remembered separately for Status, customer and wholesaler (and per kind of message).</td><td>Tick, close, open again</td></tr>
+<tr><td>10</td><td>Closing with an unsent typed edit asks: Keep editing or Discard. No saved drafts.</td><td>Edit, then ×</td></tr>
+<tr><td>11</td><td><b>Price default, final.</b> <b>On:</b> Message for customer (price inquiry) and order Details + terms. <b>Off:</b> ordinary product sharing and full-screen photo → To customer. Status never carries a price.</td><td>On: P5, L3, P7, L5<br>Off: P1–P3</td></tr>
+</table></div>
+</main>
+
+<script>
+'use strict';
+/* ---------------- demo data ---------------- */
+const HEX = {Wine:'#6E1026','Bottle Green':'#0F4D3A',Mustard:'#C9951A','Royal Blue':'#1F3F9E',Black:'#1d1b1c',Peach:'#E9A58A',Teal:'#0F6E72'};
+const SAREES = [
+ {id:1,name:'Paithani Silk',code:'SC-101',w:2450,s:2900,colors:['Wine','Bottle Green','Mustard','Royal Blue','Black'],photos:['Wine','Bottle Green','Mustard','Royal Blue'],
+  notes:'Pure silk blend with zari border\nContrast blouse piece included\nPrice: 2900\nLength 6.3 m with blouse'},
+ {id:2,name:'Narayan Peth Cotton',code:'SC-102',w:850,s:1100,colors:['Teal','Peach'],photos:['Teal','Peach'],notes:'Soft cotton, daily wear\nHand wash'},
+ {id:3,name:'Soft Silk Zari',code:'SC-103',w:1500,s:1900,colors:['Royal Blue','Wine'],photos:['Royal Blue','Wine'],notes:'Light weight\nFine zari work'}];
+const LONG = '\nWoven by hand in small batches, so slight variations in the weave and shade are natural and not a defect\n*Care:* dry clean for the first wash\n- Keep folded in a cotton cloth\n- Do not spray perfume on the zari\n- Iron on low heat from the reverse side\nColors may look a little different on a phone screen';
+const CUST = {name:'Meera Deshpande',mobile:'90000 00000',street:'Flat 4, Sai Apartments, College Road',taluka:'Sinnar',district:'Nashik',state:'Maharashtra',pincode:'422103'};
+const WH = {name:'Demo Textiles',mobile:'91111 11111'}; const MY = '92222 22222';
+const TERMS = '*Terms*\n- Full payment before the order is sent\n- No return. Exchange only for damage, with an unboxing video';
+const ALL_LINES = [[0,'Wine',1],[1,'Teal',2],[2,'Royal Blue',1],[0,'Black',1],[1,'Peach',1],[2,'Wine',1]];
+const rs = n => '₹' + Number(n).toLocaleString('en-IN');
+
+/* ---------------- state ---------------- */
+const G = {dev:'phone', entry:'P2', lines:3, long:false, big:false, tpl:'default', problem:'none'};
+let MEM = {}; // remembered ticks, by kind of message and audience
+let V = {}, S = null;
+const fresh = () => ({open:false, ask:false, result:null, aud:null, unpicked:new Set(), vunpicked:new Set(), media:'photos', per:{}, editing:false, layout:'sep', attach:true, withPhoto:false, variant:null, pdf:'SIMPLE', scroll:0, undo:null});
+
+/* ---------------- entry points ---------------- */
+// [id, platform, screen, button, context, extra]
+const E = [
+ ['P1','phone','Catalogue','Share icon on a saree row / card','saree'],
+ ['P2','phone','Saree page','Share (bottom bar), Photos or Video','saree'],
+ ['P3','phone','Saree page → full-screen photo','Share → To customer / To wholesaler','viewer'],
+ ['P4','phone','Catalogue selection','Share N to Status','multi'],
+ ['P5','phone','Saree page → Message for customer','Copy / Copy + terms / Terms only','msg'],
+ ['P6','phone','Order → Share with customer','Send order cards to customer','ocards'],
+ ['P7','phone','Order → Share with customer','Send details + terms to customer','odetails'],
+ ['P8','phone','Order → Share with wholesaler','Order cards (reminder)','wcards'],
+ ['P9','phone','Order → Share with wholesaler','Details (reminder)','wdetails'],
+ ['P10','phone','Order → Send to wholesaler page','Share on WhatsApp / Copy message','wsend'],
+ ['P11','phone','Order (part paid)','Send payment reminder','payrem'],
+ ['P12','phone','Order (issue)','Send claim to wholesaler','claim'],
+ ['P13','phone','Cancelled order','Tell customer','tellc'],
+ ['P14','phone','Cancelled order','Tell wholesaler','tellw'],
+ ['P15','phone','Shipping details page','Tell the customer on WhatsApp','shipped'],
+ ['P16','phone','Order → Shipment card','Reshare tracking','reshare'],
+ ['P17','phone','Order → Invoice page','Send invoice to customer','invoice'],
+ ['P18','phone','Saree page → Details','Copy icon','v_details'],
+ ['P19','phone','Order / Shipment card / Shipping Inbox','Copy tracking or docket, Track','v_track'],
+ ['P20','phone','Customer page','WhatsApp (opens an empty chat)','v_chat'],
+ ['L1','laptop','Saree page → Share to Status','Download photos / video, Copy caption','lstatus'],
+ ['L3','laptop','Saree page → Message for customer','Copy message / terms / message + terms','msg'],
+ ['L4','laptop','Catalogue selection','Download N for Status','multi'],
+ ['L5','laptop','Order page','Send details + terms to customer','odetails'],
+ ['L6','laptop','Order → Send to wholesaler','Download photos, Copy, Open WhatsApp','wsend'],
+ ['L7','laptop','Order (part paid)','Send payment reminder','payrem'],
+ ['L8','laptop','Order (issue)','Send claim to wholesaler','claim'],
+ ['L9','laptop','Cancelled order','Tell customer','tellc'],
+ ['L10','laptop','Cancelled order','Tell wholesaler','tellw'],
+ ['L11','laptop','Order → Add shipping details, then','Tell the customer dialog','shipped'],
+ ['L12','laptop','Order → Shipment card','Reshare tracking','reshare'],
+ ['L2','laptop','Saree page → Details','Copy icon','v_details'],
+ ['L13','laptop','Order / Shipment card / Shipping Inbox','Copy tracking or docket, Track','v_track'],
+ ['G1','laptop','Saree page / Catalogue','Share to customer or wholesaler (P1–P3)','saree','gap'],
+ ['G2','laptop','Order page','Order cards to customer (P6)','ocards','gap'],
+ ['G3','laptop','Order page','Wholesaler reminder, cards or details (P8, P9)','wdetails','gap'],
+ ['G4','laptop','Order page','Invoice (P17)','invoice','gap'],
+ ['G5','laptop','Customer page','WhatsApp chat (P20)','v_chat','gap']];
+const entry = id => E.find(e => e[0] === id);
+// audience, what goes today (images | message | editable today) and the proposed change
+const INFO = {
+ saree:['Status, customer or wholesaler','Label cards for ticked colors (Name, Code, Color); videos on their own','Status: name, code, details. Customer: + available colors. Wholesaler: one fixed question','No','Composer with recipient switch, colors, labels, message ticks, edit'],
+ viewer:['Customer or wholesaler','The one original photo','Name, code, color, details, price (selling for customer, wholesale for wholesaler)','No','Composer, one photo, recipient switch'],
+ multi:['Status','Original photos of the listed, selected sarees (no labels)','Captions joined with ———, copied (laptop: captions.txt in the zip)','No','Composer: saree-by-saree photos, caption ticks, edit'],
+ lstatus:['Status','All original photos, or chosen videos, downloaded','Caption, Copy caption','No','Dialog: photos, caption ticks, edit, Download + Copy'],
+ msg:['Customer','None','Template; optionally + terms; or terms only','No (only the template)','Each button opens the composer preset to that choice'],
+ ocards:['Customer','One label card per line; ticks for labels','Short “order is confirmed” note','Yes, after a ticks sheet','Ticks, cards and note in one sheet'],
+ odetails:['Customer','None','Template per saree, delivery, terms. Phone: delivery ticks first; laptop: no ticks','Yes, separate step','One sheet; laptop gets the same ticks'],
+ wcards:['Wholesaler','Label cards, Separate or Group (max 4)','Reminder with every line','Yes, but cards are not shown','Cards shown beside the message'],
+ wdetails:['Wholesaler','None','Reminder; delivery ticks first','Yes, separate step','One sheet'],
+ wsend:['Wholesaler','Phone: label cards, attach switch, Separate/Group. Laptop: plain photo per line','New order message','Yes; phone: a tick replaces the edit','Same composer layout, page or dialog; safe edits'],
+ payrem:['Customer','None','Payment reminder','Yes','Composer, text only'],
+ claim:['Wholesaler','None','Order, customer, issue','Yes','Composer, text only'],
+ tellc:['Customer','None','Cancellation note, money held','Yes','Composer, text only'],
+ tellw:['Wholesaler','None','Cancel / out of stock note, credit ask','Yes','Composer, text only'],
+ shipped:['Customer','None (parcel photo is saved, not sent)','Courier, tracking, expected date, link','Phone: no. Laptop: yes','Phone: editable box on the same page'],
+ reshare:['Customer','Optional parcel photo, off by default, with warning','Saved shipment message','Yes','Composer with photo tick'],
+ invoice:['Customer','Invoice image or PDF','“Invoice … from … Total …” caption, never shown','No','Invoice page shows and edits the caption'],
+ v_details:['—','—','Saree details without price lines','—','Stays one tap'],
+ v_track:['—','—','A number, or a courier page','—','Stays one tap'],
+ v_chat:['Customer','—','Empty chat','—','Unchanged']};
+
+/* ---------------- photos and cards (ported from LabelCards.kt and GroupCard.kt) ---------------- */
+const cache = {};
+function photo(color, seed){ const k = 'p'+color+seed; if (cache[k]) return cache[k];
+  const c = document.createElement('canvas'); c.width = 405; c.height = 540; const x = c.getContext('2d');
+  x.fillStyle = '#d9cfc2'; x.fillRect(0,0,405,540);
+  x.fillStyle = HEX[color]; x.beginPath(); x.moveTo(70,60); x.lineTo(335,60); x.lineTo(375,520); x.lineTo(30,520); x.fill();
+  x.fillStyle = '#C9A24B'; x.fillRect(70,60,265,24); x.beginPath(); x.moveTo(33,480); x.lineTo(372,480); x.lineTo(375,520); x.lineTo(30,520); x.fill();
+  x.fillStyle = '#ffffff22'; for (let i=0;i<5;i++) x.fillRect(100+i*48,90,10+seed*3,385);
+  x.fillStyle = '#E8C96A'; for (let r=0;r<6;r++) for (let q=0;q<4;q++){ x.beginPath(); x.arc(110+q*62+(r%2)*20,150+r*55,3+seed,0,7); x.fill(); }
+  return cache[k] = c; }
+const cv = (w,h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const font = (s,b) => `${b?'700 ':''}${s}px sans-serif`;
+function wrap(x, text, w){ const out = []; for (const par of text.split('\n')){ let l = ''; for (const word of par.split(' ').filter(Boolean)){ const n = l ? l+' '+word : word; if (x.measureText(n).width <= w || !l) l = n; else { out.push(l); l = word; } } if (l) out.push(l); } return out; }
+function delivery(f){ return [['customerName','Name',CUST.name],['contact','Mobile',CUST.mobile],['address','Address',CUST.street],['taluka','Taluka',CUST.taluka],['district','District',CUST.district],['state','State',CUST.state],['pincode','Pin code',CUST.pincode]].filter(a => f[a[0]]).map(a => `${a[1]}: ${a[2]}`); }
+function labelCard(sp, style, f){
+  const W = 540, u = W/1080, pad = 48*u, src = sp.img, ph = W*src.height/src.width, m = cv(10,10).getContext('2d');
+  const name = f.name && sp.name, code = f.code && sp.code && 'Code: '+sp.code, color = f.color && sp.color;
+  let L = style === 'customer'
+    ? [name && [name,52,'#79051C'], code && [code,40,'#5E5E5E'], color && ['Color: '+color,40,'#5E5E5E',1]]
+    : [color && [color,66,'#2B2B2B',1], name && [name,42,'#5E5E5E'], code && [code,42,'#5E5E5E']];
+  L = L.filter(Boolean);
+  if (L.length && style === 'customer') L[0] = [L[0][0],52,'#79051C',L[0][3]];
+  else if (L.length && !L[0][3]) L[0] = [L[0][0],56,'#2B2B2B'];
+  if (f.quantity) L.push(['Quantity: '+sp.qty,40,'#5E5E5E']);
+  if (f.price && sp.price) L.push(['Price: '+rs(sp.price),40,'#5E5E5E']);
+  const d = delivery(f); if (d.length){ L.push(['Deliver to',38,'#79051C',0,1,0,22]); d.forEach(t => L.push([t,38,'#2B2B2B',0,0,1])); }
+  const rows = [];
+  L.forEach((l,i) => { const size = l[1]*u; m.font = font(size, !i || l[4]);
+    if (i && l[5]) wrap(m, l[0], W-2*pad).forEach(t => rows.push([t,size,l[2],0,0]));
+    else rows.push([l[0],size,l[2],l[3],!i || l[4],l[6]?l[6]*u:0]); });
+  const th = rows.length ? rows.reduce((a,r,i) => a + r[1] + (i ? 12*u + (r[5]||0) : 0), 0) + pad*1.6 : 0;
+  const c = cv(W, Math.round(ph+th)), x = c.getContext('2d');
+  x.fillStyle = style === 'customer' ? '#FBF7F2' : '#fff'; x.fillRect(0,0,W,c.height); x.drawImage(src,0,0,W,ph);
+  let y = ph + pad*.8;
+  rows.forEach((r,i) => { y += (i ? 12*u + (r[5]||0) : 0) + r[1]*(i?1:.85); let px = pad; x.font = font(r[1], r[4]);
+    if (r[3]){ const rad = r[1]*.3; x.fillStyle = HEX[sp.color?.split(' + ')[0]] || '#888'; x.beginPath(); x.arc(px+rad, y-r[1]*.3, rad, 0, 7); x.fill(); px += rad*2 + r[1]*.3; }
+    x.fillStyle = r[2]; x.fillText(r[0], px, y); if (!i) y += r[1]*.15; });
+  if (sp.mainOnly) stamp(x, W);
+  return c.toDataURL('image/jpeg',.85);
+}
+function stamp(x, W){ x.fillStyle = '#000b'; x.fillRect(0,0,W,30); x.fillStyle = '#fff'; x.font = font(19); x.fillText('Main photo: none for this color', 10, 21); }
+function groupCards(lines, f){
+  const out = [], pages = Math.ceil(lines.length/4);
+  for (let p=0;p<pages;p++){ const part = lines.slice(p*4,p*4+4), m = cv(10,10).getContext('2d');
+    const head = [[`${lines.length} items`+(pages>1?` · Card ${p+1} of ${pages}`:''),36,'#79051C',1,0]];
+    const d = delivery(f); if (d.length){ head.push(['Deliver to',46,'#79051C',1,26]); d.forEach(v => { const strong = /^(Name|Mobile):/.test(v), s = strong?46:40; m.font = font(s,strong); wrap(m,v,984).forEach((t,i) => head.push([t,s,'#2B2B2B',strong,i?10:18])); }); }
+    const hh = 80 + head.reduce((a,r) => a+r[1]+r[4],0), TILE = 500;
+    const tiles = part.map(l => { const r = []; if (f.color) r.push([l.color,54,'#2B2B2B',1,18,1]); if (f.name) r.push([l.name,34,'#5E5E5E',0,12]); if (f.code) r.push(['Code: '+l.code,34,'#5E5E5E',0,12]); if (f.quantity) r.push(['Qty '+l.qty,40,l.qty>1?'#79051C':'#2B2B2B',1,12]); if (f.price) r.push(['Price: '+rs(l.price),34,'#5E5E5E',0,12]); return r; });
+    const th = 560 + Math.max(...tiles.map(t => t.reduce((a,r) => a+r[1]+r[4],0))) + 28;
+    const H = Math.round(hh + 20 + Math.ceil(part.length/2)*(th+24)), c = cv(540, Math.round(H/2)), x = c.getContext('2d'); x.scale(.5,.5);
+    x.fillStyle = '#fff'; x.fillRect(0,0,1080,H); x.fillStyle = '#FBF7F2'; x.fillRect(0,0,1080,hh);
+    let y = 40; head.forEach(r => { y += r[1]+r[4]; x.font = font(r[1],r[3]); x.fillStyle = r[2]; x.fillText(r[0],48,y-r[1]*.15); });
+    part.forEach((l,i) => { const tx = (i===part.length-1 && part.length%2) ? (1080-TILE)/2 : 28+(i%2)*(TILE+24), top = hh+20+Math.floor(i/2)*(th+24);
+      x.fillStyle = '#FBF7F2'; x.fillRect(tx,top,TILE,560); x.drawImage(l.img, tx+40, top, 420, 560); x.strokeStyle = '#E5D8DF'; x.lineWidth = 3; x.strokeRect(tx,top,TILE,th);
+      if (l.mainOnly){ x.fillStyle = '#000b'; x.fillRect(tx,top+520,TILE,40); x.fillStyle = '#fff'; x.font = font(26); x.fillText('Main photo: none for this color', tx+14, top+549); }
+      x.fillStyle = '#79051C'; x.beginPath(); x.arc(tx+46,top+46,36,0,7); x.fill(); x.fillStyle = '#fff'; x.font = font(40,1); x.textAlign = 'center'; x.fillText(p*4+i+1, tx+46, top+60); x.textAlign = 'left';
+      let ly = top+560; tiles[i].forEach(r => { ly += r[1]+r[4]; let lx = tx+18; const b = ly-r[1]*.15; x.font = font(r[1],r[3]); if (r[5]){ x.fillStyle = HEX[l.color]; x.beginPath(); x.arc(lx+r[1]*.3, b-r[1]*.33, r[1]*.3, 0, 7); x.fill(); lx += r[1]*.9; } x.fillStyle = r[2]; x.fillText(r[0],lx,b); });
+    });
+    out.push(c.toDataURL('image/jpeg',.85));
+  }
+  return out;
+}
+const raw = (img, mainOnly) => { if (!mainOnly) return img.toDataURL('image/jpeg',.85); const c = cv(img.width,img.height), x = c.getContext('2d'); x.drawImage(img,0,0); stamp(x,c.width); return c.toDataURL('image/jpeg',.85); };
+
+/* ---------------- message text (ported from CustomerMessage / OrderRules / Money) ---------------- */
+const PROB = {supplier:'\nSupplied by Demo Textiles, 91111 11111', doubt:'\nBest rate 2450', amount:'\nDesign no. 2450', none:''};
+const notes = s => s.notes + (s.id === 1 ? (G.long ? LONG : '') + PROB[G.problem] : '');
+const details = s => notes(s).split('\n').map(t => t.trim()).filter(t => t && !/₹|\b(price|mrp|rs\.?|inr)\b|\/-/i.test(t)).join('\n');
+const join = a => a.filter(Boolean).join('\n');
+const lines = () => ALL_LINES.slice(0, G.lines).map(([i,color,qty]) => { const s = SAREES[i], has = s.photos.includes(color); return {s, name:s.name, code:s.code, color, qty, price:s.s, w:s.w, mainOnly:!has, img:photo(has?color:s.photos[0], 0)}; });
+const total = () => lines().reduce((a,l) => a+l.price*l.qty, 0);
+const wtotal = () => lines().reduce((a,l) => a+l.w*l.qty, 0);
+const received = () => Math.round(total()*.4/100)*100;
+const phrase = () => { const n = lines().map(l => l.name); return n.length === 1 ? n[0]+' saree' : `${n.length} sarees (${n.join(', ')})`; };
+function templated(s, price, m){
+  let t = G.tpl === 'own' ? `Namaste! ${s.name} - ${s.code}\nOnly ${rs(price)}` : m.price ? `Hi! ${s.name} (${s.code}) is available for ${rs(price)}.` : `Hi! ${s.name} (${s.code}) is available.`;
+  if (m.details) t += '\n\n' + details(s); return t; }
+function wmsg(m, heading, note){
+  const L = lines(); let o = [heading]; if (note) o.push(note); if (m.mine) o.push("Saayu's mobile: "+MY);
+  L.forEach((l,i) => { o.push('', L.length>1 ? `*${i+1}. ${l.name}*` : `*${l.name}*`); if (m.code) o.push('Code: '+l.code); o.push('Color: '+l.color);
+    if (!m.wprice) o.push('Qty: '+l.qty); else o.push(l.qty>1 ? `Qty: ${l.qty} x ${rs(l.w)} = ${rs(l.w*l.qty)}` : `Qty: 1 | Price: ${rs(l.w)}`); });
+  if (L.length>1 && m.wprice) o.push('', `*Total: ${rs(wtotal())}*`);
+  const d = delivery(m); if (d.length) o.push('', '*Deliver to*', ...d);
+  return o.join('\n').trim(); }
+function shippedText(m){
+  const prod = new Map(); lines().forEach(l => prod.set(l.name, (prod.get(l.name)||0)+l.qty));
+  const all = [...prod], n = all.reduce((a,p) => a+p[1],0); let open;
+  if (n===1) open = `Hi Meera! Your ${all[0][0]} saree has been shipped by India Post.`;
+  else if (n<=3) open = `Hi Meera! Your ${n} sarees (${all.map(([k,q]) => q>1?`${k} ×${q}`:k).join(', ')}) have been shipped by India Post.`;
+  else { const li = all.slice(0,2), more = n - li.reduce((a,p) => a+p[1],0); open = `Hi Meera! Your order of ${n} sarees has been shipped by India Post.\n\n` + [...li.map(([k,q]) => `• ${k} ×${q}`), more>0 && `• + ${more} more ${more===1?'saree':'sarees'}`].filter(Boolean).join('\n'); }
+  const det = join([m.tracking && '*Tracking number:* EX000000000IN', m.expected && '*Expected delivery:* 1 Jan 2027']);
+  return [open, det, m.link && '*Track here* (enter the tracking number):\nhttps://example.invalid/track'].filter(Boolean).join('\n\n'); }
+
+/* ---------------- contexts ---------------- */
+// field: [key, label, default, isNew]
+const F = (k,l,d,n,off) => [k,l,d,n,off];
+const PRICE = () => F('price','Selling price',1,1, G.tpl==='own' && 'your template decides');
+const DEL = (d, mobile) => [F('customerName','Receiver name',d), F('contact','Mobile',mobile), F('address','Address',d), F('taluka','Taluka',d), F('district','District',d), F('state','State',d), F('pincode','Pin code',d)];
+const LBL = () => [F('name','Name',1), F('code','Code',1), F('color','Color',1)];
+const isNewOnLaptop = f => G.dev === 'laptop' ? f.map(a => [a[0],a[1],a[2],1]) : f;
+function sareeShots(){ const s = SAREES[0]; return s.photos.filter(c => !S.unpicked.has(c) || (!S.unpicked.has('Black') && s.colors.length)); }
+function def(ctx){
+  const s = SAREES[0], aud = S.aud;
+  const picked = s.colors.filter(c => !S.unpicked.has(c));
+  const D = {title:'', to:'', who:'customer', mode:'chat', labels:null, msg:[], text:()=>'', images:null, imgNote:''};
+  const cust = () => D.to = `To ${CUST.name} · ${CUST.mobile}`;
+  const whs = () => { D.who = 'wholesaler'; D.to = `To ${WH.name} · ${WH.mobile}`; };
+  switch (ctx) {
+  case 'saree': {
+    D.title = 'Share · '+s.name; D.auds = ['status','customer','wholesaler'];
+    D.who = aud; D.to = aud==='status' ? 'My status' : aud==='customer' ? 'You choose the chat in WhatsApp' : `To ${WH.name} · ${WH.mobile}`;
+    D.colors = true; D.mode = aud==='status' ? 'status' : 'cards'; D.video = aud==='status';
+    D.labels = LBL(); D.style = aud==='wholesaler' ? 'wholesaler' : 'customer';
+    D.empty = !picked.length && 'Pick at least one color';
+    D.images = f => D.empty ? [] : sareeShots().map(c => labelCard({img:photo(c,0), name:s.name, code:s.code, color:c}, D.style, f));
+    if (aud === 'status') { D.msg = [F('name','Name',1),F('code','Code',1),F('details','Details',1),F('colors','Color list',0,1)];
+      D.text = m => [join([m.name&&s.name, m.code&&'Code: '+s.code]), m.details&&details(s), m.colors&&picked.length&&'Colors: '+picked.join(', ')].filter(Boolean).join('\n\n'); }
+    else if (aud === 'customer') { D.msg = [F('name','Name',1),F('code','Code',1),F('colors','Color list',0,1),F('details','Details',1),F('price','Selling price',0,1),F('terms','Terms',0,1)];
+      D.text = m => [join([m.name&&s.name, m.code&&'Code: '+s.code, m.colors&&picked.length&&'Available colors: '+picked.join(', '), m.price&&'Price: '+rs(s.s)]), m.details&&details(s), m.terms&&TERMS].filter(Boolean).join('\n\n'); }
+    else { D.msg = [F('ask','Availability question',1),F('name','Name',0,1),F('code','Code',0,1),F('colors','Color list',0,1),F('wprice','Wholesale price',0,1)];
+      D.text = m => [m.ask&&'Is this saree available in these colors?', join([m.name&&s.name, m.code&&'Code: '+s.code, m.colors&&picked.length&&'Colors: '+picked.join(', '), m.wprice&&'Price: '+rs(s.w)])].filter(Boolean).join('\n\n'); }
+    break; }
+  case 'viewer': {
+    D.title = 'Share this photo'; D.auds = ['customer','wholesaler']; D.who = aud; D.mode = 'cards'; D.style = aud;
+    D.to = aud==='customer' ? 'You choose the chat in WhatsApp' : `To ${WH.name} · ${WH.mobile}`;
+    D.labels = [F('name','Name',0,1),F('code','Code',0,1),F('color','Color',0,1)]; D.rawOk = true;
+    D.images = f => [f.name||f.code||f.color ? labelCard({img:photo('Wine',0),name:s.name,code:s.code,color:'Wine'}, aud, f) : raw(photo('Wine',0))];
+    D.msg = [F('name','Name',1),F('code','Code',1),F('color','Color',1),F('details','Details',1),aud==='customer' ? F('price','Selling price',0,1) : F('wprice','Wholesale price',1)];
+    D.text = m => join([m.name&&s.name, m.code&&'Code: '+s.code, m.color&&'Color: Wine', m.details&&'\n'+details(s), m.price&&'\nPrice: ₹'+s.s, m.wprice&&'\nPrice: ₹'+s.w]).trim();
+    break; }
+  case 'multi': case 'lstatus': {
+    const list = ctx==='multi' ? SAREES.slice(0, Math.min(G.lines,3)) : [s];
+    D.title = ctx==='multi' ? `Share ${list.length} saree${list.length>1?'s':''} to Status` : 'Share to Status'; D.who = 'status'; D.to = 'My status';
+    D.mode = G.dev==='laptop' ? 'zip' : 'status'; D.sarees = list; D.video = ctx==='lstatus';
+    const chosen = () => list.filter(x => !S.unpicked.has('s'+x.id));
+    D.pickSarees = ctx==='multi';
+    D.empty = !chosen().length && 'Pick at least one saree';
+    D.images = () => chosen().flatMap(x => x.photos.map(c => raw(photo(c,0))));
+    D.imgNote = 'Original photos, no labels (as today).';
+    D.msg = [F('name','Name',1),F('code','Code',1),F('details','Details',1),F('colors','Color list',0,1)];
+    D.text = m => chosen().map(x => [join([m.name&&x.name, m.code&&'Code: '+x.code]), m.details&&details(x), m.colors&&'Colors: '+x.colors.join(', ')].filter(Boolean).join('\n\n')).filter(Boolean).join('\n\n———\n\n');
+    break; }
+  case 'msg': {
+    cust(); D.to = 'You paste it in the chat'; D.title = 'Message for customer'; D.mode = 'copy'; S.variant ||= 'msg';
+    D.variants = [['msg','Message'],['both','Message + terms'],['terms','Terms only']];
+    D.msg = S.variant==='terms' ? [] : [PRICE(),F('details','Details',1,1),F('colors','Color list',0,1)];
+    D.text = m => S.variant==='terms' ? TERMS : [templated(s, s.s, m), m.colors&&'Colors: '+s.colors.join(', '), S.variant==='both'&&TERMS].filter(Boolean).join('\n\n');
+    break; }
+  case 'ocards': {
+    cust(); D.title = 'Order cards for the customer'; D.mode = 'cards';
+    D.labels = [...LBL(), F('price','Price (selling)',0), F('quantity','Quantity',1), ...DEL(1,0)];
+    D.images = f => lines().map(l => labelCard({img:l.img,name:l.name,code:l.code,color:l.color,qty:l.qty,price:l.price,mainOnly:l.mainOnly}, 'customer', f));
+    D.msg = [F('greet','Confirmation note',1),F('items','Item list',0,1),F('total','Order total',0,1),F('due','Balance due',0,1)];
+    D.text = m => [m.greet&&`Hi ${CUST.name}, your order is confirmed. Please check the details on each card and tell me if anything is wrong.`, join([...(m.items?lines().map((l,i)=>`${i+1}. ${l.name}, ${l.color} × ${l.qty}`):[]), m.total&&'Order total: '+rs(total()), m.due&&'Balance due: '+rs(total()-received())])].filter(Boolean).join('\n\n');
+    break; }
+  case 'odetails': {
+    cust(); D.title = 'Details and terms for the customer';
+    D.msg = [PRICE(),F('details','Saree details',1,1),F('ordered','Ordered color and quantity',0,1), ...isNewOnLaptop(DEL(1,0)), F('terms','Terms',1,1)];
+    D.text = m => { const d = delivery(m); return [lines().map(l => [templated(l.s, l.price, m), m.ordered&&`Color: ${l.color} × ${l.qty}`].filter(Boolean).join('\n\n')).join('\n\n'), d.length&&'*Deliver to*\n'+d.join('\n'), m.terms&&TERMS].filter(Boolean).join('\n\n'); };
+    break; }
+  case 'wcards': case 'wsend': case 'wdetails': {
+    whs(); const send = ctx==='wsend', lap = G.dev==='laptop';
+    D.title = send ? 'Send to wholesaler' : ctx==='wcards' ? 'Order cards for the wholesaler' : 'Reminder for the wholesaler';
+    D.msg = [F('mine',"Saayu's mobile",1,1),F('code','Code',1,1),F('wprice','Wholesale price',1,1), ...(ctx==='wcards' ? DEL(1,1).map(a=>[a[0],a[1],a[2],1]) : isNewOnLaptop(DEL(1,1)))];
+    if (ctx !== 'wdetails') { D.mode = lap ? 'zip' : 'cards';
+      if (lap) { D.images = () => lines().map(l => raw(l.img, l.mainOnly)); D.imgNote = 'Plain photo of each ordered color, in order-line order (as today).'; }
+      else { D.labels = [...LBL(), F('price','Price (wholesale)',1), F('quantity','Quantity',1), ...DEL(1,1)]; D.layout = G.lines>=2; D.attach = send;
+        D.images = f => S.layout==='group' && G.lines>=2 ? groupCards(lines().map(l => ({...l, price:l.w})), f) : lines().map(l => labelCard({img:l.img,name:l.name,code:l.code,color:l.color,qty:l.qty,price:l.w,mainOnly:l.mainOnly}, 'wholesaler', f));
+        D.wide = S.layout==='group' && G.lines>=2;
+        if (send && !S.attach) { D.images = null; D.mode = 'chat'; } } }
+    D.text = m => send ? wmsg(m, "*New order* | Saayu's Collection") : wmsg(m, "*Reminder: please ship this order* | Saayu's Collection", 'Sent to you on 20 Dec. Please ship it soon and share the courier and tracking number.');
+    break; }
+  case 'payrem': cust(); D.title = 'Payment reminder'; D.msg = [F('items','Saree names',1,1),F('totals','Total and received',0,1)];
+    D.text = m => `Hi Meera! A gentle reminder: ${rs(total()-received())} is pending for your ${m.items?phrase():'order'}. I will send it to the wholesaler as soon as the payment is received. Thank you!` + (m.totals?`\n\nOrder total: ${rs(total())}\nReceived: ${rs(received())}`:''); break;
+  case 'claim': whs(); D.title = 'Claim to the wholesaler'; D.msg = [F('cust','Customer name',1,1),F('video','Unboxing video line',1,1)];
+    D.text = m => join(['Hi, there is a problem with an order.', 'Order #27: '+lines().map(l=>l.name).join(', '), m.cust&&'Customer: '+CUST.name, 'Issue: Small tear near the border', m.video&&'I will share the unboxing video.']); break;
+  case 'tellc': cust(); D.title = 'Tell the customer'; D.msg = [F('held','Money held for the customer',1,1)];
+    D.text = m => `Hi Meera! Sorry, ${[...new Set(lines().map(l=>l.name))].join(', ')} is out of stock and has been cancelled.${m.held?` We are holding ${rs(received())} for you, to use on another saree.`:''} Thank you!`; break;
+  case 'tellw': whs(); D.title = 'Tell the wholesaler'; D.msg = [F('credit','Credit to adjust',1,1)];
+    D.text = m => join(["*Order update* | Saayu's Collection", 'Order #27\n', 'Cancelled, out of stock:', ...lines().map(l => `${l.name} ${l.code} ${l.color} × ${l.qty}`), m.credit&&`\nPlease adjust ${rs(wtotal())} against our next order.`]); break;
+  case 'shipped': case 'reshare': cust(); D.title = ctx==='shipped' ? 'Tell the customer' : 'Reshare tracking';
+    D.msg = [F('tracking','Tracking number',1,1),F('expected','Expected date',1,1),F('link','Tracking link',1,1)]; D.text = shippedText;
+    if (ctx === 'reshare') { D.parcel = true; if (S.withPhoto) { D.mode = G.dev==='laptop' ? 'zip' : 'cards'; D.copyAlso = true; D.images = () => [parcelImg()]; } } break;
+  case 'invoice': cust(); D.title = 'Send invoice'; D.mode = 'cards'; D.pdf = true; D.images = () => [invoiceImg()];
+    D.msg = [F('total','Total',1,1),F('status','Balance / paid line',1,1),F('thanks','Thank you',1,1)];
+    D.text = m => `Invoice 27 from Saayu's Collection.` + (m.total?` Total ${rs(total())}`:'') + (m.status?`${m.total?', ':' '}balance due ${rs(total()-received())}`:'') + (m.total||m.status?'.':'') + (m.thanks?' Thank you!':''); break;
+  }
+  return D;
+}
+function parcelImg(){ const c = cv(405,300), x = c.getContext('2d'); x.fillStyle = '#b89366'; x.fillRect(0,0,405,300); x.fillStyle = '#fff'; x.fillRect(40,60,325,180); x.fillStyle = '#222'; x.font = font(24,1); x.fillText('DEMO COURIER LABEL',60,100); x.fillText('EX000000000IN',60,150); for(let i=0;i<60;i++) x.fillRect(60+i*4.5,175,i%3?2:3,45); return c.toDataURL(); }
+function invoiceImg(){ const c = cv(420,560), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,420,560); x.fillStyle = '#79051C'; x.font = font(24,1); x.fillText("Saayu's Collection",24,44); x.fillStyle = '#222'; x.font = font(17); x.fillText('Invoice 27 · '+CUST.name,24,74); lines().forEach((l,i) => { const y = 120+i*48; x.fillText(`${l.name}, ${l.color} × ${l.qty}`,24,y); x.fillText(rs(l.price*l.qty),320,y); }); x.font = font(19,1); x.fillText('Total '+rs(total()),24,470); x.fillText('Balance '+rs(total()-received()),24,500); return c.toDataURL(); }
+
+/* ---------------- composer ---------------- */
+const $ = (q, el=document) => el.querySelector(q);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function markup(t){ return esc(t).replace(/```([^`]+)```/g,'<code>$1</code>').replace(/(^|\W)\*([^*\n]+)\*/g,'$1<b>$2</b>').replace(/(^|\W)_([^_\n]+)_/g,'$1<i>$2</i>').replace(/(^|\W)~([^~\n]+)~/g,'$1<s>$2</s>').replace(/^- /gm,'• ').replace(/^&gt; (.*)$/gm,'<blockquote>$1</blockquote>'); }
+const ctxId = () => entry(G.entry)[4];
+function per(){ const k = S.aud || S.variant || 'x'; return S.per[k] ||= {edit:null, base:null, sent:null}; }
+const memKey = D => (['wsend','wcards','wdetails'].includes(ctxId()) ? 'wholesalerOrder' : ctxId()) + '.' + D.who;
+const mem = D => MEM[memKey(D)] ||= {labels:{}, msg:{}};
+const vals = (list, store) => Object.fromEntries((list||[]).map(f => [f[0], store[f[0]] ?? !!f[2]]));
+function model(){
+  if (ctxId()==='msg') S.variant ||= 'msg';
+  const D = def(ctxId()), p = per();
+  const m = mem(D), labels = vals(D.labels, m.labels), msg = vals(D.msg, m.msg);
+  D.msg.forEach(f => { if (f[4]) msg[f[0]] = false; });
+  const gen = D.text(msg), text = p.edit ?? gen;
+  const video = D.video && S.media === 'video';
+  let images = video ? [] : D.images ? D.images(labels) : [];
+  let why = D.empty || '';
+  if (!video && D.labels && !D.rawOk && D.images && !Object.values(labels).some(Boolean)) { why = 'Tick at least one label for the image'; images = []; }
+  if (video) why = S.vunpicked.size === 2 ? 'Pick at least one video' : '';
+  if (!why && !text.trim() && !images.length && !video) why = 'The message is empty';
+  if (!why && !text.trim() && (D.mode==='chat'||D.mode==='copy')) why = 'The message is empty';
+  return {D, p, labels, msg, gen, text, images, why, video, count: video ? 2-S.vunpicked.size : images.length, stale: p.edit !== null && p.base !== gen};
+}
+const GENERIC = ['textiles','textile','traders','sarees','saree','silk','fashion','collection','and','co'];
+function phones(line){ return (line.match(/\+?\d[\d \-]{8,}\d/g)||[]).map(x => x.replace(/\D/g,'').slice(-10)).filter(x => x.length === 10); }
+const amounts = line => (line.replace(/(\d),(?=\d)/g,'$1').match(/\d+/g)||[]).map(Number);
+/* who: 'customer' | 'status' | 'wholesaler'. Returns lines to block and lines to warn about. */
+function check(text, who){
+  const out = {blocks:[], warns:[]}, ours = [MY, CUST.mobile].map(x => x.replace(/\D/g,''));
+  const whPhone = WH.mobile.replace(/\D/g,''), full = new RegExp('\\b'+WH.name.replace(/ /g,'\\s+')+'\\b','i');
+  const part = WH.name.toLowerCase().split(' ').filter(w => !GENERIC.includes(w));
+  const costs = SAREES.flatMap(x => [x.w, x.s-x.w]), sells = SAREES.map(x => x.s), wh = SAREES.map(x => x.w);
+  text.split('\n').forEach(line => {
+    const l = line.trim(); if (!l) return;
+    const block = why => out.blocks.push({line, why}), warn = why => out.warns.push({line, why});
+    if (who === 'wholesaler') {
+      if (/\b(selling price|customer'?s? price|customer paid|margin)\b\s*(is|[:=\-])?\s*(₹|rs\.?\s*)?\s*\d/i.test(l)) return block('Selling price or margin. The wholesaler must not see it.');
+      if (/\bprofit\b/i.test(l)) return warn('Mentions profit.');
+      if (/\bprice\b/i.test(l) && amounts(l).some(n => sells.includes(n) && !wh.includes(n))) return warn('This price matches a selling price.');
+      return;
+    }
+    if (full.test(l)) return block('Wholesaler’s name.');
+    if (phones(l).includes(whPhone)) return block('Wholesaler’s number.');
+    if (/\b(wholesale(\s+(price|rate|cost))?|cost price|purchase price|buying price|margin)\b\s*(is|[:=\-])?\s*(₹|rs\.?\s*)?\s*\d/i.test(l)) return block('Wholesale cost or margin.');
+    if (/\b(wholesale|supplier)\b/i.test(l) || part.some(w => new RegExp('\\b'+w+'\\b','i').test(l))) return warn('May refer to your supplier.');
+    if (phones(l).some(n => !ours.includes(n))) return warn('A phone number that is not yours or the customer’s.');
+    if (/\b(rate|cost|paid)\b/i.test(l) && amounts(l).some(n => costs.includes(n))) return warn('May be your cost.');
+    if (who === 'status' && /₹/.test(l)) return warn('Status posts normally carry no price.');
+  });
+  return out;
+}
+const tick = (grp, f, on, off) => `<label class="tick${off?' off':''}"><input type="checkbox" data-${grp}="${f[0]}" ${on?'checked':''} ${off?'disabled':''}>${esc(f[1])}${f[3]?'<span class="newdot" title="Proposed"></span>':''}</label>`;
+const DKEYS = ['customerName','contact','address','taluka','district','state','pincode'];
+function ticks(grp, list, v){ const main = list.filter(f => !DKEYS.includes(f[0])), del = list.filter(f => DKEYS.includes(f[0]));
+  const why = list.find(f => f[4]); const d = del.length ? `<details class="deliv" data-dg="${grp}" ${S['open_'+grp]?'open':''}><summary>Delivery details: ${del.filter(f => v[f[0]]).length} of ${del.length}${del.some(f => f[3])?' <span class="newdot"></span>':''}</summary><div class="ticks">${del.map(f => tick(grp,f,v[f[0]])).join('')}</div></details>` : '';
+  return `<div class="ticks">${main.map(f => tick(grp,f,v[f[0]], f[4])).join('')}</div>${why ? `<div class="mut small">${esc(why[1])}: ${why[4]}.</div>` : ''}${d}`; }
+const sec = (title, body, extra='') => `<div class="sec"><h4><span class="grow">${title}</span>${extra}</h4>${body}</div>`;
+function left(M){
+  const D = M.D, s = SAREES[0]; let h = '';
+  if (D.auds) h += sec('Send to', `<div class="seg">${D.auds.map(a => `<button data-aud="${a}" aria-pressed="${S.aud===a}">${{status:'Status',customer:'Customer',wholesaler:'Wholesaler'}[a]}</button>`).join('')}</div>`);
+  if (D.variants) h += sec('What to send', `<div class="seg">${D.variants.map(a => `<button data-var="${a[0]}" aria-pressed="${S.variant===a[0]}">${a[1]}</button>`).join('')}</div>`);
+  if (D.video) h += sec('Media <span class="mut">(never sent together)</span>', `<div class="seg"><button data-media="photos" aria-pressed="${!M.video}">Photos</button><button data-media="video" aria-pressed="${M.video}">Video</button></div>`);
+  if (M.video) h += sec(`Videos: ${M.count} of 2`, `<div class="colors">${[1,2].map(i => `<button class="col" data-vid="${i}" aria-pressed="${!S.vunpicked.has(i)}"><img src="${raw(photo(i===1?'Wine':'Mustard',1))}" alt="">▶ Video ${i}</button>`).join('')}</div>`);
+  if (D.colors && !M.video) { const n = s.colors.length - s.colors.filter(c => S.unpicked.has(c)).length;
+    h += sec(`Colors: ${n} of ${s.colors.length}`, `<div class="colors">${s.colors.map(c => { const has = s.photos.includes(c); return `<button class="col" data-color="${c}" aria-pressed="${!S.unpicked.has(c)}"><img src="${raw(photo(has?c:'Wine',0))}" alt="">${c}${has?'':'<br><span class="mut">Main photo: none for this color</span>'}</button>`; }).join('')}</div>`, `<button class="link" data-all>All</button><button class="link" data-none>None</button>`); }
+  if (D.pickSarees) h += sec('Selected sarees', `<div class="ticks">${D.sarees.map(x => `<label class="tick"><img src="${raw(photo(x.photos[0],0))}" alt="" style="width:26px;height:34px;border-radius:4px"><input type="checkbox" data-saree="${x.id}" ${S.unpicked.has('s'+x.id)?'':'checked'}>${x.name} (${x.photos.length})</label>`).join('')}</div>`);
+  if (D.attach) h += sec('', `<label class="tick"><input type="checkbox" data-attach ${S.attach?'checked':''}>Attach order cards</label>`);
+  if (D.parcel) h += sec('Parcel photo', `<label class="tick"><input type="checkbox" data-parcel ${S.withPhoto?'checked':''}>Include parcel photo</label>${S.withPhoto?'<div class="banner stale" style="margin-top:6px">The label may show your supplier’s name, phone or a handwritten amount. The customer will see them.</div>':''}`);
+  if (D.pdf) h += sec('Invoice', `<div class="seg"><button data-pdf="SIMPLE" aria-pressed="${S.pdf==='SIMPLE'}">Simple bill</button><button data-pdf="CLASSIC" aria-pressed="${S.pdf==='CLASSIC'}">Classic invoice</button></div>`);
+  if (D.layout && (!D.attach || S.attach)) h += sec('How to send the photos', `<div class="seg"><button data-layout="sep" aria-pressed="${S.layout==='sep'}">Separate cards (${G.lines})</button><button data-layout="group" aria-pressed="${S.layout==='group'}">Group card (${Math.ceil(G.lines/4)})</button></div>`);
+  h += preview(M);
+  if (D.labels && !M.video && (!D.attach || S.attach)) h += sec('On the image', ticks('label', D.labels, M.labels));
+  return h;
+}
+function preview(M){
+  const D = M.D; let h = '';
+  if (M.video) h += sec(`Preview · ${M.count} video${M.count===1?'':'s'}`, M.count ? `<div class="strip">${[1,2].filter(i => !S.vunpicked.has(i)).map((i,n) => `<div class="thumb"><img src="${raw(photo(i===1?'Wine':'Mustard',1))}" alt=""><span class="num">${n+1}</span></div>`).join('')}</div>` : '<div class="mut">Nothing picked.</div>');
+  else if (D.images) h += sec(`Preview · ${M.images.length} image${M.images.length===1?'':'s'}${D.pdf&&S.pdf==='CLASSIC'?' (classic layout is drawn by the app)':''}`, M.images.length ? `<div class="strip">${M.images.map((u,i) => `<button class="thumb${D.wide?' wide':''}" data-zoom="${i}" aria-label="Image ${i+1}, enlarge"><img src="${u}" alt=""><span class="num">${i+1}</span></button>`).join('')}</div>${D.imgNote?`<div class="mut small">${D.imgNote}</div>`:''}` : `<div class="mut">No images: ${esc(M.why)}.</div>`);
+  return h;
+}
+function right(M){
+  const D = M.D; let h = `<div class="sec" id="msgSec"></div>`;
+  if (D.msg.length) h += sec('In the message', ticks('msg', D.msg, M.msg));
+  h += `<div class="sec mut small">${how(M)}</div>`;
+  return h;
+}
+function how(M){
+  const n = M.count;
+  switch (M.D.mode) {
+    case 'status': return `WhatsApp gets ${n} ${M.video?'video':'image'}${n===1?'':'s'}. The caption is <b>copied</b>: paste it in the caption box.`;
+    case 'cards': return n<2 ? (M.D.copyAlso ? '1 photo with the message as its caption. The text is also copied.' : '1 image with the message as its caption.') : `${n} images in this order. WhatsApp loses text sent with several, so the message is <b>copied</b>: paste it ${ctxId()==='saree'?'as the last message':'as the caption'}.`;
+    case 'zip': return `Laptop: download ${n} file${n===1?'':'s'} (numbered in this order) and attach by hand. Copy or open the message.`;
+    case 'copy': return 'Copy, then paste in the chat.';
+    default: return 'WhatsApp opens with the text filled in. You press Send.';
+  }
+}
+function msgBox(M){
+  const p = M.p; let h = `<h4><span class="grow">Message ${p.edit!==null?'<span class="tag new">Edited by you</span>':''} <span class="mut" style="font-weight:400">${M.text.length} characters</span></span><button class="link" data-edit>${S.editing?'Done':'Edit'}</button>${p.edit!==null?'<button class="link" data-regen>Reset</button>':''}</h4>`;
+  h += `<div id="warns">${warns(M)}</div>`;
+  h += S.editing ? `<div class="tools">${[['*','B'],['_','I'],['~','S'],['```','M'],['- ','•']].map(a => `<button data-fmt="${a[0]}">${a[1]}</button>`).join('')}</div><textarea id="ta" aria-label="Message" rows="${G.dev==='laptop'?14:G.big?4:G.dev==='narrow'?5:7}">${esc(M.text)}</textarea>`
+    : `<div class="bubble" data-edit role="button" tabindex="0" aria-label="Edit message">${markup(M.text) || '<span class="mut">Nothing to say. Tick a detail or type.</span>'}</div>`;
+  return h;
+}
+function findings(M){
+  const f = check(M.text, M.D.who); let h = '';
+  if (f.blocks.length) h += `<div class="banner bad" role="alert"><b>Blocked: Copy and Share are off.</b>${f.blocks.map((b,i) => `<div style="margin-top:6px">${esc(b.why)}<br><mark>${esc(b.line)}</mark><div class="row"><button class="btn2" data-drop="${i}">Remove this line</button><button class="link" data-fix>Edit</button></div></div>`).join('')}<div class="small" style="margin-top:6px">If the line comes from the saree’s details, terms or your template, fix it there too so it does not come back.</div></div>`;
+  if (f.warns.length) h += `<div class="banner stale"><b>Please check</b>${f.warns.map(w => `<div>${esc(w.why)} <mark>${esc(w.line)}</mark></div>`).join('')}</div>`;
+  return h;
+}
+function warns(M){
+  let h = '';
+  if (M.stale) h += `<div class="banner stale"><b>Your selections changed.</b> Your edited message is kept as it is.<div class="row"><button class="btn2" data-keep>Keep my edit</button><button class="btn" data-new>Use new message</button><button class="link" data-see>${S.see?'Hide':'See'} new message</button></div>${S.see?`<div class="bubble">${markup(M.gen)}</div>`:''}</div>`;
+  if (S.undo !== null) h += `<div class="banner info">Your edit was replaced. <button class="link" data-undo>Undo</button></div>`;
+  h += findings(M);
+  return h;
+}
+function actions(M){
+  const m = M.D.mode, id = ctxId(), bad = check(M.text, M.D.who).blocks.length, off = M.why || bad ? 'disabled' : '', t = M.text.trim() && !bad ? '' : 'disabled';
+  const main = m==='status' ? 'Share to Status' : m==='zip' ? 'Open WhatsApp' : m==='copy' ? '' : id==='invoice' ? 'Send invoice' : 'Open WhatsApp';
+  let h = `<button class="${main?'btn2':'btn'}" data-do="copy" ${t}>${id==='lstatus'||m==='status'?'Copy caption':'Copy message'}</button>`;
+  if (m==='zip') h = `<button class="btn2" data-do="download" ${off}>Download ${M.count} ${M.video?'video':'photo'}${M.count===1?'':'s'}</button>` + h;
+  if (main && !(m==='zip' && M.D.who==='status')) h += `<button class="btn" data-do="send" ${off}>${main}</button>`;
+  if (id==='wsend') h += `<button class="btn2" data-do="sent">I sent it, mark as sent</button>`;
+  if (id==='shipped' && G.dev!=='laptop') h = h.replace('>Open WhatsApp<','>Save, mark shipped, open WhatsApp<');
+  return (bad ? '<div class="why">Blocked: remove the supplier or price information shown above.</div>' : M.why ? `<div class="why">${esc(M.why)}.</div>` : '') + h;
+}
+function resultView(M){
+  const m = M.D.mode, n = M.images.length, t = `<div>${markup(M.text)}</div>`;
+  const imgs = M.video ? [1,2].filter(i => !S.vunpicked.has(i)).map(i => raw(photo(i===1?'Wine':'Mustard',1))) : M.images;
+  let h = '';
+  if (imgs.length === 1 && m !== 'status') h = `<div class="b"><img src="${imgs[0]}" alt="">${t}</div>`;
+  else h = imgs.map(u => `<div class="b"><img src="${u}" alt=""></div>`).join('') + `<div class="b">${t}</div>`;
+  const posted = M.D.who==='status' ? ' Back in the app, it asks “Did you post it?”.' : '';
+  const cap = imgs.length > 1 || m==='status' ? 'Images arrive first; the text below is what you paste.' : imgs.length ? 'Image with caption.' : 'Text filled in, waiting for you to press Send.';
+  return `<div class="shade"><div class="sheet"><div class="shead"><button class="x" data-back aria-label="Back">←</button><div class="grow"><b>WhatsApp (simulated)</b><span class="mut small">${cap} Nothing was sent.${posted}</span></div></div><div class="wa">${h}</div></div></div>`;
+}
+function columns(M){ const l = left(M); return l ? `<div class="cols"><div>${l}</div><div>${right(M)}</div></div>` : right(M); }
+function sheet(M){
+  const laptop = G.dev === 'laptop';
+  return `<div class="shade" data-scrim><div class="sheet" role="dialog" aria-label="${esc(M.D.title)}"><div class="shead"><div class="grow"><b>${esc(M.D.title)}</b><span class="mut small">${esc(M.D.to)}</span></div><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="scroll" id="sc">${columns(M)}</div>
+    <div class="foot" id="foot">${actions(M)}</div></div>${!laptop && S.kbd ? kbd() : ''}${S.ask ? discardBox() : ''}</div>`;
+}
+const kbd = () => `<div class="kbd" id="kbd">${['qwertyuiop','asdfghjkl','zxcvbnm'].map(r => `<div class="k">${[...r].map(c => `<i>${c}</i>`).join('')}</div>`).join('')}<div class="k"><i style="flex:5">space</i><i style="flex:2">⏎</i></div><div class="row" style="justify-content:space-between"><span class="small mut">Simulated keyboard. Type with your own.</span><button data-hide>Done</button></div></div>`;
+
+const unsent = () => Object.values(S.per).some(p => p.edit !== null && p.edit !== p.sent);
+const discardBox = () => `<div class="confirm"><div class="card" role="alertdialog" aria-label="Discard your changes?"><b>Discard your changes?</b><p class="small">The message you typed has not been copied or shared.</p><div class="row" style="flex-wrap:wrap;justify-content:flex-end"><button class="btn2" data-keepedit>Keep editing</button><button class="btn" data-discard>Discard</button></div></div></div>`;
+function closeNow(){ S.open = false; S.ask = false; S.per = {}; S.editing = S.kbd = false; S.undo = null; render(); }
+function askClose(){ if (unsent()) { S.ask = true; S.editing = S.kbd = false; render(); } else closeNow(); }
+
+/* source screens */
+function source(){
+  const e = entry(G.entry), id = e[4], s = SAREES[0], gap = e[5]==='gap';
+  const th = c => `<img src="${raw(photo(c,0))}" alt="" style="width:48px;height:64px;border-radius:8px;object-fit:cover">`;
+  const item = (x, c, sub) => `<div class="card row">${th(c)}<div class="grow"><b>${x}</b><div class="mut small">${sub}</div></div></div>`;
+  let body = '';
+  if (['saree','viewer','msg','lstatus','v_details'].includes(id)) body = item(s.name,'Wine',`${s.code} · ${rs(s.s)}`);
+  else if (id==='multi') body = SAREES.slice(0,Math.min(G.lines,3)).map(x => item('☑ '+x.name, x.photos[0], x.code)).join('');
+  else if (id==='v_chat') body = `<div class="card"><b>${CUST.name}</b><div class="mut small">${CUST.mobile}</div></div>`;
+  else body = `<div class="card"><b>Order #27 · ${CUST.name}</b><div class="mut small">${G.lines} line${G.lines>1?'s':''} · ${rs(total())} · ${WH.name}</div></div>` + lines().map(l => item(l.name, l.mainOnly?l.s.photos[0]:l.color, `${l.color} × ${l.qty}${l.mainOnly?' · Main photo: none for this color':''}`)).join('');
+  let btn;
+  if (gap) { body += `<div class="banner info"><span class="tag gap">Phone only</span> ${esc(e[3])} stays on the phone (approved). Nothing is added to the laptop here.</div>`; btn = ''; }
+  else if (id==='v_details') btn = `<button class="btn2 hot" data-details>⧉ Copy details</button>`;
+  else if (id==='v_track') btn = `<button class="btn2 hot" data-value="Tracking number copied: EX000000000IN">Copy tracking number</button>`;
+  else if (id==='v_chat') btn = `<button class="btn2 hot" data-value="Opens the empty WhatsApp chat with ${CUST.name}. Nothing to preview.">WhatsApp</button>`;
+  else if (id==='msg') btn = (G.dev==='phone'||G.dev==='narrow' ? [['msg','Copy'],['both','Copy + terms'],['terms','Terms only']] : [['msg','Copy message'],['terms','Copy terms'],['both','Copy message + terms']]).map((a,i) => `<button class="btn2${i?'':' hot'}" data-open data-preset="${a[0]}">${a[1]}</button>`).join('');
+  else btn = `<button class="btn hot" data-open>${esc(e[3])}</button>`;
+  if (id==='shipped' && G.dev!=='laptop') body += `<div class="card"><b>Courier:</b> India Post · EX000000000IN<div class="mut small">The composer sits on this page itself, under the courier card.</div></div>`;
+  return `<div class="src"><div class="bar">← ${esc(e[2])}</div><div class="sbody">${body}<div style="display:grid;gap:8px">${btn}</div></div></div>`;
+}
+function todayNotes(){
+  const e = entry(G.entry), i = INFO[e[4]];
+  return `<div class="panel"><b>${e[0]} · ${esc(e[2])}</b><div>${esc(e[3])}</div></div>
+  <div class="panel"><span class="tag now">Today</span><ul><li><b>Images:</b> ${esc(e[5]==='gap'?'Not on the laptop':i[1])}</li><li><b>Message:</b> ${esc(e[5]==='gap'?'Not on the laptop':i[2])}</li><li><b>Editable:</b> ${esc(e[5]==='gap'?'—':i[3])}</li></ul></div>
+  <div class="panel"><span class="tag new">Proposed</span><p>${esc(e[5]==='gap'?'Stays phone only (approved).':i[4])}</p></div>
+  <div class="panel mut">Try: edit the message, then change a tick; then press × to see the discard question. Set “Sample problem” to Supplier and share to the customer.</div>`;
+}
+
+/* ---------------- render ---------------- */
+let M = null;
+function render(keep = true){
+  const sc = $('#sc'), top = keep && sc ? sc.scrollTop : 0;
+  const dev = $('#device'), cls = G.dev==='laptop' ? 'laptop' : G.dev==='slim' ? 'laptop slim' : 'phone' + (G.dev==='narrow'?' narrow':'') + (G.big?' big':'');
+  M = S.open || S.result ? model() : null;
+  dev.style.display = 'contents';
+  dev.innerHTML = `<div class="${cls}${S.kbd?' kbdon':''}" id="frame">${source()}${S.result ? resultView(M) : S.open ? sheet(M) : ''}</div>`;
+  const mb = $('#msgSec'); if (mb) mb.innerHTML = msgBox(M);
+  const n = $('#sc'); if (n) n.scrollTop = top;
+  $('#side').innerHTML = todayNotes();
+  controls();
+}
+const isPhone = () => G.dev === 'phone' || G.dev === 'narrow';
+function keepVisible(){ const sc = $('#sc'), ta = $('#ta'); if (!sc || !ta) return;
+  const max = sc.clientHeight - 8; if (ta.offsetHeight > max) ta.style.height = Math.max(60,max)+'px';
+  const a = ta.getBoundingClientRect(), b = sc.getBoundingClientRect(); const k = a.height / ta.offsetHeight || 1;
+  sc.scrollTop += (a.top - b.top) / k - 4; }
+function startEdit(){ S.editing = true; S.kbd = isPhone(); render(); const t = $('#ta'); t.focus({preventScroll:true}); t.setSelectionRange(t.value.length, t.value.length); t.scrollTop = t.scrollHeight; keepVisible(); }
+function endEdit(){ S.editing = false; S.kbd = false; render(); }
+function setText(v){ const p = M.p; if (v === M.gen) { p.edit = null; p.base = null; } else { if (p.edit === null) p.base = M.gen; p.edit = v; } S.undo = null;
+  M = model(); $('#warns').innerHTML = warns(M); $('#foot').innerHTML = actions(M); }
+function toast(t){ const f = $('#frame'); $('.toast',f)?.remove(); const d = document.createElement('div'); d.className = 'toast'; d.style.whiteSpace = 'pre-wrap'; d.textContent = t; f.appendChild(d); setTimeout(() => d.remove(), 2600); }
+
+function openEntry(id){ G.entry = id; const e = entry(id); const lap = e[1]==='laptop'; if (lap !== !isPhone()) G.dev = lap ? 'laptop' : 'phone';
+  V[id] ||= fresh(); S = V[id]; if (!S.aud) S.aud = e[4]==='saree' ? 'status' : e[4]==='viewer' ? 'customer' : null; S.editing = false; S.kbd = false; render(false); }
+
+document.addEventListener('mousedown', ev => { if (ev.target.closest('.kbd,.tools,#foot')) ev.preventDefault(); });
+document.addEventListener('click', ev => {
+  if (ev.target.closest('#zoom')) return $('#zoom').remove();
+  if (ev.target.matches('[data-scrim]')) return askClose();
+  const t = ev.target.closest('button,[data-edit]'); if (!t || !t.closest('#device,#tPhone,#tLaptop,#ctl,.try')) return;
+  const d = t.dataset;
+  if (d.try) { openEntry(d.try); $('#demo').scrollIntoView(); return; }
+  if (d.g) { const k = d.g, v = d.v; G[k] = k==='lines' ? +v : k==='long'||k==='big' ? v==='1' : v;
+    if (k==='dev') { const lap = !isPhone(), e = entry(G.entry); if (lap !== (e[1]==='laptop')) { const same = E.find(x => x[4]===e[4] && (x[1]==='laptop')===lap); return openEntry(same ? same[0] : lap ? 'L5' : 'P2'); } }
+    S.editing = S.kbd = false; return render(); }
+  if (t.id === 'cReset') { V = {}; MEM = {}; G.tpl = 'default'; G.problem = 'none'; return openEntry(G.entry); }
+  if ('open' in d) { if (d.preset) S.variant = d.preset; S.open = true; return render(false); }
+  if ('details' in d) { const f = check(details(SAREES[0]), 'customer'); return toast(f.blocks.length ? `Not copied. This line has supplier information:\n“${f.blocks[0].line}”\nFix it in Edit saree → Details.` : (f.warns.length ? `Copied, but check this line:\n“${f.warns[0].line}”\n` : 'Details copied:\n') + details(SAREES[0])); }
+  if ('value' in d) return toast(d.value);
+  if ('close' in d) return askClose();
+  if ('keepedit' in d) { S.ask = false; return startEdit(); }
+  if ('discard' in d) return closeNow();
+  if ('back' in d) { S.result = false; return render(); }
+  if ('hide' in d) return endEdit();
+  if ('edit' in d) return S.editing ? endEdit() : startEdit();
+  if (d.fmt) { const a = $('#ta'), i = a.selectionStart, j = a.selectionEnd, f = d.fmt; a.setRangeText(f==='- ' ? f + a.value.slice(i,j) : f + a.value.slice(i,j) + f, i, j, 'end'); return setText(a.value); }
+  const p = M && M.p;
+  if ('drop' in d) { const line = check(M.text, M.D.who).blocks[+d.drop].line, a = M.text.split('\n'); a.splice(a.indexOf(line),1); setText(a.join('\n').replace(/\n{3,}/g,'\n\n').trim()); S.editing = S.kbd = false; return render(); }
+  if ('fix' in d) return startEdit();
+  if ('keep' in d) { p.base = M.gen; S.see = false; return render(); }
+  if ('new' in d || 'regen' in d) { S.undo = p.edit; p.edit = p.base = null; S.see = false; return render(); }
+  if ('undo' in d) { p.edit = S.undo; p.base = M.gen; S.undo = null; return render(); }
+  if ('see' in d) { S.see = !S.see; return render(); }
+  if ('zoom' in d) { const z = document.createElement('div'); z.id = 'zoom'; z.innerHTML = `<img src="${M.images[+d.zoom]}" alt="">`; return document.body.appendChild(z); }
+  if (d.do) { S.editing = S.kbd = false; if (d.do==='copy' || d.do==='send') M.p.sent = M.p.edit;
+    if (d.do==='send') { S.result = true; return render(); }
+    render(); return toast(d.do==='copy' ? 'Copied (demo), exactly:\n' + M.text.slice(0,220) + (M.text.length>220?'…':'') : d.do==='download' ? `Would download ${M.count} file(s), numbered in this order` : 'Demo: the order would be marked as sent'); }
+  S.undo = null;
+  if (d.aud) S.aud = d.aud; else if (d.var) S.variant = d.var; else if (d.media) S.media = d.media; else if (d.layout) S.layout = d.layout; else if (d.pdf) S.pdf = d.pdf;
+  else if (d.color) S.unpicked.has(d.color) ? S.unpicked.delete(d.color) : S.unpicked.add(d.color);
+  else if (d.vid) S.vunpicked.has(+d.vid) ? S.vunpicked.delete(+d.vid) : S.vunpicked.add(+d.vid);
+  else if ('all' in d) S.unpicked.clear(); else if ('none' in d) SAREES[0].colors.forEach(c => S.unpicked.add(c)); else return;
+  S.editing = S.kbd = false; render();
+});
+document.addEventListener('toggle', ev => { const g = ev.target.dataset?.dg; if (g && S) S['open_'+g] = ev.target.open; }, true);
+document.addEventListener('change', ev => {
+  const d = ev.target.dataset, on = ev.target.checked;
+  if (ev.target.id === 'cEntry') return openEntry(ev.target.value);
+  if (!M) return;
+  if (d.label) mem(M.D).labels[d.label] = on; else if (d.msg) mem(M.D).msg[d.msg] = on; else if (d.saree) on ? S.unpicked.delete('s'+d.saree) : S.unpicked.add('s'+d.saree);
+  else if ('attach' in d) S.attach = on; else if ('parcel' in d) S.withPhoto = on; else return;
+  S.undo = null; S.editing = S.kbd = false; render();
+});
+document.addEventListener('input', ev => { if (ev.target.id === 'ta') setText(ev.target.value); });
+document.addEventListener('keydown', ev => { if ((ev.key==='Enter'||ev.key===' ') && ev.target.matches('.bubble[data-edit]')) { ev.preventDefault(); startEdit(); } if (ev.key==='Escape') { if ($('#zoom')) return $('#zoom').remove(); if (S.ask) { S.ask = false; return render(); } if (S.open && !S.result) askClose(); } });
+
+function controls(){
+  const seg = (id, key, opts) => $(id).innerHTML = opts.map(([v,l]) => `<button data-g="${key}" data-v="${v}" aria-pressed="${String(G[key]===v || (typeof G[key]==='boolean' && G[key]===(v==='1')))}">${l}</button>`).join('');
+  seg('#cDev','dev',[['phone','Phone'],['narrow','Phone 320'],['laptop','Laptop'],['slim','Narrow laptop']]);
+  $('#cLines').innerHTML = [1,3,6].map(n => `<button data-g="lines" data-v="${n}" aria-pressed="${G.lines===n}">${n} line${n>1?'s':''}</button>`).join('');
+  seg('#cTpl','tpl',[['default','Default'],['own','My own']]); seg('#cProb','problem',[['none','None'],['supplier','Supplier'],['doubt','Doubtful'],['amount','Amount only']]); seg('#cLong','long',[['0','Normal'],['1','Long']]); seg('#cBig','big',[['0','Normal'],['1','Large']]);
+  const lap = !isPhone();
+  $('#cEntry').innerHTML = E.filter(e => (e[1]==='laptop') === lap).map(e => `<option value="${e[0]}" ${e[0]===G.entry?'selected':''}>${e[0]} · ${esc(e[2])} → ${esc(e[3])}</option>`).join('');
+}
+function tables(){
+  for (const [plat, id] of [['phone','#tPhone'],['laptop','#tLaptop']]) $(id).innerHTML = `<table><tr><th></th><th>Screen → button</th><th>To</th><th>Today: images</th><th>Today: message</th><th>Editable today</th><th>Proposed</th></tr>${E.filter(e => e[1]===plat).map(e => { const i = INFO[e[4]], gap = e[5]==='gap';
+    return `<tr><td><button class="try" data-try="${e[0]}">${e[0]} ${gap?'View':'Try'}</button></td><td><b>${esc(e[2])}</b><br>${esc(e[3])}</td><td>${esc(i[0])}</td>${gap?'<td colspan="3"><span class="tag gap">Not on laptop</span></td><td>Stays phone only (approved)</td>':`<td>${esc(i[1])}</td><td>${esc(i[2])}</td><td>${esc(i[3])}</td><td>${esc(i[4])}</td>`}</tr>`; }).join('')}</table>`;
+}
+tables(); openEntry('P2');
+</script>
+</body>
+</html>

@@ -232,4 +232,63 @@ class OrdersApiTest {
         assertEquals(200, z.status)
         assertEquals("application/zip", z.contentType)
     }
+
+    /** The whole out-of-stock story as the laptop does it: split, advance, credit, refund and undo. */
+    @Test fun outOfStockAdvanceCreditRefundAndUndo() {
+        val id = placeOne()                                   // 2 x 600, cost 2 x 500, paid 1200
+        assertEquals(200, post(id, "sent").status)
+        assertEquals(200, post(id, "confirm").status)
+        assertEquals(200, post(id, "pay-wholesaler").status)  // 1000
+        val item = obj(call("GET", "/api/orders/$id")).getJSONArray("items").getJSONObject(0).getLong("id")
+
+        val plan = obj(post(id, "split-plan", """{"units":{"$item":1}}""")).getJSONObject("plan")
+        assertEquals(600, plan.getInt("removedSelling"))
+        assertEquals(500, plan.getInt("removedCost"))
+        val body = """{"units":{"$item":1},"reason":"Out of stock","snapshot":"${plan.getString("snapshot")}","customerMoney":null,"wholesalerMoney":null}"""
+        assertEquals(200, post(id, "cancel-units", body).status)
+        assertTrue(post(id, "cancel-units", body).status >= 400)  // a second click changes nothing
+
+        var money = obj(call("GET", "/api/money", query = mapOf("wholesaler" to "0")))
+        val part = money.getJSONArray("advances").getJSONObject(0).getLong("orderId")
+        assertEquals(600, money.getJSONArray("advances").getJSONObject(0).getInt("paidIn"))
+        assertEquals(500, money.getJSONArray("credits").getJSONObject(0).getInt("paidOut"))
+        assertEquals(600, obj(call("GET", "/api/orders/$part")).getJSONObject("money").getInt("advance"))
+
+        // Refund some of the advance, more than is held is refused, then undo is no longer possible.
+        assertTrue(post(part, "refund", """{"side":"customer","amount":700,"expected":600,"method":"UPI"}""").status >= 400)
+        assertEquals(200, post(part, "refund", """{"side":"customer","amount":100,"expected":600,"method":"UPI"}""").status)
+        assertTrue(post(part, "undo").status >= 400)
+
+        // The rest of the advance and the credit pay towards a new order.
+        assertEquals(500, obj(call("GET", "/api/advance", query = mapOf("customer" to "$customer"))).getJSONArray("sources").getJSONObject(0).getInt("available"))
+        assertEquals(200, add(s2, "Blue", 2).status)          // 2 x 400, cost 2 x 300
+        val placed = call("POST", "/api/checkout",
+            """{"customerId":$customer,"addressId":$home,"paidConfirmed":true,"method":"CASH","lineAddress":{},"advance":{"$home":{"$part":500}}}""")
+        assertEquals(String(placed.body), 200, placed.status)
+        val next = obj(placed).getJSONArray("ids").getLong(0)
+        assertEquals(800, obj(call("GET", "/api/orders/$next")).getInt("received"))
+        assertEquals(200, post(next, "sent").status)
+        assertEquals(200, post(next, "confirm").status)
+        assertEquals(200, post(next, "pay-wholesaler", """{"method":"UPI","credit":{"$part":500}}""").status)
+        assertEquals(600, obj(call("GET", "/api/orders/$next")).getInt("paidOut"))
+
+        money = obj(call("GET", "/api/money", query = mapOf("wholesaler" to "0")))
+        assertEquals(0, money.getJSONArray("advances").length())
+        assertEquals(0, money.getJSONArray("credits").length())
+        assertEquals(200, post(part, "archive").status)
+    }
+
+    /** Money screens only know order numbers; this is where their saree pictures come from. */
+    @Test fun picturesForOrders() {
+        val id = placeOne()
+        val found = obj(call("GET", "/api/pics", query = mapOf("orders" to "$id,999,abc"))).getJSONObject("orders")
+        val line = found.getJSONArray(id.toString()).getJSONObject(0)
+        assertEquals("Silk", line.getString("name"))
+        assertEquals("Red", line.getString("color"))
+        assertEquals(2, line.getInt("quantity"))
+        assertTrue(line.isNull("photo"))
+        assertFalse(line.getBoolean("mainOnly"))
+        assertEquals(0, found.getJSONArray("999").length())
+        assertFalse(found.has("abc"))
+    }
 }

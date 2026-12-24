@@ -37,7 +37,7 @@ class CustomersApi(private val service: CustomerService) : ApiHandler {
         service.list().forEach {
             arr.put(JSONObject().put("id", it.customer.id).put("name", it.customer.name).put("mobile", it.customer.mobile)
                 .put("orderCount", it.orderCount).put("lastOrderAt", it.lastOrderAt ?: JSONObject.NULL)
-                .put("owes", it.owes).put("repeat", it.isRepeat).put("addressCount", it.addressCount))
+                .put("owes", it.owes).put("advance", it.advance).put("repeat", it.isRepeat).put("addressCount", it.addressCount))
         }
         return json(JSONObject().put("customers", arr))
     }
@@ -52,7 +52,8 @@ class CustomersApi(private val service: CustomerService) : ApiHandler {
             parts.size == 1 && m == "DELETE" -> when {
                 service.full(id) == null -> err(404, "Customer not found")
                 service.delete(id) -> ok()
-                else -> err(409, "This customer has orders, so they cannot be deleted. Cancel the orders first.")
+                else -> err(409, if (service.hasPayments(id)) service.keptReason(id)
+                    else "This customer has orders, so they cannot be deleted. Cancel the orders first.")
             }
             parts.size == 2 && parts[1] == "addresses" && m == "POST" -> saveAddress(id, 0, request)
             parts.size == 3 && parts[1] == "addresses" -> {
@@ -75,7 +76,8 @@ class CustomersApi(private val service: CustomerService) : ApiHandler {
 
     private suspend fun detail(id: Long): HttpResponse {
         val f = service.full(id) ?: return err(404, "Customer not found")
-        return json(fullJson(f))
+        val (advance, orders) = service.advance(id)
+        return json(fullJson(f).put("advance", advance).put("advanceOrders", JSONArray(orders)).put("hasPayments", service.hasPayments(id)))
     }
 
     private fun addressJson(a: CustomerAddress) = JSONObject()
@@ -88,10 +90,10 @@ class CustomersApi(private val service: CustomerService) : ApiHandler {
         f.addresses.forEach { addresses.put(addressJson(it)) }
         val orders = JSONArray()
         f.orders.forEach {
-            orders.put(JSONObject().put("id", it.order.id).put("sareeName", it.sareeName).put("cover", it.cover ?: JSONObject.NULL)
+            orders.put(JSONObject().put("id", it.order.id).put("sareeName", it.sareeName).put("cover", it.cover ?: JSONObject.NULL).put("mainOnly", it.mainOnly)
                 .put("colorName", it.order.colorName).put("price", it.order.sellingPrice).put("received", it.received)
                 .put("state", it.state.label).put("cancelled", it.order.status == com.saayu.collection.data.OrderStatus.CANCELLED)
-                .put("orderedAt", it.order.orderedAt))
+                .put("orderedAt", it.order.orderedAt).put("advance", it.advance))
         }
         val c = f.customer
         return JSONObject().put("id", c.id).put("name", c.name).put("mobile", c.mobile).put("notes", c.notes)

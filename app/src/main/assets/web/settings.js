@@ -33,12 +33,14 @@ page('settings', {
           <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap" id="tTools">${TOOLS}</div>
           <textarea class="inp" id="tmpl" style="height:130px">${esc(s.template)}</textarea>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${['name', 'code', 'price', 'colors', 'details'].map(k => `<button class="chip sug" data-ph="${k}">{${k}}</button>`).join('')}</div>
-          <div class="mut" style="font-size:12px;margin:14px 0 6px;font-weight:600">Preview with a sample saree</div><div id="tPrev" style="background:#E7F3E4;border-radius:12px;padding:12px 14px;white-space:pre-wrap;font-size:14px;line-height:1.5"></div>
+          <div class="mut" style="font-size:12px;margin:14px 0 6px;font-weight:600">Preview with a sample saree</div><div id="tPrev" style="background:var(--bubble);border-radius:12px;padding:12px 14px;white-space:pre-wrap;font-size:14px;line-height:1.5"></div>
           <div class="err" id="tErr"></div><div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="tSave" disabled>Save message</button><button class="btn2" id="tReset">Reset to default</button></div></section>
         <section class="card"><h2 class="h3">Terms &amp; conditions</h2><p class="mut" style="margin:0 0 10px;font-size:13px">Sent to the customer after they decide. The same for all wholesalers.</p>
           <div style="display:flex;gap:6px;margin-bottom:8px" id="cTools">${TOOLS}</div>
           <textarea class="inp" id="terms" style="height:200px">${esc(s.terms)}</textarea><div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="cSave" disabled>Save terms</button></div></section>
       </div><div class="stack">
+        ${LIGHT_ONLY ? '' : `<section class="card"><h2 class="h3">Appearance</h2><p class="mut" style="margin:0 0 10px;font-size:13px">For this browser only. The phone has its own choice.</p>
+          <div role="radiogroup" aria-label="Appearance">${THEMES.map(([v, label]) => `<label class="check" style="display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer"><input type="radio" name="theme" value="${v}" ${themeChoice() === v ? 'checked' : ''} style="accent-color:var(--plum)"> ${label}</label>`).join('')}</div></section>`}
         <section class="card"><h2 class="h3">Storage on the phone</h2><div class="kv"><span>Photos</span><span>${s.photos}</span></div><div class="kv"><span>Space used (photos and videos)</span><span>${sizeText(s.bytes)}</span></div>
           <p class="mut" style="font-size:13px;margin:14px 0 0;line-height:1.5">To remove unused photos, open Settings, Phone storage on the phone.</p></section>
         <section class="card"><h2 class="h3">Backup</h2><div class="kv"><span>Last backup</span><span>${timeText(s.lastBackup)}</span></div>
@@ -46,14 +48,15 @@ page('settings', {
           <p class="mut" style="font-size:13px;margin:4px 0 12px;line-height:1.5">Downloads one file with all sarees, customers, orders and photos. Keep it somewhere safe, like Drive.</p>
           <button class="btn" id="backup">Download a backup</button><div id="bNote" class="mut" style="font-size:13px;margin-top:8px"></div>
           ${s.backups.length ? `<div style="border-top:1px solid var(--line2);margin-top:16px;padding-top:6px"><div class="mut" style="font-size:12px;font-weight:600;margin:8px 0 2px">Backups made on the phone</div>${s.backups.map(b => `<div class="orow" style="grid-template-columns:minmax(0,1fr) 80px;cursor:default"><div><div style="font-weight:600;font-size:14px">${timeText(b.time)}</div><div class="mut" style="font-size:12px">${esc(b.name)} &middot; ${b.sarees} sarees, ${b.photos} photos, ${b.customers} customers, ${b.orders} orders</div></div><div class="mut" style="text-align:right;font-size:13px">${sizeText(b.size)}</div></div>`).join('')}</div>` : ''}</section>
-        <section class="card" style="border-color:#E9C9C9"><h2 class="h3">Restore from a backup</h2><p class="mut" style="font-size:13px;margin:0 0 12px;line-height:1.5">Replaces <b>everything</b> on the phone with the backup: sarees, photos, customers and orders made since will be lost. The phone restarts afterwards and the Laptop view switches off.</p>
-          <input type="file" id="file" accept=".zip,application/zip" style="display:none"><button class="btn2" id="restore" style="color:var(--bad);border-color:#E9C9C9">Choose a backup file...</button><div id="rNote" class="mut" style="font-size:13px;margin-top:8px"></div></section>
+        <section class="card" style="border-color:var(--bad-line)"><h2 class="h3">Restore from a backup</h2><p class="mut" style="font-size:13px;margin:0 0 12px;line-height:1.5">Replaces <b>everything</b> on the phone with the backup: sarees, photos, customers and orders made since will be lost. The phone restarts afterwards and the Laptop view switches off.</p>
+          <input type="file" id="file" accept=".zip,application/zip" style="display:none"><button class="btn2" id="restore" style="color:var(--bad);border-color:var(--bad-line)">Choose a backup file...</button><div id="rNote" class="mut" style="font-size:13px;margin-top:8px"></div></section>
       </div></div>`;
       wire(s); if (active) { const a = document.getElementById(active); if (a) a.focus(); }
     };
 
     const wire = s => {
       const $ = id => document.getElementById(id);
+      el.querySelectorAll('[name=theme]').forEach(r => { r.onchange = () => setTheme(r.value); });
       // number: saved when you leave the field
       $('mobile').onchange = async () => { try { await api('/api/settings', { method: 'PUT', json: { ownerMobile: $('mobile').value } }); $('mobNote').textContent = 'Saved'; } catch (e) { toast(e.message, true); } };
       // message template

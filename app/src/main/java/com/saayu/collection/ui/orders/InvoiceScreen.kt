@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.orders
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -105,7 +106,11 @@ class InvoiceViewModel(private val c: AppContainer, private val orderId: Long) :
             customerAddress = d.order.delivery(cu).address,
             lines = d.items.map { InvoiceLine(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitPrice) },
             payments = d.payments.filter { it.direction == PaymentDirection.IN }.map {
-                InvoicePayment(formatDay(it.paidAt), methodName(it.method), it.amount)
+                InvoicePayment(formatDay(it.paidAt), when (it.kind) {
+                    com.saayu.collection.data.PaymentKind.CASH -> methodName(it.method)
+                    com.saayu.collection.data.PaymentKind.REFUND -> "Refund"
+                    com.saayu.collection.data.PaymentKind.TRANSFER -> if (it.amount > 0) "From advance" else "Moved to order #${it.linkedOrderId}"
+                }, it.amount)
             },
         )
     }
@@ -128,6 +133,9 @@ fun InvoiceScreen(orderId: Long, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editShop by remember { mutableStateOf(false) }
+    var composing by remember { mutableStateOf(false) }
+    val invoice = data
+    if (composing && invoice != null) InvoiceComposer(orderId, invoice, style, vm.customerMobile, onDismiss = { composing = false })
 
     Scaffold(
         topBar = { BackTopBar("Invoice", onBack) },
@@ -135,14 +143,8 @@ fun InvoiceScreen(orderId: Long, onBack: () -> Unit) {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 Button(
                     enabled = data != null,
-                    onClick = {
-                        val d = data ?: return@Button
-                        scope.launch {
-                            val (file, mime) = withContext(Dispatchers.IO) { InvoiceRenderer.export(context, d, style) }
-                            openWhatsApp(context, vm.customerMobile, Invoice.caption(d), file, mime)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    onClick = { composing = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Send invoice to customer", fontWeight = FontWeight.SemiBold) }
             }
         },
@@ -191,4 +193,37 @@ fun InvoiceScreen(orderId: Long, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { editShop = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** The invoice with its message, on one sheet. The preview is a picture; the classic invoice is sent as a PDF. */
+@Composable
+private fun InvoiceComposer(orderId: Long, d: InvoiceData, style: InvoiceStyle, mobile: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val loaded = com.saayu.collection.ui.share.rememberOrderData(orderId, d)
+    val data = loaded?.let { it.copy(input = it.input.copy(invoice = com.saayu.collection.domain.share.ShareInvoice(d.number, d.shopName, d.total, d.balance))) }
+    val state = com.saayu.collection.ui.share.rememberComposerState(com.saayu.collection.domain.share.Audience.CUSTOMER)
+    val spec = com.saayu.collection.ui.share.ComposerSpec(
+        kind = com.saayu.collection.domain.share.ComposeKind.INVOICE,
+        title = "Send invoice",
+        to = if (mobile.isBlank()) "No WhatsApp number saved. You choose the chat." else "To ${d.customerName} \u00B7 $mobile",
+        data = data,
+        images = com.saayu.collection.ui.share.ComposerImages(
+            key = d to style,
+            build = { _, folder ->
+                if (folder == "label_preview") {
+                    val dir = java.io.File(context.cacheDir, folder).apply { mkdirs() }
+                    val file = java.io.File(dir, "invoice.png")
+                    java.io.FileOutputStream(file).use { InvoiceRenderer.bitmap(d, style).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    listOf(file)
+                } else listOf(InvoiceRenderer.export(context, d, style).first)
+            },
+            requireLabel = false,
+            note = if (style == InvoiceStyle.SIMPLE) "Sent as an image." else "Sent as a PDF.",
+            count = 1,
+        ),
+        onPrimary = { text, files ->
+            files.firstOrNull()?.let { openWhatsApp(context, mobile, text, it, if (it.extension == "pdf") "application/pdf" else "image/png") }
+        },
+    )
+    com.saayu.collection.ui.share.ComposerDialog(state, spec, onDismiss)
 }

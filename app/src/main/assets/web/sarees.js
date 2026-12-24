@@ -80,11 +80,11 @@ function listCard(s) {
 
 function listRow(s) {
   const on = list.sel.has(s.id);
-  return `<div class="srow" data-id="${s.id}"><div style="position:relative;width:56px;height:70px;border-radius:8px;overflow:hidden;background:#EFE5EA">${s.cover ? `<img loading="lazy" src="${photoUrl(s.cover, 160)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>
+  return `<div class="srow" data-id="${s.id}"><div style="position:relative;width:56px;height:70px;border-radius:8px;overflow:hidden;background:var(--line2)">${s.cover ? `<img loading="lazy" src="${photoUrl(s.cover, 160)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>
     <div><div style="font-weight:700">${esc(s.name)}</div><div class="mut" style="font-size:13px">${s.code ? 'Code ' + esc(s.code) : 'No code'} &middot; ${s.photoCount} photo${s.photoCount === 1 ? '' : 's'}</div><div class="mut" style="font-size:12px">Added on ${addedOn(s.createdAt)}</div></div>
     <div><b style="color:var(--plum)">${rupees(s.price)}</b><div class="mut" style="font-size:12px">cost ${rupees(s.wholesalePrice)}</div></div>
     <div>${statusPill(s.status)}</div>
-    <div style="text-align:right"><span class="tick" data-tick="${s.id}" style="display:inline-flex;width:24px;height:24px;border-radius:7px;border:2px solid ${on ? 'var(--plum)' : '#C9B8C1'};background:${on ? 'var(--plum)' : '#fff'};color:#fff;align-items:center;justify-content:center">${on ? TICK : ''}</span></div></div>`;
+    <div style="text-align:right"><span class="tick" data-tick="${s.id}" style="display:inline-flex;width:24px;height:24px;border-radius:7px;border:2px solid ${on ? 'var(--plum)' : 'var(--field2)'};background:${on ? 'var(--plum)' : '#fff'};color:#fff;align-items:center;justify-content:center">${on ? TICK : ''}</span></div></div>`;
 }
 
 const STATUS_FILTERS = [['', 'All'], ['AVAILABLE', 'Available'], ['SOLD_OUT', 'Sold out'], ['NOT_POSTED', 'Not posted']];
@@ -207,7 +207,7 @@ function listDraw(el) {
   const chosen = shown.filter(s => list.sel.has(s.id)).map(s => s.id);
   const hidden = list.sel.size - chosen.length;
   $('#fBar').innerHTML = list.sel.size ? `<div class="bar"><b>${chosen.length} selected</b>${hidden ? `<span class="mut" style="font-size:13px">${hidden} hidden by filters, not included</span>` : ''}<a href="#" data-all style="font-size:14px;font-weight:600">Select all ${shown.length}</a><a href="#" data-none style="font-size:14px;font-weight:600">Clear</a><div class="grow"></div>
-      ${chosen.length ? `<a class="btn2" data-zip href="/api/status-zip?ids=${chosen.join(',')}" download>Download ${chosen.length} for Status</a><button class="btn2" data-sold>Mark sold</button>` : ''}</div>` : '';
+      ${chosen.length ? `<button class="btn2" data-zip>Share ${chosen.length} to Status</button><button class="btn2" data-sold>Mark sold</button>` : ''}</div>` : '';
   $('#fBody').innerHTML = !list.all.length
     ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No sarees yet</h2><p class="mut" style="margin:0 0 16px">Click Add saree to add your first one.</p><a class="btn" href="#/sarees/new">${PLUS}Add saree</a></div>`
     : !shown.length ? `<div class="card mut" style="text-align:center;padding:32px">No sarees match these filters.<br><button class="linkbtn" data-clear>Clear all</button></div>`
@@ -223,7 +223,7 @@ function listDraw(el) {
   el.querySelectorAll('[data-id]').forEach(c => c.onclick = () => { location.hash = '#/sarees/' + c.dataset.id; });
   const all = $('[data-all]'); if (all) all.onclick = e => { e.preventDefault(); shown.forEach(s => list.sel.add(s.id)); listDraw(el); };
   const none = $('[data-none]'); if (none) none.onclick = e => { e.preventDefault(); list.sel.clear(); listDraw(el); };
-  const zip = $('[data-zip]'); if (zip) zip.onclick = () => setTimeout(() => { list.sel.clear(); listDraw(el); }, 0);
+  const zip = $('[data-zip]'); if (zip) zip.onclick = () => statusShare(chosen, () => { list.sel.clear(); listDraw(el); });
   const sold = $('[data-sold]');
   if (sold) sold.onclick = async () => {
     if (!await confirmBox('Mark as sold out?', `${chosen.length} saree${chosen.length > 1 ? 's' : ''} will be marked sold out.`, 'Mark sold')) return;
@@ -354,6 +354,33 @@ page('sarees', {
 
 /* =========================== DETAIL =========================== */
 const fmtAt = ms => new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+/** Several sarees for Status: the photos (with captions.txt) to download, and the caption to copy. */
+function statusShare(ids, downloaded) {
+  const href = t => `/api/status-zip?ids=${ids.join(',')}&ticks=${encodeURIComponent(tickQuery(t))}`;
+  openComposer({
+    ask: { kind: 'statusMany', ids }, title: `Share ${ids.length} saree${ids.length > 1 ? 's' : ''} to Status`, primary: 'copy',
+    extra: `<p class="mut" style="margin:0 0 10px;font-size:13px;line-height:1.5">Original photos, without labels. The download also holds captions.txt as built from your ticks, not your typing.</p><a class="btn2" data-dl download>Download ${ids.length} for Status</a>`,
+    onTicks: (t, box) => { box.querySelector('[data-dl]').href = href(t); },
+    wire: m => { m.el.querySelector('[data-dl]').addEventListener('click', () => setTimeout(downloaded, 0)); },
+  });
+}
+
+/** The copy icon on Details: one tap, after the phone has checked the words are fit for a customer. */
+function detailsCopy(button, id, text) {
+  let found = null;
+  const check = () => api('/api/compose/check', { method: 'POST', json: { kind: 'product', audience: 'customer', ids: [id], text: text || '' } }).then(r => { found = r.findings; button.disabled = false; });
+  // The check is made beforehand, because a browser only lets the click itself copy.
+  button.disabled = true;
+  check().catch(e => { toast(e.message, true); });
+  button.onclick = async () => {
+    if (!text) { toast('No details to copy'); return; }
+    const stop = found.find(f => f.block), warn = found[0];
+    if (stop) { toast(`Not copied. ${stop.why} \u201C${stop.line}\u201D`, true); return; }
+    if (!await copyText(text)) toast('Could not copy. Select the text and copy it by hand.', true);
+    else toast(warn ? `Details copied. Check: ${warn.why}` : 'Details copied');
+  };
+}
+
 /** The posted log under Share to Status: when it was posted, the "did you post it?" question, and the history. */
 function postBoxHtml(posts, ask, hist) {
   posts = posts || [];
@@ -361,7 +388,7 @@ function postBoxHtml(posts, ask, hist) {
     <button class="btn2" data-pyes style="height:34px;font-size:13px;padding:0 14px">Mark as posted now</button></div>`;
   const q = ask ? `<div style="margin-top:12px;background:var(--blush);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1;color:var(--plumd);font-size:14px">Did you post it to Status?</b><button class="btn" data-pyes style="height:34px;font-size:13px;padding:0 16px">Yes, posted</button><button class="btn2" data-pno style="height:34px;font-size:13px;padding:0 16px">Not yet</button></div>` : '';
   const hs = posts.length ? `<button data-phist style="background:none;border:0;color:var(--plum);font-weight:600;font-size:13px;cursor:pointer;padding:8px 0 0;font-family:inherit">${hist ? 'Hide history' : 'Show history'}</button>` : '';
-  const list = hist ? `<div style="margin-top:6px">${posts.map(p => `<div style="display:flex;align-items:center;font-size:13px;padding:4px 0"><span style="flex:1">${esc(fmtAt(p.at))}</span><button data-prm="${p.id}" style="background:none;border:0;color:var(--err,#B3261E);cursor:pointer;font-size:12px;font-family:inherit">Remove</button></div>`).join('')}</div>` : '';
+  const list = hist ? `<div style="margin-top:6px">${posts.map(p => `<div style="display:flex;align-items:center;font-size:13px;padding:4px 0"><span style="flex:1">${esc(fmtAt(p.at))}</span><button data-prm="${p.id}" style="background:none;border:0;color:var(--bad);cursor:pointer;font-size:12px;font-family:inherit">Remove</button></div>`).join('')}</div>` : '';
   return head + q + hs + list;
 }
 
@@ -436,7 +463,7 @@ async function detailPage(el, id) {
         ${vids.length ? `<div class="side"${onVideo ? '' : ' data-off'}><div class="mut sidenote">${here.length ? 'Videos are posted on their own, not with the photos. Download the video and copy the caption, then post it in WhatsApp.' : 'The video is not on the phone. It was left out of the backup.'}</div>
           <div class="gal-thumbs sidethumbs">${here.map(v => `<button class="thumb vpick" data-vpick="${esc(v.path)}" aria-pressed="${!noVideo.has(v.path)}" aria-label="${sayVideo(v)}">${videoThumb(v)}<span class="vtick">${TICK}</span><span class="vdur">${vids.length > 1 ? sayVideo(v) : fmtDur(v.durationMs)}</span></button>`).join('')}</div>
           <button class="btn" id="dlVideo"></button></div>` : ''}</div>
-        <button class="btn2" id="capCopy" style="width:100%;justify-content:center;margin-top:10px">Copy caption</button>
+        <button class="btn2" id="capCopy" style="width:100%;justify-content:center;margin-top:10px">Caption and copy</button>
         <div id="postBox" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">${postBoxHtml(s.posts, askPosted, showHist)}</div></section>
       <section class="card"><h2 class="h3">Message for customer</h2><div class="mk" style="background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px;line-height:1.55">${msgHtml}</div>
         <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn2" id="cMsg">Copy message</button><button class="btn2" id="cTerms"${s.terms ? '' : ' disabled'}>Copy terms</button><button class="btn" id="cBoth">Copy message + terms</button></div>
@@ -564,12 +591,12 @@ async function detailPage(el, id) {
     };
     el.querySelector('#dlPhotos')?.addEventListener('click', () => setTimeout(askNow, 600));
     el.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => { try { await api(`/api/sarees/${id}/status`, { method: 'POST', json: { status: b.dataset.status } }); await load(); await draw(); } catch (e) { toast(e.message, true); } });
-    const cp = async (t, msg) => toast(await copyText(t) ? msg : 'Could not copy. Select the text and copy it by hand.', false);
-    el.querySelector('#capCopy').onclick = () => { cp(s.caption, 'Caption copied'); askNow(); };
-    const cDet = el.querySelector('#cDet'); if (cDet) cDet.onclick = () => s.details ? cp(s.details, 'Details copied') : toast('No details to copy');
-    el.querySelector('#cMsg').onclick = () => cp(s.message, 'Message copied');
-    el.querySelector('#cTerms').onclick = () => cp(s.terms, 'Terms copied');
-    el.querySelector('#cBoth').onclick = () => cp(s.terms ? s.message.trimEnd() + '\n\n' + s.terms.trim() : s.message, s.terms ? 'Message and terms copied' : 'Message copied');
+    el.querySelector('#capCopy').onclick = () => openComposer({ ask: { kind: 'product', ids: [id] }, title: 'Caption for Status', intro: 'Post the downloaded photos or video with this caption.', primary: 'copy', onUsed: askNow });
+    const cDet = el.querySelector('#cDet'); if (cDet) detailsCopy(cDet, id, s.details);
+    const reply = variant => openComposer({ ask: { kind: 'priceReply', ids: [id] }, title: 'Message for customer', primary: 'copy', variant });
+    el.querySelector('#cMsg').onclick = () => reply('msg');
+    el.querySelector('#cTerms').onclick = () => reply('terms');
+    el.querySelector('#cBoth').onclick = () => reply('both');
     document.getElementById('del').onclick = async () => {
       if (!await confirmBox('Delete this saree?', `${s.name} and its photos will be removed from the phone. This cannot be undone.`, 'Delete', true)) return;
       try { await api('/api/sarees/' + id, { method: 'DELETE' }); toast('Saree deleted'); location.hash = '#/sarees'; } catch (e) { toast(e.message, true); }
@@ -666,7 +693,7 @@ async function formPage(el, id) {
   const drawPhotos = () => {
     const big = f.photos[shot];
     $('#cPhotos').innerHTML = `<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:14px"><h2 class="h3" style="margin:0">Photos (${f.photos.length})</h2><span class="mut" style="font-size:13px;flex:1">The first photo is the cover shown on the list.</span></div>
-      <div style="display:flex;gap:20px"><div><div class="cover">${big ? `<img src="${photoUrl(big, 700)}" alt="">` : noPhoto('')}${shot === 0 && big ? '<span style="position:absolute;left:14px;top:14px;background:var(--plum);color:#fff;font-size:12px;font-weight:700;border-radius:12px;padding:3px 10px">Cover</span>' : ''}${big ? '<button class="xbtn" data-rm title="Remove photo">&times;</button>' : ''}</div>
+      <div style="display:flex;gap:20px"><div><div class="cover">${big ? `<img src="${photoUrl(big, 700)}" alt="">` : noPhoto('')}${shot === 0 && big ? '<span style="position:absolute;left:14px;top:14px;background:var(--fill);color:#fff;font-size:12px;font-weight:700;border-radius:12px;padding:3px 10px">Cover</span>' : ''}${big ? '<button class="xbtn" data-rm title="Remove photo">&times;</button>' : ''}</div>
         ${big ? `<div style="display:flex;gap:8px;margin-top:10px;justify-content:center"><button class="btn2" data-mv="-1" style="height:34px;padding:0 14px"${shot === 0 ? ' disabled' : ''}>&lsaquo; Earlier</button><button class="btn2" data-cover style="height:34px;padding:0 14px"${shot === 0 ? ' disabled' : ''}>Make cover</button><button class="btn2" data-mv="1" style="height:34px;padding:0 14px"${shot === f.photos.length - 1 ? ' disabled' : ''}>Later &rsaquo;</button></div>` : ''}</div>
         <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px"><div style="display:flex;gap:10px;flex-wrap:wrap">${f.photos.map((p, i) => `<div class="thumb${i === shot ? ' on' : ''}" data-i="${i}"><img src="${photoUrl(p, 200)}" alt=""></div>`).join('')}</div>
           <div class="drop" id="drop"><b style="color:var(--plumd);font-size:14px">${busy ? 'Uploading ' + busy + ' photo' + (busy > 1 ? 's' : '') + '...' : 'Drop photos here'}</b><br>${busy ? 'Please wait' : 'or click to browse'}</div><input type="file" id="file" accept="image/*" multiple hidden>

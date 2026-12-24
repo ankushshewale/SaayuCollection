@@ -18,6 +18,10 @@ interface WholesalerDao {
     @Query("SELECT * FROM wholesaler WHERE isArchived = 0 ORDER BY name COLLATE NOCASE")
     suspend fun getActive(): List<Wholesaler>
 
+    /** Removed ones too: they are kept while they hold your money. */
+    @Query("SELECT * FROM wholesaler ORDER BY isArchived, name COLLATE NOCASE")
+    suspend fun getAll(): List<Wholesaler>
+
     @Query("SELECT COUNT(*) FROM wholesaler WHERE isArchived = 0")
     fun observeActiveCount(): Flow<Int>
 
@@ -307,6 +311,9 @@ interface OrderItemDao {
 
     @Update
     suspend fun update(item: OrderItem)
+
+    @Delete
+    suspend fun delete(item: OrderItem)
 }
 
 @Dao

@@ -314,6 +314,23 @@ class InboxService(
         }
     }
 
+    /**
+     * The phone's Add to Catalogue: saves what is on the screen as a review, so the draft stays Ready if the
+     * saree is refused, then adds it with [convert]. A draft already added gives back its saree.
+     */
+    suspend fun addFromPhone(id: Long, f: InboxFields, expectedRev: Int): InboxResult {
+        var rev = expectedRev
+        val saved = guarded {
+            db.withTransaction {
+                val d = inbox.draft(id) ?: return@withTransaction InboxResult.Gone
+                if (d.state == InboxState.ADDED) return@withTransaction InboxResult.Ok(id)
+                if (d.state != InboxState.READY) refuse("Mark the draft Ready first")
+                saveFields(id, f, expectedRev, review = true).also { rev = inbox.draft(id)?.rev ?: expectedRev }
+            }
+        }
+        return if (saved is InboxResult.Ok) convert(id, rev) else saved
+    }
+
     /** One color per photo, no name used twice: the label if there is one, else what the photo looks like. */
     private fun colorsFor(pictures: List<InboxItem>, detected: Map<Long, com.saayu.collection.domain.NamedColor?>): List<ColorDraft> {
         val used = pictures.map { it.label.lowercase() }.filter { it.isNotEmpty() }.toMutableSet()

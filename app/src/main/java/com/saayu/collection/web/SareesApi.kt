@@ -31,6 +31,7 @@ class SareesApi(
     private val uploads: WebUploads?,
     private val videos: VideoStore? = null,
     private val cacheDir: java.io.File? = null,
+    private val compose: com.saayu.collection.data.ComposeService,
 ) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
@@ -266,6 +267,7 @@ class SareesApi(
     private suspend fun statusZip(request: HttpRequest): HttpResponse {
         val ids = request.query["ids"].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.distinct().take(20)
         if (ids.isEmpty()) return err(400, "Choose at least one saree")
+        val saved = com.saayu.collection.domain.share.TickMemory.decode(request.query["ticks"])
         val out = ByteArrayOutputStream()
         val captions = StringBuilder()
         var files = 0
@@ -273,7 +275,7 @@ class SareesApi(
             for (id in ids) {
                 val f = service.full(id) ?: continue
                 val base = (f.saree.code.ifBlank { f.saree.name }).replace(Regex("[^A-Za-z0-9_-]"), "_")
-                captions.append(service.statusCaption(f)).append("\n\n----------\n\n")
+                captions.append(ComposeApi.caption(compose, id, saved)).append("\n\n----------\n\n")
                 f.photos.forEachIndexed { i, p ->
                     if (files >= 60 || !photos.isStored(p.filePath)) return@forEachIndexed
                     zip.putNextEntry(ZipEntry("$base-${i + 1}.jpg"))

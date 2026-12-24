@@ -168,8 +168,8 @@ private fun drawGroup(lines: List<GroupLine>, first: Int, total: Int, page: Int,
 }
 
 /** The group cards of an order, saved in the same cache folder as the label cards. Call from a background thread. */
-fun buildGroupCards(context: Context, lines: List<GroupLine>, delivery: List<String>, fields: CardFields): List<File> = synchronized(labelCardLock) {
-    val dir = File(context.cacheDir, "label_cards").also { it.mkdirs() }
+fun buildGroupCards(context: Context, lines: List<GroupLine>, delivery: List<String>, fields: CardFields, folder: String = "label_cards"): List<File> = synchronized(labelCardLock) {
+    val dir = File(context.cacheDir, folder).also { it.mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val stamp = System.currentTimeMillis()
     val pages = lines.chunked(GROUP_CARD_LINES)

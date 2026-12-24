@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -149,7 +149,10 @@ fun ShipmentCard(orderId: Long, changes: Any, customerMobile: String) {
     picked?.let { bytes -> AddLabelSheet(orderId, bytes, onDone = { picked = null; version++ }, onDismiss = { picked = null }) }
     removing?.let { id -> RemovePhotoSheet(orderId, id, s.sameParcel, onDone = { removing = null; version++ }, onDismiss = { removing = null }) }
     if (tracking) TrackSheet(s) { tracking = false }
-    if (reshare) ReshareSheet(s, customerMobile) { reshare = false }
+    if (reshare) com.saayu.collection.ui.share.OrderComposer(
+        orderId, com.saayu.collection.domain.share.ComposeKind.SHIPPED, onDismiss = { reshare = false },
+        shipment = s, parcelFile = { shipping.store.file(it) },
+    )
     if (fixing) FixSheet(orderId, s, onDone = { fixing = false; version++ }, onDismiss = { fixing = false })
 }
 
@@ -183,33 +186,6 @@ private fun TrackSheet(s: Shipment, onDismiss: () -> Unit) {
             s.courier == ParcelLabel.INDIA_POST -> Message("plain", "Opens $url. Paste the number in the tracking box and complete the CAPTCHA.")
             else -> Message("plain", "Opens $url. The number is also copied, in case the site stops reading the link.")
         }
-    }
-}
-
-@Composable
-private fun ReshareSheet(s: Shipment, mobile: String, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val shipping = (context.applicationContext as SaayuApp).container.shipping
-    var withPhoto by remember { mutableStateOf(false) }
-    FormSheet(
-        "Preview before WhatsApp", "Open WhatsApp",
-        onButton = {
-            val file = s.photos.firstOrNull()?.takeIf { withPhoto }?.let { shipping.store.file(it.filePath) }
-            // WhatsApp may drop the caption of a photo, so the text is copied too.
-            if (file != null) copy(context, "Message", s.message)
-            openWhatsApp(context, mobile, s.message, file, "image/*")
-            onDismiss()
-        },
-        onDismiss = onDismiss,
-    ) {
-        Text(s.message, modifier = Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFFDCF8C6), RoundedCornerShape(12.dp)).padding(12.dp))
-        Row(Modifier.fillMaxWidth().clickable(enabled = s.photos.isNotEmpty()) { withPhoto = !withPhoto }, verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = withPhoto, onCheckedChange = { withPhoto = it }, enabled = s.photos.isNotEmpty())
-            Text("Include parcel photo")
-        }
-        if (withPhoto) Message("warn", "The label may show your supplier's name, phone or a handwritten amount. The customer will see them.")
-        else Text("Photo is off. Only the text is shared.", color = Muted, fontSize = 13.sp)
-        Text("You still press Send in WhatsApp.", color = Muted, fontSize = 13.sp)
     }
 }
 

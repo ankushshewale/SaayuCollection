@@ -61,7 +61,7 @@ fun SearchBox(
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
-            modifier = modifier.fillMaxWidth().padding(top = 6.dp).focusRequester(requester).onFocusChanged { onFocusChange(it.isFocused) },
+            modifier = modifier.fillMaxWidth().padding(top = 6.dp).stayAboveKeyboard().focusRequester(requester).onFocusChanged { onFocusChange(it.isFocused) },
             placeholder = { Text(placeholder) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Muted) },
             trailingIcon = {

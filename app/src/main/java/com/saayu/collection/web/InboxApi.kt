@@ -1,5 +1,6 @@
 package com.saayu.collection.web
 
+import com.saayu.collection.data.SareeDao
 import com.saayu.collection.data.AddedPhotos
 import com.saayu.collection.data.InboxDao
 import com.saayu.collection.data.InboxDraft
@@ -22,6 +23,7 @@ class InboxApi(
     private val service: InboxService,
     private val dao: InboxDao,
     private val sareePhotos: SareePhotoDao,
+    private val sarees: SareeDao,
 ) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
@@ -57,7 +59,9 @@ class InboxApi(
                     .put("title", title(d, mine))
                     .put("photoCount", added?.count ?: photos.size)
                     .put("cover", cover ?: JSONObject.NULL)
-                    .put("sareeDeleted", added?.sareeDeleted == true),
+                    .put("sareeDeleted", added?.sareeDeleted == true)
+                    // The date the page files it under; no date once an added saree is gone.
+                    .put("at", (if (d.state == InboxState.ADDED) d.sareeId?.let { sarees.get(it)?.createdAt } else d.createdAt) ?: JSONObject.NULL),
             )
         }
         return json(JSONObject().put("drafts", drafts))

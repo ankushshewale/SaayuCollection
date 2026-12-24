@@ -27,7 +27,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** A draft as the lists show it. */
-data class DraftCard(val draft: InboxDraft, val items: List<InboxItem>, val sareePhotos: List<SareePhoto> = emptyList()) {
+data class DraftCard(
+    val draft: InboxDraft, val items: List<InboxItem>, val sareePhotos: List<SareePhoto> = emptyList(),
+    /** When the saree of an added draft joined the catalogue; null once that saree is gone. */
+    val sareeAddedAt: Long? = null,
+) {
+    /** The date the list files it under: when it came in, or for an added draft when it became a saree. */
+    val listedAt: Long? get() = if (draft.state == InboxState.ADDED) sareeAddedAt else draft.createdAt
     val photos get() = items.filter { it.type == InboxItemType.PHOTO }
     val videos get() = items.filter { it.type == InboxItemType.VIDEO }
     /** Set for an added draft, whose photos now belong to its saree. */
@@ -47,10 +53,13 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
 
     private val sareePhotos = c.database.sareePhotoDao().observeAll()
 
-    val cards: StateFlow<List<DraftCard>?> = combine(dao.observeDrafts(), dao.observeItems(), sareePhotos) { drafts, items, photos ->
+    private val sarees = c.database.sareeDao().observe(0)
+
+    val cards: StateFlow<List<DraftCard>?> = combine(dao.observeDrafts(), dao.observeItems(), sareePhotos, sarees) { drafts, items, photos, all ->
+        val addedAt = all.associate { it.id to it.createdAt }
         val byDraft = items.groupBy { it.draftId }
         val bySaree = photos.groupBy { it.sareeId }
-        drafts.map { d -> DraftCard(d, byDraft[d.id].orEmpty(), d.sareeId?.let { bySaree[it] }.orEmpty()) }
+        drafts.map { d -> DraftCard(d, byDraft[d.id].orEmpty(), d.sareeId?.let { bySaree[it] }.orEmpty(), d.sareeId?.let { addedAt[it] }) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val busy = c.shareIntake.busy
@@ -160,6 +169,9 @@ class InboxDraftViewModel(private val c: AppContainer, private val draftId: Long
         private set
     var gone by mutableStateOf(false)
         private set
+    /** True while Add to Catalogue runs; nothing else saves the draft meanwhile. */
+    var publishing by mutableStateOf(false)
+        private set
 
     /** What [form] was filled from, and that version's revision: saving over a newer one is refused. */
     private var base = DraftForm()
@@ -205,6 +217,7 @@ class InboxDraftViewModel(private val c: AppContainer, private val draftId: Long
     }
 
     private suspend fun saveNow(): Boolean {
+        if (publishing) return false
         val current = _card.value ?: return true
         if (current.draft.state == InboxState.ADDED || !dirty) return true
         val sent = form
@@ -216,15 +229,50 @@ class InboxDraftViewModel(private val c: AppContainer, private val draftId: Long
             }
             is InboxResult.Invalid -> { message = r.message; false }
             InboxResult.Conflict -> {
-                // Show the newer version instead of writing over it.
-                val d = dao.draft(draftId) ?: return true
-                base = DraftForm.of(d, dao.items(draftId)).withDefaultMargin(wholesalers.value)
-                form = base
-                baseRev = d.rev
+                if (!showNewer()) return true
                 message = "This draft was changed on the laptop. The latest is shown; make your change again."
                 false
             }
             InboxResult.Gone -> true
+        }
+    }
+
+    /** Shows the stored version instead of writing over it. False when the draft is gone. */
+    private suspend fun showNewer(): Boolean {
+        val d = dao.draft(draftId) ?: return false
+        base = DraftForm.of(d, dao.items(draftId)).withDefaultMargin(wholesalers.value)
+        form = base
+        baseRev = d.rev
+        return true
+    }
+
+    /** Adds a Ready draft to the catalogue with what is on the screen. [onAdded] runs once it is a saree. */
+    fun addToCatalogue(onAdded: () -> Unit) {
+        if (publishing || adding) return
+        publishing = true
+        message = null
+        viewModelScope.launch {
+            val sent = form
+            try {
+                when (val r = c.inbox.addFromPhone(draftId, sent.fields(), baseRev)) {
+                    is InboxResult.Ok -> {
+                        base = sent
+                        onAdded()
+                    }
+                    is InboxResult.Invalid -> {
+                        // What is on the screen stays there; what could be saved is the new starting point.
+                        if (showNewer()) form = sent
+                        message = r.message
+                    }
+                    InboxResult.Conflict -> {
+                        showNewer()
+                        message = "This draft was changed on the laptop. The latest is shown; check it and tap Add to Catalogue again."
+                    }
+                    InboxResult.Gone -> Unit
+                }
+            } finally {
+                publishing = false
+            }
         }
     }
 

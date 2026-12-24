@@ -1,5 +1,12 @@
 package com.saayu.collection.ui.inbox
 
+import com.saayu.collection.ui.stayAboveKeyboard
+import java.util.Locale
+import java.time.format.DateTimeFormatter
+import com.saayu.collection.domain.DateGroups
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,7 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -139,7 +146,7 @@ private fun DraftRow(card: DraftCard, onClick: () -> Unit) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(card.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(summary(card), color = Muted, fontSize = 13.sp)
-                Text(ago(card.draft.updatedAt), color = Muted, fontSize = 12.sp)
+                Text("Changed ${ago(card.draft.updatedAt)}", color = Muted, fontSize = 12.sp)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Muted)
         }
@@ -211,10 +218,10 @@ fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit, onOpenP
                     items(share.photos) { PhotoImage(it.filePath, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), maxSide = 200) }
                 }
                 Text("What are these?", color = Muted, fontSize = 13.sp)
-                Button(onClick = { vm.toParcels(share.draft.id, onOpenParcels) }, enabled = !vm.sorting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Button(onClick = { vm.toParcels(share.draft.id, onOpenParcels) }, enabled = !vm.sorting, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("Parcel labels (Shipping Inbox)", fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = { sarees = true }, enabled = !vm.sorting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                OutlinedButton(onClick = { sarees = true }, enabled = !vm.sorting, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("Sarees (Saree Inbox)", fontWeight = FontWeight.SemiBold)
                 }
                 if (share.videos.isNotEmpty() || share.items.any { it.type == InboxItemType.TEXT }) {
@@ -223,10 +230,10 @@ fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit, onOpenP
                 return@Column
             }
             if (share.videos.isNotEmpty()) Note("The Saree Inbox does not keep videos. Choose Add saree now to keep the video.")
-            Button(onClick = { vm.newDraft(share.draft.id, onOpenDraft) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            Button(onClick = { vm.newDraft(share.draft.id, onOpenDraft) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("New inbox draft", fontWeight = FontWeight.SemiBold)
             }
-            OutlinedButton(onClick = { vm.addSareeNow(share.draft.id, onAddSareeNow) }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            OutlinedButton(onClick = { vm.addSareeNow(share.draft.id, onAddSareeNow) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("Add saree now", fontWeight = FontWeight.SemiBold)
             }
             if (targets.isNotEmpty()) {
@@ -283,7 +290,15 @@ fun InboxScreen(onBack: () -> Unit, onOpen: (Long) -> Unit) {
                     )
                 }
             }
-            items(shown, key = { it.draft.id }) { card -> DraftRow(card) { onOpen(card.draft.id) } }
+            DateGroups.byDay(shown, { it.listedAt }).forEach { (day, group) ->
+                item(key = "day-$day") {
+                    Text(
+                        day?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)) ?: "Date not available",
+                        color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    )
+                }
+                items(group, key = { it.draft.id }) { card -> DraftRow(card) { onOpen(card.draft.id) } }
+            }
             item { Spacer(Modifier.height(16.dp)) }
         }
     }
@@ -301,7 +316,8 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
     LaunchedEffect(vm.gone) { if (vm.gone) onBack() }
     // Typed details are kept when leaving the screen or the app.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.save() }
-    BackHandler { vm.save(onBack) }
+    BackHandler { if (!vm.publishing) vm.save(onBack) }
+    val context = LocalContext.current
 
     val current = card ?: return
     val draft = current.draft
@@ -309,13 +325,23 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
     val form = vm.form
 
     Scaffold(
-        topBar = { BackTopBar("Inbox draft", onBack = { vm.save(onBack) }) },
+        topBar = { BackTopBar("Inbox draft", onBack = { if (!vm.publishing) vm.save(onBack) }) },
         bottomBar = {
             if (!added) {
                 Row(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { vm.save() }, modifier = Modifier.weight(1f).height(50.dp)) { Text("Save", fontWeight = FontWeight.SemiBold) }
-                    Button(onClick = { vm.markReady() }, enabled = draft.state != InboxState.READY && !vm.adding, modifier = Modifier.weight(1f).height(50.dp)) {
-                        Text(if (draft.state == InboxState.READY) "Ready \u2713" else "Mark Ready", fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(onClick = { vm.save() }, enabled = !vm.publishing, modifier = Modifier.weight(1f).heightIn(min = 50.dp)) {
+                        Text("Save", fontWeight = FontWeight.SemiBold)
+                    }
+                    if (draft.state == InboxState.READY) {
+                        Button(
+                            onClick = { vm.addToCatalogue { Toast.makeText(context, "Added to the catalogue", Toast.LENGTH_SHORT).show() } },
+                            enabled = !vm.publishing && !vm.adding,
+                            modifier = Modifier.weight(1.6f).heightIn(min = 50.dp),
+                        ) { Text(if (vm.publishing) "Adding\u2026" else "Add to Catalogue", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                    } else {
+                        Button(onClick = { vm.markReady() }, enabled = !vm.adding, modifier = Modifier.weight(1f).heightIn(min = 50.dp)) {
+                            Text("Mark Ready", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -409,7 +435,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
         AlertDialog(
             onDismissRequest = { newMessage = null },
             title = { Text("Add message") },
-            text = { OutlinedTextField(text, { newMessage = it }, minLines = 5, maxLines = 10, label = { Text("Supplier's message") }) },
+            text = { OutlinedTextField(text, { newMessage = it }, minLines = 3, maxLines = 6, modifier = Modifier.stayAboveKeyboard(), label = { Text("Supplier's message") }) },
             confirmButton = { TextButton(onClick = { vm.addMessage(text); newMessage = null }, enabled = text.isNotBlank()) { Text("Add") } },
             dismissButton = { TextButton(onClick = { newMessage = null }) { Text("Cancel") } },
         )

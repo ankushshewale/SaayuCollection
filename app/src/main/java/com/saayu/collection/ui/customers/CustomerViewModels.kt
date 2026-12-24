@@ -1,5 +1,7 @@
 package com.saayu.collection.ui.customers
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
@@ -21,7 +23,7 @@ import kotlinx.coroutines.launch
 
 enum class CustomerFilter(val label: String) { ALL("All"), REPEAT("Repeat"), OWES("Owes payment") }
 
-data class CustomerRow(val customer: Customer, val orderCount: Int, val lastOrderAt: Long?, val owes: Boolean, val addressCount: Int = 0) {
+data class CustomerRow(val customer: Customer, val orderCount: Int, val lastOrderAt: Long?, val owes: Boolean, val addressCount: Int = 0, val advance: Int = 0) {
     val isRepeat: Boolean get() = orderCount >= 2
 }
 
@@ -44,7 +46,8 @@ class CustomersViewModel(c: AppContainer) : ViewModel() {
             val owes = mine.any {
                 OrderRules.state(it, received[it.id] ?: 0, now) == OrderState.BALANCE_DUE
             }
-            CustomerRow(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes, addressCounts[cu.id] ?: 0)
+            CustomerRow(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes, addressCounts[cu.id] ?: 0,
+                orders.filter { it.customerId == cu.id }.sumOf { o -> com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.IN) })
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -65,22 +68,47 @@ class CustomersViewModel(c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }
 
-data class CustomerDetail(val customer: Customer, val orders: List<OrderRow>, val spent: Int, val addresses: List<com.saayu.collection.data.CustomerAddress> = emptyList()) {
+data class CustomerDetail(
+    val customer: Customer, val orders: List<OrderRow>, val spent: Int, val addresses: List<com.saayu.collection.data.CustomerAddress> = emptyList(),
+    /** Money held for them from cancelled orders, and the orders it is on. */
+    val advance: Int = 0, val advanceOrders: List<Long> = emptyList(), val hasPayments: Boolean = false,
+) {
     val orderCount: Int get() = orders.count { it.order.status != OrderStatus.CANCELLED }
 }
 
 class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
+    var refundError by androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val money = c.orderService.money
+
+    /** Records money returned from one cancelled order, with the same checks as on the order page. */
+    fun refund(orderId: Long, amount: Int, expected: Int, method: com.saayu.collection.data.PayMethod, at: Long, reference: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            when (val r = money.refundAdvance(orderId, amount, expected, method, reference, at)) {
+                is com.saayu.collection.data.OrderResult.Invalid -> refundError = r.message
+                is com.saayu.collection.data.OrderResult.Ok -> { refundError = null; onDone() }
+            }
+        }
+    }
+
     private val base: kotlinx.coroutines.flow.Flow<CustomerDetail?> = combine(
-        c.customers.observe(id), c.orders.observeAll(), c.sarees.observe(0), c.sareePhotos.observeAll(), c.payments.observeAll(),
-    ) { customer, orders, sarees, photos, payments ->
+        c.customers.observe(id), c.orders.observeAll(), c.sarees.observe(0), c.sareePhotos.observeAll(),
+        combine(c.payments.observeAll(), c.orderItems.observeAll(), c.sareeColors.observeAll()) { p, i, colors -> Triple(p, i, colors) },
+    ) { customer, orders, sarees, photos, (payments, items, colors) ->
         if (customer == null) return@combine null
         val now = System.currentTimeMillis()
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
         val rows = orders.filter { it.customerId == id }.map { o ->
             val r = OrderRules.received(o, payments)
-            OrderRow(o, customer, sarees.firstOrNull { it.id == o.sareeId }, covers[o.sareeId], r, OrderRules.state(o, r, now))
+            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, items, colors, covers[o.sareeId])
+            OrderRow(o, customer, sarees.firstOrNull { it.id == o.sareeId }, pic.path, r, OrderRules.state(o, r, now), mainOnly = pic.mainOnly,
+                advance = com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, com.saayu.collection.data.PaymentDirection.IN))
         }
-        CustomerDetail(customer, rows, rows.filter { it.order.status != OrderStatus.CANCELLED }.sumOf { it.order.sellingPrice })
+        val held = rows.map { it.order to com.saayu.collection.domain.Money.held(it.order, payments.filter { p -> p.orderId == it.order.id }, com.saayu.collection.data.PaymentDirection.IN) }.filter { it.second > 0 }
+        CustomerDetail(
+            customer, rows, rows.filter { it.order.status != OrderStatus.CANCELLED }.sumOf { it.order.sellingPrice },
+            advance = held.sumOf { it.second }, advanceOrders = held.map { it.first.id },
+            hasPayments = payments.any { p -> rows.any { it.order.id == p.orderId } },
+        )
     }
 
     val detail: StateFlow<CustomerDetail?> = combine(base, c.addresses.observeFor(id)) { d, addresses -> d?.copy(addresses = addresses) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)

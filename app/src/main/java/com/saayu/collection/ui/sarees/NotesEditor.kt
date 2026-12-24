@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.sarees
 
+import com.saayu.collection.ui.stayAboveKeyboard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -52,13 +53,23 @@ import com.saayu.collection.ui.theme.Plum
 @Composable
 fun NotesEditor(notes: String, label: String = "Details", minLines: Int = 5, onChange: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(notes)) }
+    // What this editor itself reported. It comes back a moment later, by when more may have been typed.
+    val typed = remember { LinkedHashSet<String>() }
     // The saree loads after the screen opens, so pick up text that arrives from outside.
     LaunchedEffect(notes) {
-        if (notes != value.text) value = TextFieldValue(notes, TextRange(notes.length))
+        if (notes != value.text && notes !in typed) {
+            value = TextFieldValue(notes, TextRange(notes.length))
+            typed.clear()
+        }
+    }
+    fun report(text: String) {
+        typed.add(text)
+        if (typed.size > 200) typed.remove(typed.first())
+        onChange(text)
     }
     fun apply(edit: WhatsAppMarkup.Edit) {
         value = TextFieldValue(edit.text, TextRange(edit.selStart, edit.selEnd))
-        onChange(edit.text)
+        report(edit.text)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -68,9 +79,9 @@ fun NotesEditor(notes: String, label: String = "Details", minLines: Int = 5, onC
             value = value,
             onValueChange = {
                 value = it
-                if (it.text != notes) onChange(it.text)
+                if (it.text != notes) report(it.text)
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().stayAboveKeyboard(),
             minLines = minLines,
             shape = RoundedCornerShape(12.dp),
             supportingText = { Text("Select text, then tap a style. Shared exactly like this on WhatsApp.") },

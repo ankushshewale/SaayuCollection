@@ -1,6 +1,9 @@
 package com.saayu.collection.ui.cart
 
+import com.saayu.collection.ui.stayAboveKeyboard
+import com.saayu.collection.ui.theme.PlumFill
 import com.saayu.collection.domain.CartRules
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
@@ -40,7 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -112,7 +115,7 @@ fun CartBar(onClick: () -> Unit, modifier: Modifier = Modifier) {
     if (count == 0) return
     Surface(
         onClick = onClick,
-        color = Plum,
+        color = PlumFill,
         shape = RoundedCornerShape(16.dp),
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
@@ -165,7 +168,7 @@ fun AddToCartSheet(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit,
             if (conflict) {
                 Text("Start a new cart?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text("Your cart has sarees from another wholesaler. One order can only hold one wholesaler's sarees.", color = Muted)
-                Button(onClick = { vm.startNewCart(added) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Start a new cart with this saree") }
+                Button(onClick = { vm.startNewCart(added) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Start a new cart with this saree") }
                 TextButton(onClick = vm::keepCart, modifier = Modifier.fillMaxWidth()) { Text("Keep my cart") }
             } else {
                 Column {
@@ -191,8 +194,8 @@ fun AddToCartSheet(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit,
                     Stepper(quantity, vm::setQuantity)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    androidx.compose.material3.OutlinedButton(onClick = close, modifier = Modifier.weight(1f).height(48.dp)) { Text("Cancel") }
-                    Button(onClick = { vm.add(added) }, enabled = saree != null, modifier = Modifier.weight(1.6f).height(48.dp)) {
+                    androidx.compose.material3.OutlinedButton(onClick = close, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Cancel") }
+                    Button(onClick = { vm.add(added) }, enabled = saree != null, modifier = Modifier.weight(1.6f).heightIn(min = 48.dp)) {
                         Text("Add to cart", fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -237,7 +240,7 @@ fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit,
                         Text(" \u00B7 ${sareeCount(lines.sumOf { it.item.quantity })}", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         Text(Pricing.rupees(total), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Plum)
                     }
-                    Button(onClick = onCheckout, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Continue", fontWeight = FontWeight.SemiBold) }
+                    Button(onClick = onCheckout, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Continue", fontWeight = FontWeight.SemiBold) }
                 }
             }
         },
@@ -358,7 +361,7 @@ private fun PriceAndQuantity(line: CartLine, vm: CartViewModel) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 textStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(Plum),
-                modifier = Modifier.width(92.dp).semantics { contentDescription = "Price each" },
+                modifier = Modifier.width(92.dp).stayAboveKeyboard().semantics { contentDescription = "Price each" },
                 decorationBox = { field ->
                     Row(
                         Modifier.height(40.dp).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp),
@@ -402,7 +405,13 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
     val total by vm.total.collectAsStateWithLifecycle()
     val customers by vm.customers.collectAsStateWithLifecycle()
     val addresses by vm.addresses.collectAsStateWithLifecycle()
+    val sources by vm.sources.collectAsStateWithLifecycle()
+    // One order for each delivery address; what is left to collect after any advance chosen for it.
+    val groups = lines.groupBy { form.lineAddress[it.item.id] ?: form.addressId }.mapValues { e -> e.value.sumOf { it.total } }
+    val used = groups.keys.sumOf { form.advance[it].orEmpty().values.sum() }
+    val collect = (total - used).coerceAtLeast(0)
     var pickCustomer by remember { mutableStateOf(false) }
+    var confirmAdvance by remember { mutableStateOf(false) }
     /** The cart line whose address is being chosen, or -1 for the whole cart. */
     var pickAddressFor by remember { mutableStateOf<Long?>(null) }
 
@@ -410,7 +419,11 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
         topBar = { BackTopBar("Customer and payment", onBack) },
         bottomBar = {
             BottomActions {
-                Button(onClick = { vm.place(onPlaced) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Button(onClick = {
+                    // Using an advance moves money, so it is shown once more first. Anything missing is reported as before.
+                    val ready = form.customer != null && addresses.isNotEmpty() && (collect == 0 || form.paidConfirmed)
+                    if (used > 0 && ready) confirmAdvance = true else vm.place(onPlaced)
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text("Place order", fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -484,20 +497,28 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
                     }
                 }
             }
-            Card(
+            if (c != null) groups.forEach { (address, groupTotal) ->
+                // What is chosen for the other order is not offered again here.
+                val elsewhere = form.advance.filterKeys { it != address && it in groups }.values.flatMap { it.entries }.groupBy({ it.key }, { it.value })
+                val free = sources.map { it.copy(available = it.available - (elsewhere[it.orderId]?.sum() ?: 0)) }
+                if (groups.size > 1 && sources.isNotEmpty()) Text("Order to ${addresses.firstOrNull { it.id == address }?.label ?: "?"} \u00B7 ${Pricing.rupees(groupTotal)}", color = Muted, fontSize = 13.sp)
+                com.saayu.collection.ui.money.UseBalanceCard("advance", free, form.advance[address].orEmpty(), groupTotal) { vm.setAdvance(address, it) }
+            }
+            if (collect == 0 && used > 0) Text("Paid from advance. Nothing to collect.", fontWeight = FontWeight.SemiBold)
+            else Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Full payment in advance", fontWeight = FontWeight.SemiBold)
-                    Text("Collect ${Pricing.rupees(total)} before placing the order.", color = Muted, fontSize = 13.sp)
+                    Text("Collect ${Pricing.rupees(collect)} before placing the order.", color = Muted, fontSize = 13.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PayMethod.entries.forEach { m -> FilterChip(form.method == m, { vm.change { it.copy(method = m) } }, { Text(methodLabel(m)) }) }
                     }
                     Row(Modifier.fillMaxWidth().clickable { vm.change { it.copy(paidConfirmed = !it.paidConfirmed) } }, verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.Checkbox(checked = form.paidConfirmed, onCheckedChange = { v -> vm.change { it.copy(paidConfirmed = v) } })
-                        Text("I received the full ${Pricing.rupees(total)}")
+                        Text("I received the ${if (used > 0) "" else "full "}${Pricing.rupees(collect)}")
                     }
                 }
             }
@@ -505,6 +526,24 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
         }
     }
 
+    if (confirmAdvance && used > 0) {
+        val use = com.saayu.collection.domain.Money.advanceUse(total, sources.associate { it.orderId to it.available }, groups.keys.map { form.advance[it].orEmpty() })
+        com.saayu.collection.ui.ConfirmSheet(
+            "Place this order?", "", onDismiss = { confirmAdvance = false }, confirm = "Place order",
+            onConfirm = { confirmAdvance = false; vm.place(onPlaced) }, dismiss = "Back",
+        ) {
+            lines.forEach { l ->
+                com.saayu.collection.ui.money.SareeLine(
+                    l.cover, l.mainOnly, l.saree?.name.orEmpty(),
+                    listOfNotNull(l.item.colorName.ifBlank { null }, "\u00D7 ${l.item.quantity}", Pricing.rupees(l.total)).joinToString(" \u00B7 "),
+                )
+            }
+            com.saayu.collection.ui.money.AmountRow("Order total", Pricing.rupees(total))
+            use.perSource.forEach { (order, amount) -> com.saayu.collection.ui.money.AmountRow("From advance (#$order)", Pricing.rupees(amount)) }
+            com.saayu.collection.ui.money.AmountRow("Cash received now", Pricing.rupees(use.cash), strong = true)
+            com.saayu.collection.ui.money.AmountRow("Advance left", Pricing.rupees(use.left))
+        }
+    }
     pickAddressFor?.let { target ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { pickAddressFor = null },

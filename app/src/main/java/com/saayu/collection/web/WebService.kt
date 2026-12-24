@@ -72,8 +72,9 @@ class WebService : Service() {
             assets = { name -> runCatching { assets.open("web/$name").use { it.readBytes() } }.getOrNull() },
             onActivity = { lastActivity.set(System.currentTimeMillis()) },
             handlers = listOf(
-                SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext), container.videos, cacheDir),
-                InboxApi(container.inbox, container.database.inboxDao(), container.database.sareePhotoDao()),
+                SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext), container.videos, cacheDir, container.composeService),
+                ComposeApi(container.composeService),
+                InboxApi(container.inbox, container.database.inboxDao(), container.database.sareePhotoDao(), container.database.sareeDao()),
                 CustomersApi(container.customerService),
                 OrdersApi(container.orderService, container.photos, container.shipping),
                 ShippingApi(container.shipping, container.database.shippingDao(), container.database.inboxDao()),

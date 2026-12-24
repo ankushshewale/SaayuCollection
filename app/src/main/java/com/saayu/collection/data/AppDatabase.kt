@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ParcelOrder::class,
         ShipmentEvent::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -50,6 +50,19 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun shippingDao(): ShippingDao
 
     companion object {
+        /** Money on cancelled orders can be tracked. Only new columns: every existing row stays as it is. */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE payment ADD COLUMN kind TEXT NOT NULL DEFAULT 'CASH'")
+                db.execSQL("ALTER TABLE payment ADD COLUMN linkedOrderId INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE orders ADD COLUMN cancelReason TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE orders ADD COLUMN cancelledAt INTEGER")
+                db.execSQL("ALTER TABLE orders ADD COLUMN splitFromOrderId INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE orders ADD COLUMN undoneAt INTEGER")
+                db.execSQL("ALTER TABLE orders ADD COLUMN moneyReviewedAt INTEGER")
+            }
+        }
+
         /** Cancelled orders can be archived. Every existing order stays unarchived. */
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {

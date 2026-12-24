@@ -114,4 +114,26 @@ class WholesalersApiTest {
         val list = obj(call("GET", "/api/wholesaler-overview")).getJSONArray("wholesalers")
         assertEquals(1, list.length())
     }
+
+    @Test fun accountListsCreditApartFromWhatIsOwed() {
+        val w = create()
+        sentOrder(w, 900)
+        val gone = sentOrder(w, 1100, paidOut = 1100, status = OrderStatus.CANCELLED)
+        runBlocking { db.orderDao().update(db.orderDao().get(gone)!!.copy(cancelledAt = 5_000, moneyReviewedAt = 5_000, cancelReason = "Out of stock")) }
+
+        val a = obj(call("GET", "/api/wholesalers/$w/account"))
+        assertEquals(1100, a.getInt("credit"))
+        assertEquals(900, a.getInt("owed"))
+        val source = a.getJSONArray("outstanding").getJSONObject(0)
+        assertEquals("Out of stock", source.getString("reason"))
+        assertEquals(1100, source.getInt("remaining"))
+        assertEquals("ARRIVED", a.getJSONArray("history").getJSONObject(0).getString("kind"))
+
+        call("DELETE", "/api/wholesalers/$w")
+        val listed = obj(call("GET", "/api/wholesaler-overview")).getJSONArray("wholesalers").getJSONObject(0)
+        assertTrue(listed.getBoolean("removed"))
+        assertEquals(1100, listed.getInt("credit"))
+        assertTrue(obj(call("GET", "/api/wholesalers/$w/account")).getBoolean("removed"))
+        assertEquals(404, call("GET", "/api/wholesalers/999/account").status)
+    }
 }

@@ -4,23 +4,7 @@
 const METHODS = [['UPI', 'UPI'], ['CASH', 'Cash'], ['BANK_TRANSFER', 'Bank transfer']];
 const dayTime = ms => ms ? new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
 const methodSelect = (id = 'method') => `<select class="inp" id="${id}">${METHODS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>`;
-const thumb = (p, w = 160, h = 76) => `<div style="width:${w / 2.1 | 0}px;height:${h}px;border-radius:10px;overflow:hidden;background:#EFE5EA;flex:none">${p ? `<img src="${photoUrl(p, w)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>`;
-
-/** Shows a message to copy or open in WhatsApp. [link] may be null when there is no number. */
-function messageDialog(title, intro, text, link) {
-  const m = modal(`<h2 class="h3" style="margin-bottom:6px">${esc(title)}</h2><p class="mut" style="margin:0 0 12px;font-size:13px;line-height:1.5">${esc(intro)}</p>
-    <textarea class="inp" id="mtext" style="height:220px;font-size:14px">${esc(text)}</textarea>
-    <div class="row-end" style="margin-top:16px"><button class="btnq" data-x>Close</button><button class="btn2" data-copy>Copy message</button>${link === false ? '' : '<a class="btn" data-wa target="_blank" rel="noopener">Open WhatsApp</a>'}</div>`, { width: 560 });
-  const area = m.el.querySelector('#mtext');
-  m.el.querySelector('[data-x]').onclick = m.close;
-  m.el.querySelector('[data-copy]').onclick = async () => toast(await copyText(area.value) ? 'Message copied' : 'Could not copy. Select the text and copy it by hand.');
-  const wa = m.el.querySelector('[data-wa]');
-  if (wa) wa.onclick = () => {
-    if (!link) { toast('No WhatsApp number saved. Copy the message instead.', true); return; }
-    wa.href = `https://wa.me/${link}?text=${encodeURIComponent(area.value)}`;
-  };
-  return m;
-}
+const thumb = (p, w = 160, h = 76) => `<div style="width:${w / 2.1 | 0}px;height:${h}px;border-radius:10px;overflow:hidden;background:var(--line2);flex:none">${p ? `<img src="${photoUrl(p, w)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>`;
 
 /* =========================== CART =========================== */
 async function cartPage(el) {
@@ -57,17 +41,33 @@ async function cartPage(el) {
 }
 
 /* =========================== CHECKOUT =========================== */
+/** "Place this order?": where the money comes from, before anything is saved. Resolves true only on Place order. */
+function confirmAdvanceOrder(c, f, picked, used) {
+  const per = new Map();
+  picked.forEach(([id, v]) => per.set(Number(id), (per.get(Number(id)) || 0) + v));
+  const left = Math.max(0, f.sources.reduce((a, s) => a + s.available, 0) - used);
+  const row = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+  return new Promise(done => {
+    let answer = false;
+    const m = modal(`<h2 class="h3">Place this order?</h2><div class="stack" style="gap:8px;margin-bottom:10px">${c.lines.map(l => `<div style="display:flex;gap:10px;align-items:center">${thumb(l.photo, 160, 56)}<span><b>${esc(l.name)}</b><div class="mut" style="font-size:13px">${l.color ? esc(l.color) + ' &middot; ' : ''}&times; ${l.quantity} &middot; ${rupees(l.total)}</div>${mainOnlyNote(l)}</span></div>`).join('')}</div>
+      ${row('Order total', rupees(c.total))}${[...per].sort((a, b) => a[0] - b[0]).map(([id, v]) => row('From advance (#' + id + ')', rupees(v))).join('')}${row('Cash received now', rupees(Math.max(0, c.total - used)))}${row('Advance left', rupees(left))}
+      <div class="row-end" style="margin-top:18px"><button class="btnq" data-x>Back</button><button class="btn" data-ok>Place order</button></div>`, { width: 460, onClose: () => done(answer) });
+    m.el.querySelector('[data-x]').onclick = m.close;
+    m.el.querySelector('[data-ok]').onclick = () => { answer = true; m.close(); };
+  });
+}
+
 async function checkoutPage(el) {
   const c = await api('/api/cart');
   setTop({ crumb: '<a href="#/cart" style="text-decoration:none">Cart</a> / Checkout', title: 'Customer and payment' });
   if (!c.lines.length) { el.innerHTML = `<div class="card"><h2 class="h3">Your cart is empty</h2><a class="btn2" href="#/sarees">Browse Catalogue</a></div>`; return; }
   const customers = (await api('/api/customers')).customers;
-  const f = { customerId: Number(localStorage.getItem('saayu.cartCustomer') || 0), addressId: 0, lineAddress: {}, addresses: [] };
+  const f = { customerId: Number(localStorage.getItem('saayu.cartCustomer') || 0), addressId: 0, lineAddress: {}, addresses: [], sources: [], advance: {} };
   if (!customers.some(x => x.id === f.customerId)) f.customerId = 0;
   let placing = false;
   const loadAddresses = async () => {
-    f.addresses = []; f.addressId = 0; f.lineAddress = {};
-    if (f.customerId) { f.addresses = (await api('/api/customers/' + f.customerId)).addresses; f.addressId = (f.addresses.find(a => a.isDefault) || f.addresses[0] || {}).id || 0; }
+    f.addresses = []; f.addressId = 0; f.lineAddress = {}; f.sources = []; f.advance = {};
+    if (f.customerId) { f.sources = (await api('/api/advance?customer=' + f.customerId)).sources; f.addresses = (await api('/api/customers/' + f.customerId)).addresses; f.addressId = (f.addresses.find(a => a.isDefault) || f.addresses[0] || {}).id || 0; }
   };
   await loadAddresses();
   const draw = () => {
@@ -77,25 +77,56 @@ async function checkoutPage(el) {
         `<div class="stack" style="gap:10px">${f.addresses.map(a => `<label class="opt${a.id === f.addressId ? ' on' : ''}"><input type="radio" name="addr" value="${a.id}"${a.id === f.addressId ? ' checked' : ''}><div><b>${esc(a.label)}</b>${a.isDefault ? ' <span class="pill-s" style="background:var(--blush);color:var(--plumd)">Default</span>' : ''}<div style="font-size:14px;line-height:1.5">${esc(a.receiverName)}${a.receiverMobile ? ' &middot; ' + esc(a.receiverMobile) : ''}<br>${esc(a.text)}</div></div></label>`).join('')}</div>
         ${f.addresses.length > 1 && c.lines.length > 1 ? `<div style="margin-top:16px;border-top:1px solid var(--line2);padding-top:14px"><div class="lbl">Send a saree to a different address (it becomes a separate order)</div>${c.lines.map(l => `<div style="display:flex;align-items:center;gap:12px;margin-top:8px"><span style="flex:1">${esc(l.name)}${l.color ? ' (' + esc(l.color) + ')' : ''}</span><select class="inp" data-line="${l.id}" style="width:220px;height:38px">${f.addresses.map(a => `<option value="${a.id}"${(f.lineAddress[l.id] || f.addressId) === a.id ? ' selected' : ''}>${esc(a.label)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}`}</section>
       <section class="card"><h2 class="h3">Payment</h2><label class="lbl">How did the customer pay?</label>${methodSelect()}
-        <label class="check" style="margin-top:16px;cursor:pointer"><input type="checkbox" id="paid" style="accent-color:var(--plum)"> I received the full payment of ${rupees(c.total)}</label>
+        <div id="adv" class="stack" style="gap:8px;margin-top:14px"></div>
+        <label class="check" id="paidRow" style="margin-top:16px;cursor:pointer"><input type="checkbox" id="paid" style="accent-color:var(--plum)"> <span id="paidText">I received the full payment of ${rupees(c.total)}</span></label>
         <div class="mut" style="font-size:12px;margin-top:6px">The order goes to the wholesaler only after the customer has paid in full.</div><div class="err" id="err"></div></section></div>
       <section class="card" style="position:sticky;top:0"><h2 class="h3">Order summary</h2>${c.lines.map(l => `<div class="kv"><span>${esc(l.name)}${l.color ? ' &middot; ' + esc(l.color) : ''} &times; ${l.quantity}</span><span>${rupees(l.total)}</span></div>`).join('')}
         <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:12px;display:flex;align-items:center"><span style="flex:1;font-weight:600">Total</span><span style="font-size:26px;font-weight:700;color:var(--plum)">${rupees(c.total)}</span></div>
         <button class="btn" id="place" style="width:100%;justify-content:center;margin-top:16px">Place order</button></section></div>`;
     document.getElementById('cust').onchange = async e => { f.customerId = Number(e.target.value); localStorage.setItem('saayu.cartCustomer', String(f.customerId)); await loadAddresses(); draw(); };
-    el.querySelectorAll('[name=addr]').forEach(r => r.onchange = () => { f.addressId = Number(r.value); f.lineAddress = {}; draw(); });
-    el.querySelectorAll('[data-line]').forEach(s => s.onchange = () => { const v = Number(s.value); if (v === f.addressId) delete f.lineAddress[s.dataset.line]; else f.lineAddress[s.dataset.line] = v; });
+    el.querySelectorAll('[name=addr]').forEach(r => r.onchange = () => { f.addressId = Number(r.value); f.lineAddress = {}; f.advance = {}; draw(); });
+    el.querySelectorAll('[data-line]').forEach(s => s.onchange = () => { const v = Number(s.value); if (v === f.addressId) delete f.lineAddress[s.dataset.line]; else f.lineAddress[s.dataset.line] = v; f.advance = {}; drawAdvance(); });
+    drawAdvance();
     document.getElementById('place').onclick = async () => {
+      if (placing) return;
+      // Using an advance moves money, so it is shown once more first.
+      const picked = Object.values(f.advance).flatMap(use => Object.entries(use)).filter(([, v]) => v > 0);
+      const used = picked.reduce((a, [, v]) => a + v, 0);
+      const ready = f.customerId && f.addresses.length && (used >= c.total || document.getElementById('paid').checked);
+      if (used && ready && !await confirmAdvanceOrder(c, f, picked, used)) return;
       if (placing) return;
       placing = true; document.getElementById('err').textContent = '';
       try {
-        const r = await api('/api/checkout', { method: 'POST', json: { customerId: f.customerId, addressId: f.addressId, lineAddress: f.lineAddress, paidConfirmed: document.getElementById('paid').checked, method: document.getElementById('method').value } });
+        const r = await api('/api/checkout', { method: 'POST', json: { customerId: f.customerId, addressId: f.addressId, lineAddress: f.lineAddress, advance: f.advance, paidConfirmed: document.getElementById('paid').checked, method: document.getElementById('method').value } });
         localStorage.removeItem('saayu.cartCustomer'); refreshCartBadge();
         toast(r.ids.length === 1 ? 'Order placed' : r.ids.length + ' orders placed');
         location.hash = r.ids.length === 1 ? '#/orders/' + r.ids[0] : '#/orders';
       } catch (e) { document.getElementById('err').textContent = e.message; }
       finally { placing = false; }
     };
+  };
+  /** One order for each delivery address, each with the advance chosen for it. */
+  const drawAdvance = () => {
+    const box = document.getElementById('adv');
+    if (!box) return;
+    const groups = new Map();
+    c.lines.forEach(l => { const a = f.lineAddress[l.id] || f.addressId; groups.set(a, (groups.get(a) || 0) + l.total); });
+    box.innerHTML = '';
+    let used = 0;
+    groups.forEach((total, address) => {
+      const elsewhere = id => Object.entries(f.advance).filter(([a]) => Number(a) !== address).reduce((x, [, use]) => x + (use[id] || 0), 0);
+      const free = f.sources.map(s => ({ ...s, available: s.available - elsewhere(s.orderId) }));
+      const chosen = f.advance[address] || {};
+      used += Object.values(chosen).reduce((x, y) => x + y, 0);
+      if (!f.customerId || !f.sources.length) return;
+      const host = document.createElement('div');
+      if (groups.size > 1) box.insertAdjacentHTML('beforeend', `<div class="mut" style="font-size:13px">Order to ${esc((f.addresses.find(a => a.id === address) || {}).label || '?')} &middot; ${rupees(total)}</div>`);
+      box.appendChild(host);
+      balanceCard(host, 'advance', free, chosen, total, use => { if (Object.keys(use).length) f.advance[address] = use; else delete f.advance[address]; drawAdvance(); });
+    });
+    const collect = Math.max(0, c.total - used);
+    document.getElementById('paidRow').style.display = used && !collect ? 'none' : '';
+    document.getElementById('paidText').textContent = used ? `I received the ${rupees(collect)}` : `I received the full payment of ${rupees(c.total)}`;
   };
   draw();
   pages.cart.refresh = async () => {};
@@ -208,9 +239,9 @@ function addToCartDialog(s) {
 }
 
 /* =========================== ORDERS LIST =========================== */
-const OFILTERS = [['ALL', 'All', null], ['TO_SEND', 'To send', ['TO_SEND']], ['WITH', 'With wholesaler', ['SENT', 'CONFIRMED', 'READY_TO_SHIP']], ['READY', 'Ready to ship', ['READY_TO_SHIP']], ['SHIPPED', 'Shipped', ['SHIPPED']], ['DELAYED', 'Delayed', ['DELAYED']], ['ISSUES', 'Issues', ['ISSUE']], ['ARCHIVED', 'Archived', null]];
+const OFILTERS = [['ALL', 'All', null], ['TO_SEND', 'To send', ['TO_SEND']], ['WITH', 'With wholesaler', ['SENT', 'CONFIRMED', 'READY_TO_SHIP']], ['READY', 'Ready to ship', ['READY_TO_SHIP']], ['SHIPPED', 'Shipped', ['SHIPPED']], ['DELAYED', 'Delayed', ['DELAYED']], ['ISSUES', 'Issues', ['ISSUE']], ['PENDING', 'Money pending', null], ['ARCHIVED', 'Archived', null]];
 const ol = { all: [], filter: 'ALL', q: '' };
-const stateColors = { BALANCE_DUE: ['#FDF0D2', '#6B4A00'], TO_SEND: ['#E4F2EA', '#1E6B45'], DELAYED: ['#FDE3E1', '#B3261E'], ISSUE: ['#FDE3E1', '#B3261E'], CANCELLED: ['#EFE9EC', '#6F5F67'], DELIVERED: ['#E4F2EA', '#1E6B45'], CONFIRMED: ['#FDF0D2', '#6B4A00'] };
+const stateColors = { BALANCE_DUE: ['var(--warn-soft)', 'var(--warn-ink)'], TO_SEND: ['var(--ok-soft)', 'var(--ok-ink)'], DELAYED: ['var(--bad-soft2)', 'var(--bad)'], ISSUE: ['var(--bad-soft2)', 'var(--bad)'], CANCELLED: ['var(--grey-soft)', 'var(--mut)'], DELIVERED: ['var(--ok-soft)', 'var(--ok-ink)'], CONFIRMED: ['var(--warn-soft)', 'var(--warn-ink)'] };
 const statePill = (state, label) => { const [bg, fg] = stateColors[state] || ['var(--blush)', 'var(--plumd)']; return `<span class="pill-s" style="background:${bg};color:${fg}">${esc(label)}</span>`; };
 
 function dayLabel(ms) {
@@ -221,13 +252,18 @@ function dayLabel(ms) {
   return diff === 0 ? ['Today', full] : diff === 1 ? ['Yesterday', full] : [full, ''];
 }
 
+const pendingMoney = o => {
+  const t = [o.advance ? 'Advance ' + rupees(o.advance) : '', o.credit ? 'Credit ' + rupees(o.credit) : ''].filter(Boolean).join(' \u00B7 ');
+  return t ? `<div style="font-size:12px;font-weight:600;color:var(--warn-ink)">${t} pending</div>` : '';
+};
+
 function olDraw(el) {
   const wid = store.wholesaler;
   const q = ol.q.trim().toLowerCase();
   const visible = ol.all.filter(o => !wid || o.wholesalerId === wid);
-  const inFilter = (o, f) => { const def = OFILTERS.find(x => x[0] === f); return f === 'ARCHIVED' ? o.archived : !o.archived && (!def[2] || def[2].includes(o.state)); };
+  const inFilter = (o, f) => { const def = OFILTERS.find(x => x[0] === f); if (f === 'ARCHIVED') return o.archived; if (f === 'PENDING') return o.advance > 0 || o.credit > 0; /* money still held is never hidden by archiving */ return !o.archived && (!def[2] || def[2].includes(o.state)); };
   const shown = visible.filter(o => inFilter(o, ol.filter) && (!q || o.customerName.toLowerCase().includes(q) || o.sareeName.toLowerCase().includes(q) || String(o.id) === q));
-  const chips = OFILTERS.filter(([k]) => k !== 'ARCHIVED' || ol.filter === k || visible.some(o => o.archived)).map(([k, label]) => `<button class="chip${ol.filter === k ? '' : ' off'}" data-f="${k}" style="${ol.filter === k ? 'background:var(--plum);color:#fff' : ''}">${label} ${visible.filter(o => inFilter(o, k)).length}</button>`).join('');
+  const chips = OFILTERS.filter(([k]) => (k !== 'ARCHIVED' && k !== 'PENDING') || ol.filter === k || visible.some(o => inFilter(o, k))).map(([k, label]) => `<button class="chip${ol.filter === k ? '' : ' off'}" data-f="${k}" style="${ol.filter === k ? 'background:var(--fill);color:#fff' : ''}">${label} ${visible.filter(o => inFilter(o, k)).length}</button>`).join('');
   const days = [];
   shown.forEach(o => { const key = new Date(o.orderedAt).toDateString(); let g = days[days.length - 1]; if (!g || g.key !== key) { g = { key, ms: o.orderedAt, rows: [] }; days.push(g); } g.rows.push(o); });
   const body = !ol.all.length ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No orders yet</h2><p class="mut" style="margin:0 0 16px">Add sarees to the cart and check out.</p><a class="btn" href="#/sarees">Browse Catalogue</a></div>`
@@ -236,8 +272,8 @@ function olDraw(el) {
       const live = g.rows.filter(o => !o.cancelled), sales = live.reduce((a, o) => a + o.price, 0), profit = live.reduce((a, o) => a + o.price - o.wholesalePrice, 0);
       const [l, sub] = dayLabel(g.ms);
       return `<div class="dayh"><b style="font-size:16px">${l}</b><span class="mut">${sub}</span><span style="flex:1"></span><span class="mut">${g.rows.length} order${g.rows.length > 1 ? 's' : ''}${live.length ? ' &middot; Sales ' + rupees(sales) + ' &middot; ' : ''}</span>${live.length ? `<b style="color:var(--ok)">Profit ${rupees(profit)}</b>` : ''}</div>
-        <div class="slist" style="margin-bottom:18px">${g.rows.map(o => `<div class="orw" data-id="${o.id}"><div style="width:56px;height:70px;border-radius:8px;overflow:hidden;background:#EFE5EA">${o.cover ? `<img loading="lazy" src="${photoUrl(o.cover, 160)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>
-          <div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(o.sareeName)}${o.extraItems ? ` <span class="mut" style="font-weight:600">+${o.extraItems} more</span>` : ''}</div><div class="mut" style="font-size:13px">${esc(o.customerName)} &middot; #${o.id}</div></div>
+        <div class="slist" style="margin-bottom:18px">${g.rows.map(o => `<div class="orw" data-id="${o.id}"><div style="width:56px;height:70px;border-radius:8px;overflow:hidden;background:var(--line2)">${o.cover ? `<img loading="lazy" src="${photoUrl(o.cover, 160)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>
+          <div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(o.sareeName)}${o.extraItems ? ` <span class="mut" style="font-weight:600">+${o.extraItems} more</span>` : ''}</div><div class="mut" style="font-size:13px">${esc(o.customerName)} &middot; #${o.id}${ol.filter === 'PENDING' && o.archived ? ' &middot; <b>Archived</b>' : ''}</div>${pendingMoney(o)}${mainOnlyNote(o)}</div>
           <div style="font-weight:700">${rupees(o.price)}</div><div>${statePill(o.state, o.stateLabel)}</div>
           <div class="mut" style="font-size:13px;text-align:right">${o.cancelled ? '' : 'Profit ' + rupees(o.price - o.wholesalePrice)}</div></div>`).join('')}</div>`;
     }).join('');
@@ -256,16 +292,16 @@ async function olLoad(el) {
 function stateBanner(d) {
   const due = rupees(d.wholesalerDue);
   const map = {
-    BALANCE_DUE: ['The full payment has not been received. Do not send to the wholesaler until it is paid in full.', '#FDF0D2', '#6B4A00'],
-    TO_SEND: ['Paid in full. Send the order to the wholesaler.', '#E4F2EA', '#1E6B45'],
+    BALANCE_DUE: ['The full payment has not been received. Do not send to the wholesaler until it is paid in full.', 'var(--warn-soft)', 'var(--warn-ink)'],
+    TO_SEND: ['Paid in full. Send the order to the wholesaler.', 'var(--ok-soft)', 'var(--ok-ink)'],
     SENT: ['Sent to the wholesaler. Click "Wholesaler confirmed" when it says it can ship.', 'var(--blush)', 'var(--plumd)'],
-    CONFIRMED: [`The wholesaler confirmed. Pay ${due} to the wholesaler so it can ship.`, '#FDF0D2', '#6B4A00'],
+    CONFIRMED: [`The wholesaler confirmed. Pay ${due} to the wholesaler so it can ship.`, 'var(--warn-soft)', 'var(--warn-ink)'],
     READY_TO_SHIP: ['Paid to the wholesaler. Add the courier and tracking number when it ships.', 'var(--blush)', 'var(--plumd)'],
     SHIPPED: [`In transit${d.expectedAt ? '. Expected by ' + dateText(d.expectedAt) : ''}. Mark delivered when the customer confirms.`, 'var(--blush)', 'var(--plumd)'],
-    DELAYED: [`Late. It was expected by ${d.expectedAt ? dateText(d.expectedAt) : '-'}. Ask the wholesaler or courier for an update.`, '#FDE3E1', '#B3261E'],
-    ISSUE: [d.issueNote, '#FDE3E1', '#B3261E'],
-    CANCELLED: [d.archived ? 'This order was cancelled. It is archived.' : 'This order was cancelled.', '#EFE9EC', '#6F5F67'],
-    DELIVERED: [`Delivered${d.deliveredAt ? ' on ' + dateText(d.deliveredAt) : ''}.`, '#E4F2EA', '#1E6B45'],
+    DELAYED: [`Late. It was expected by ${d.expectedAt ? dateText(d.expectedAt) : '-'}. Ask the wholesaler or courier for an update.`, 'var(--bad-soft2)', 'var(--bad)'],
+    ISSUE: [d.issueNote, 'var(--bad-soft2)', 'var(--bad)'],
+    CANCELLED: [(d.undone ? 'This cancellation was undone.' : 'Cancelled' + (d.cancelledAt ? ' on ' + dateText(d.cancelledAt) : '') + (d.cancelReason ? ' \u00B7 ' + d.cancelReason : '') + '.') + (d.archived ? ' It is archived.' : ''), 'var(--grey-soft)', 'var(--mut)'],
+    DELIVERED: [`Delivered${d.deliveredAt ? ' on ' + dateText(d.deliveredAt) : ''}.`, 'var(--ok-soft)', 'var(--ok-ink)'],
   };
   const [t, bg, fg] = map[d.state] || map.TO_SEND;
   return `<div class="sbn" style="background:${bg};color:${fg}">${esc(t)}</div>`;
@@ -275,7 +311,7 @@ function timelineHtml(d) {
   const paidFull = d.remaining === 0, sent = !!d.sentAt, shipped = !!d.shippedAt, delivered = !!d.deliveredAt;
   const confirmed = ['CONFIRMED', 'SHIPPED', 'DELIVERED'].includes(d.status);
   const paidW = confirmed && d.paidOut >= d.wholesalePrice;
-  const lastIn = [...d.payments].reverse().find(p => p.direction === 'IN');
+  const lastIn = d.payments.filter(p => p.direction === 'IN' && p.amount > 0).sort((a, b) => b.paidAt - a.paidAt)[0];
   const steps = [
     ['Order placed', dayTime(d.orderedAt), true, false],
     [paidFull ? 'Payment received' : 'Payment', paidFull && lastIn ? `${rupees(d.received)} · ${dayTime(lastIn.paidAt)}` : `Waiting for ${rupees(d.remaining)}`, paidFull, !paidFull],
@@ -285,7 +321,8 @@ function timelineHtml(d) {
     ['Shipped', shipped ? `${dateText(d.shippedAt)} · ${d.courier} · ${d.tracking}` : 'Courier and tracking number', shipped, paidW && !shipped],
     ['Delivered', delivered ? dateText(d.deliveredAt) : d.expectedAt ? 'Expected by ' + dateText(d.expectedAt) : 'Mark when it arrives', delivered, shipped && !delivered],
   ];
-  return steps.map(([t, sub, done, act]) => `<div class="step${done ? ' done' : act ? ' act' : ''}"><div class="dot">${done ? TICK : ''}</div><div><div style="font-weight:700;${done || act ? '' : 'color:var(--mut)'}">${esc(t)}</div><div class="mut" style="font-size:13px">${esc(sub)}</div></div></div>`).join('');
+  // A cancelled order only shows what did happen: nothing on it is waiting any more.
+  return steps.filter(s => d.status !== 'CANCELLED' || s[2]).map(([t, sub, done, act]) => `<div class="step${done ? ' done' : act ? ' act' : ''}"><div class="dot">${done ? TICK : ''}</div><div><div style="font-weight:700;${done || act ? '' : 'color:var(--mut)'}">${esc(t)}</div><div class="mut" style="font-size:13px">${esc(sub)}</div></div></div>`).join('');
 }
 
 async function orderDetail(el, id) {
@@ -315,10 +352,15 @@ async function orderDetail(el, id) {
         else if (d.status === 'CONFIRMED') L.push(d.canShip ? ['Add shipping details', shipDialog, 'primary'] : [`Pay wholesaler ${wDue}`, payWholesaler, 'primary']);
         else L.push(['Mark as delivered', markDelivered, 'primary'], ['Copy tracking number', async () => toast(await copyText(d.tracking) ? 'Tracking number copied' : 'Could not copy', false), 'secondary']);
         break;
-      case 'CANCELLED': L.push(d.archived ? ['Unarchive order', () => act('unarchive', {}, 'Order unarchived'), 'primary'] : ['Archive order', () => act('archive', {}, 'Order archived'), 'primary']); break;
+      case 'CANCELLED':
+        if (d.archived) L.push(['Unarchive order', () => act('unarchive', {}, 'Order unarchived'), 'primary']);
+        else if (!d.money.archiveBlocker) L.push(['Archive order', () => act('archive', {}, 'Order archived'), 'primary']);
+        break;
       case 'DELIVERED': L.push(['Report a problem', reportDialog, 'quiet-plum']); break;
       case 'ISSUE': L.push(['Send claim to wholesaler', claim, 'primary'], ['Mark issue resolved', () => act('resolve', {}, 'Marked resolved'), 'secondary']); break;
     }
+    // Only before the parcel is on its way can a saree still turn out to be unavailable.
+    if (!d.shippedAt && L.includes(cancel)) L.splice(L.indexOf(cancel), 0, ['Item out of stock', () => outOfStockDialog(d, id, async () => { await load(); draw(); }), 'quiet-plum']);
     return L;
   };
 
@@ -330,26 +372,28 @@ async function orderDetail(el, id) {
       actions: `<span style="display:flex;align-items:center">${statePill(d.state, d.stateLabel)}</span>` });
     el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 400px"><div class="stack">${stateBanner(d)}
       <section class="card"><h2 class="h3">Progress</h2><div style="padding-top:4px">${timelineHtml(d)}</div></section>
-      <section class="card"><h2 class="h3">Items</h2>${d.items.map(i => `<div class="cline" style="grid-template-columns:76px minmax(0,1fr) 90px 110px">${thumb(i.photo, 160, 96)}<div><div style="font-weight:700">${esc(i.name)}</div><div class="mut" style="font-size:13px">${i.code ? 'Code ' + esc(i.code) : ''}${i.color ? ' &middot; ' + esc(i.color) : ''}</div></div><div>&times; ${i.quantity}</div><div style="text-align:right;font-weight:700">${rupees(i.unitPrice * i.quantity)}<div class="mut" style="font-size:12px;font-weight:400">cost ${rupees(i.unitWholesalePrice * i.quantity)}</div></div></div>`).join('')}</section></div>
-      <div class="stack"><section class="card acts">${btns.map(([label, , kind], i) => kind === 'primary' ? `<button class="btn" data-a="${i}">${esc(label)}</button>` : kind === 'secondary' ? `<button class="btn2" data-a="${i}">${esc(label)}</button>` : `<button class="btnq" data-a="${i}" style="${kind === 'quiet' ? 'color:var(--bad)' : ''}">${esc(label)}</button>`).join('') || '<div class="mut">Nothing more to do on this order.</div>'}
+      <section class="card"><h2 class="h3">Items</h2>${d.items.map(i => `<div class="cline" style="grid-template-columns:76px minmax(0,1fr) auto auto">${thumb(i.photo, 160, 96)}<div><div style="font-weight:700">${esc(i.name)}</div><div class="mut" style="font-size:13px">${i.code ? 'Code ' + esc(i.code) : ''}${i.color ? ' &middot; ' + esc(i.color) : ''}</div>${mainOnlyNote(i)}</div><div>&times; ${i.quantity}</div><div style="text-align:right;font-weight:700">${rupees(i.unitPrice * i.quantity)}<div class="mut" style="font-size:12px;font-weight:400">cost ${rupees(i.unitWholesalePrice * i.quantity)}</div></div></div>`).join('')}</section></div>
+      <div class="stack"><section class="card acts">${btns.map(([label, , kind], i) => kind === 'primary' ? `<button class="btn" data-a="${i}">${esc(label)}</button>` : kind === 'secondary' ? `<button class="btn2" data-a="${i}">${esc(label)}</button>` : `<button class="btnq" data-a="${i}" style="${kind === 'quiet' ? 'color:var(--bad)' : ''}">${esc(label)}</button>`).join('') || `<div class="mut">${d.money.archiveBlocker ? 'Archive: ' + esc(d.money.archiveBlocker) : 'Nothing more to do on this order.'}</div>`}
         ${d.status !== 'CANCELLED' ? '<hr style="border:0;border-top:1px solid var(--line2);width:100%;margin:4px 0"><button class="btn2" id="custMsg">Send details + terms to customer</button>' : ''}</section>
       <section class="card" id="shipCard" hidden></section>
-      <section class="card"><h2 class="h3">Money</h2><div class="kv"><span>Order total</span><span>${rupees(d.price)}</span></div><div class="kv"><span>Customer paid</span><span>${rupees(d.received)}</span></div>${d.remaining ? `<div class="kv"><span>Still to receive</span><span style="color:var(--bad)">${rupees(d.remaining)}</span></div>` : ''}
+      <section class="card"><h2 class="h3">Money</h2><div class="kv"><span>Order total</span><span>${rupees(d.price)}</span></div><div class="kv"><span>Customer paid</span><span>${rupees(d.received)}</span></div>${d.remaining && d.status !== 'CANCELLED' ? `<div class="kv"><span>Still to receive</span><span style="color:var(--bad)">${rupees(d.remaining)}</span></div>` : ''}
         <div class="kv"><span>Wholesaler price</span><span>${rupees(d.wholesalePrice)}</span></div><div class="kv"><span>Paid to wholesaler</span><span>${rupees(d.paidOut)}</span></div>
         ${d.status !== 'CANCELLED' ? `<div style="border-top:1px solid var(--line2);margin-top:6px;padding-top:10px;display:flex;align-items:center"><span style="flex:1;font-weight:700;color:var(--ok)">Profit</span><span style="font-size:22px;font-weight:700;color:var(--ok)">${rupees(profit)}</span></div>` : ''}
-        ${d.payments.length ? `<div class="mut" style="font-size:12px;margin-top:12px;line-height:1.7">${d.payments.map(p => `${p.direction === 'IN' ? 'Received' : 'Paid wholesaler'} ${rupees(p.amount)} &middot; ${METHODS.find(m => m[0] === p.method)[1]} &middot; ${dayTime(p.paidAt)}${p.note ? ' &middot; ' + esc(p.note) : ''}`).join('<br>')}</div>` : ''}</section>
+        ${d.payments.length ? `<div class="mut" style="font-size:12px;margin-top:12px;line-height:1.7">${d.payments.map(p => `${esc(p.label)} ${rupees(p.amount)}${p.kind === 'TRANSFER' ? '' : ' &middot; ' + METHODS.find(m => m[0] === p.method)[1]} &middot; ${dayTime(p.paidAt)}${p.note ? ' &middot; ' + esc(p.note) : ''}`).join('<br>')}</div>` : ''}</section>
+      ${orderMoneyHtml(d)}
       <section class="card"><h2 class="h3">Customer and delivery</h2><div style="font-weight:700"><a href="#/customers/${d.customerId}" style="text-decoration:none">${esc(d.customerName)}</a></div>
         <div style="font-size:14px;line-height:1.6;margin-top:6px">${d.delivery.label ? '<b>' + esc(d.delivery.label) + '</b><br>' : ''}${esc(d.delivery.name)}${d.delivery.mobile ? ' &middot; ' + esc(d.delivery.mobile) : ''}<br>${esc(d.delivery.address) || '<span class="mut">No address</span>'}</div>
         ${d.canChangeAddress ? '<button class="btn2" id="chAddr" style="height:36px;font-size:14px;margin-top:12px">Change address</button>' : ''}<div class="mut" style="font-size:13px;margin-top:12px">Wholesaler: ${esc(d.wholesalerName)}</div></section></div></div>`;
     el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => handlers[Number(b.dataset.a)]());
-    const cm = document.getElementById('custMsg'); if (cm) cm.onclick = () => messageDialog('Details and terms for the customer', 'Send this once the customer has decided to order.', d.customerMessage, d.customerWa || null);
+    const cm = document.getElementById('custMsg'); if (cm) cm.onclick = () => openComposer({ ask: { kind: 'orderDetails', order: id }, title: 'Details and terms for the customer', intro: 'Send this once the customer has decided to order.' });
     const ca = document.getElementById('chAddr'); if (ca) ca.onclick = changeAddress;
+    wireOrderMoney(el, d, id, async () => { await load(); draw(); });
     if (d.status === 'SHIPPED' || d.status === 'DELIVERED') shipmentCard(document.getElementById('shipCard'), id, d.customerWa, async () => { await load(); draw(); });
   };
 
   /* ---- dialogs ---- */
-  function formDialog(title, body, okLabel, onSubmit, { width = 460, intro = '' } = {}) {
-    const m = modal(`<h2 class="h3" style="margin-bottom:6px">${esc(title)}</h2>${intro ? `<p class="mut" style="margin:0 0 14px;font-size:13px;line-height:1.5">${intro}</p>` : ''}${body}<div class="err" id="derr"></div><div class="row-end" style="margin-top:18px"><button class="btnq" data-x>Cancel</button><button class="btn" data-ok>${esc(okLabel)}</button></div>`, { width });
+  function formDialog(title, body, okLabel, onSubmit, { width = 460, intro = '', sarees = false } = {}) {
+    const m = modal(`<h2 class="h3" style="margin-bottom:6px">${esc(title)}</h2>${intro ? `<p class="mut" style="margin:0 0 14px;font-size:13px;line-height:1.5">${intro}</p>` : ''}${sarees ? `<div class="stack" style="gap:8px;margin-bottom:12px">${d.items.map(sareeLine).join('')}</div>` : ''}${body}<div class="err" id="derr"></div><div class="row-end" style="margin-top:18px"><button class="btnq" data-x>Cancel</button><button class="btn" data-ok>${esc(okLabel)}</button></div>`, { width });
     m.el.querySelector('[data-x]').onclick = m.close;
     const ok = m.el.querySelector('[data-ok]');
     ok.onclick = async () => {
@@ -363,26 +407,48 @@ async function orderDetail(el, id) {
   const post = (path, json) => api(`/api/orders/${id}/${path}`, { method: 'POST', json });
 
   function recordPayment() {
-    formDialog('Record payment', `<div class="kv"><span>Still to receive</span><span>${rupees(d.remaining)}</span></div><label class="lbl" style="margin-top:12px">Amount received &#8377;</label><input class="inp" id="amt" inputmode="numeric" value="${d.remaining}">
+    let advance = {};
+    const pm = formDialog('Record payment', `<div class="kv"><span>Still to receive</span><span>${rupees(d.remaining)}</span></div><div id="adv" style="margin-top:10px"></div><label class="lbl" style="margin-top:12px">Amount received &#8377;</label><input class="inp" id="amt" inputmode="numeric" value="${d.remaining}">
       <label class="lbl" style="margin-top:12px">Method</label>${methodSelect()}<label class="lbl" style="margin-top:12px">Reference (optional)</label><input class="inp" id="note">`, 'Save payment',
-      async m => { await post('payment', { amount: parseInt(m.el.querySelector('#amt').value, 10) || 0, method: m.el.querySelector('#method').value, note: m.el.querySelector('#note').value }); m.close(); toast('Payment saved'); await load(); draw(); });
+      async m => {
+        const amount = parseInt(m.el.querySelector('#amt').value, 10) || 0;
+        const used = Object.values(advance).reduce((a, b) => a + b, 0);
+        // Using an advance moves money, so it is shown once more first.
+        if (used && used + amount <= d.remaining && !await confirmAdvancePayment(amount)) return;
+        await post('payment', { amount, method: m.el.querySelector('#method').value, note: m.el.querySelector('#note').value, advance }); m.close(); toast('Payment saved'); await load(); draw(); }, { sarees: true });
+    const show = () => balanceCard(pm.el.querySelector('#adv'), 'advance', d.money.advanceSources, advance, d.remaining, use => {
+      advance = use;
+      pm.el.querySelector('#amt').value = Math.max(0, d.remaining - Object.values(use).reduce((a, b) => a + b, 0)) || '';
+      show();
+    });
+    show();
+
+    function confirmAdvancePayment(amount) {
+      const picked = Object.entries(advance).filter(([, v]) => v > 0).sort((a, b) => a[0] - b[0]);
+      const used = picked.reduce((a, [, v]) => a + v, 0);
+      const left = Math.max(0, d.money.advanceSources.reduce((a, s) => a + s.available, 0) - used);
+      const row = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+      return new Promise(done => {
+        let answer = false;
+        const c = modal(`<h2 class="h3">Save this payment?</h2><div class="stack" style="gap:8px;margin-bottom:10px">${d.items.map(sareeLine).join('')}</div>
+          ${row('Due on order #' + id, rupees(d.remaining))}${picked.map(([k, v]) => row('From advance (#' + k + ')', rupees(v))).join('')}${row('Cash received now', rupees(amount))}${row('<b>Total applied</b>', '<b>' + rupees(used + amount) + '</b>')}${row('Still to receive', rupees(Math.max(0, d.remaining - used - amount)))}${row('Advance left', rupees(left))}
+          <div class="row-end" style="margin-top:18px"><button class="btnq" data-x>Back</button><button class="btn" data-ok>Save payment</button></div>`, { width: 460, onClose: () => done(answer) });
+        c.el.querySelector('[data-x]').onclick = c.close;
+        c.el.querySelector('[data-ok]').onclick = () => { answer = true; c.close(); };
+      });
+    }
   }
-  function paymentReminder() { messageDialog('Payment reminder', 'A gentle message asking the customer to pay the rest.', d.paymentReminder, d.customerWa || null); }
+  function paymentReminder() { openComposer({ ask: { kind: 'paymentReminder', order: id }, title: 'Payment reminder', intro: 'A gentle message asking the customer to pay the rest.' }); }
 
   function sendDialog() {
-    const m = modal(`<h2 class="h3" style="margin-bottom:6px">Send to wholesaler</h2><p class="mut" style="margin:0 0 12px;font-size:13px;line-height:1.5">Download the photos (each saree in its chosen color), then send the message and photos in WhatsApp. Come back and mark it as sent.</p>
-      <textarea class="inp" id="mtext" style="height:230px;font-size:14px">${esc(d.wholesalerMessage)}</textarea>
-      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><a class="btn2" href="/api/orders/${id}/photos-zip" download>Download photos</a><button class="btn2" data-copy>Copy message</button><button class="btnq" data-reset>Reset message</button><a class="btn" data-wa target="_blank" rel="noopener">Open WhatsApp</a></div>
-      ${d.wholesalerWa ? '' : '<div class="mut" style="font-size:12px;margin-top:8px">No WhatsApp number saved for this wholesaler. Copy the message instead.</div>'}
-      <div class="err" id="derr"></div><div class="row-end" style="margin-top:18px"><button class="btnq" data-x>Close</button><button class="btn" data-sent>I sent it, mark as sent</button></div>`, { width: 580 });
-    const area = m.el.querySelector('#mtext');
-    m.el.querySelector('[data-x]').onclick = m.close;
-    m.el.querySelector('[data-reset]').onclick = () => { area.value = d.wholesalerMessage; };
-    m.el.querySelector('[data-copy]').onclick = async () => toast(await copyText(area.value) ? 'Message copied' : 'Could not copy', false);
-    const wa = m.el.querySelector('[data-wa]');
-    wa.onclick = () => { if (!d.wholesalerWa) { toast('No WhatsApp number saved. Copy the message instead.', true); return; } wa.href = `https://wa.me/${d.wholesalerWa}?text=${encodeURIComponent(area.value)}`; };
+    const m = openComposer({
+      ask: { kind: 'wholesalerOrder', order: id }, title: 'Send to wholesaler',
+      intro: 'Download the photos (each saree in its chosen color), then send the message and photos in WhatsApp. Come back and mark it as sent.',
+      extra: `<div class="stack" style="gap:8px;margin-bottom:10px">${d.items.map(sareeLine).join('')}</div><a class="btn2" href="/api/orders/${id}/photos-zip" download>Download photos</a><div class="err" data-serr></div>`,
+      more: '<button class="btn2" data-sent>I sent it, mark as sent</button>',
+    });
     m.el.querySelector('[data-sent]').onclick = async () => {
-      try { await post('sent', {}); m.close(); toast('Marked as sent'); await load(); draw(); } catch (e) { m.el.querySelector('#derr').textContent = e.message; if (e.status === 409) { await load(); draw(); } }
+      try { await post('sent', {}); m.close(); toast('Marked as sent'); await load(); draw(); } catch (e) { m.el.querySelector('[data-serr]').textContent = e.message; if (e.status === 409) { await load(); draw(); } }
     };
   }
 
@@ -401,9 +467,18 @@ async function orderDetail(el, id) {
   }
 
   function payWholesaler() {
-    formDialog('Pay wholesaler', `<div class="kv"><span>Amount due</span><span style="font-size:20px;color:var(--plum)">${rupees(d.wholesalerDue)}</span></div><div class="mut" style="font-size:12px;margin-bottom:12px">The amount is always the exact amount due.</div>
-      <label class="lbl">Method</label>${methodSelect()}<label class="lbl" style="margin-top:12px">Reference (optional)</label><input class="inp" id="note">`, 'Save payment',
-      async m => { await post('pay-wholesaler', { method: m.el.querySelector('#method').value, note: m.el.querySelector('#note').value }); m.close(); toast('Payment saved'); await load(); draw(); });
+    let credit = {};
+    const cash = () => d.wholesalerDue - Object.values(credit).reduce((a, b) => a + b, 0);
+    const pm = formDialog('Pay wholesaler', `<div class="kv"><span>Amount due</span><span style="font-size:20px;color:var(--plum)">${rupees(d.wholesalerDue)}</span></div><div class="mut" style="font-size:12px;margin-bottom:12px">The amount is always the exact amount due.</div>
+      <div id="cred" style="margin-bottom:12px"></div><div class="kv" id="cashRow" hidden></div><label class="lbl">Method</label>${methodSelect()}<label class="lbl" style="margin-top:12px">Reference (optional)</label><input class="inp" id="note">`, 'Save payment',
+      async m => { await post('pay-wholesaler', { method: m.el.querySelector('#method').value, note: m.el.querySelector('#note').value, credit }); m.close(); toast('Payment saved'); await load(); draw(); }, { sarees: true });
+    const show = () => {
+      const row = pm.el.querySelector('#cashRow');
+      row.hidden = !Object.keys(credit).length;
+      row.innerHTML = `<span>Cash to pay</span><span>${rupees(cash())}</span>`;
+      balanceCard(pm.el.querySelector('#cred'), 'credit', d.money.creditSources, credit, d.wholesalerDue, use => { credit = use; show(); });
+    };
+    show();
   }
 
   function shipDialog() {
@@ -418,8 +493,7 @@ async function orderDetail(el, id) {
         if (file) await api(`/api/upload/ship?order=${id}&courier=${encodeURIComponent(name)}&tracking=${encodeURIComponent(tracking)}`, { method: 'POST', body: file });
         else await post('ship', { courier: name, tracking });
         m.close(); toast('Marked as shipped'); await load(); draw();
-        const sm = await api(`/api/orders/${id}/shipped-message?courier=${encodeURIComponent(name)}&tracking=${encodeURIComponent(tracking)}`);
-        messageDialog('Tell the customer', 'The order is shipped. You can send this message to the customer.', sm.text, d.customerWa || null);
+        openComposer({ ask: { kind: 'shipped', order: id }, title: 'Tell the customer', intro: 'The order is shipped. You can send this message to the customer.' });
       }, { intro: `Expected delivery in about ${d.deliveryDays} days.` });
     m.el.querySelector('#trk').onchange = async e => {
       const note = m.el.querySelector('#sdup');
@@ -435,12 +509,12 @@ async function orderDetail(el, id) {
   }
 
   async function markDelivered() { if (await confirmBox('Mark as delivered?', 'Do this once the customer has received the parcel.', 'Mark delivered')) act('delivered', {}, 'Marked delivered'); }
-  async function cancelOrder() { if (await confirmBox('Cancel this order?', 'Payments already received stay on record. Refund the customer yourself if needed.', 'Cancel order', true)) act('cancel', {}, 'Order cancelled'); }
+  function cancelOrder() { cancelDialog(d, reason => act('cancel', { reason }, 'Order cancelled')); }
   function reportDialog() {
     formDialog('Report a problem', '<label class="lbl">What went wrong?</label><textarea class="inp" id="note" style="height:100px" placeholder="For example: border torn, wrong color"></textarea>', 'Save',
       async m => { await post('issue', { note: m.el.querySelector('#note').value }); m.close(); toast('Problem noted'); await load(); draw(); });
   }
-  function claim() { messageDialog('Claim to the wholesaler', 'Tell the wholesaler about the problem. Share the unboxing video in WhatsApp.', d.claimMessage, d.wholesalerWa || null); }
+  function claim() { openComposer({ ask: { kind: 'claim', order: id }, title: 'Claim to the wholesaler', intro: 'Tell the wholesaler about the problem. Share the unboxing video in WhatsApp.' }); }
 
   async function changeAddress() {
     const cu = await api('/api/customers/' + d.customerId);

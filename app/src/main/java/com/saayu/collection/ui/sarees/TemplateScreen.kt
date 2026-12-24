@@ -1,5 +1,7 @@
 package com.saayu.collection.ui.sarees
 
+import com.saayu.collection.ui.stayAboveKeyboard
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -54,7 +56,7 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
             Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 Button(
                     onClick = { if (editing) vm.save { editing = false } else editing = true },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text(if (editing) "Save template" else "Edit message", fontWeight = FontWeight.SemiBold) }
             }
         },
@@ -69,7 +71,7 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
             if (editing) OutlinedTextField(
                 value = value,
                 onValueChange = vm::change,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().stayAboveKeyboard(),
                 minLines = 5,
             )
             if (editing) Text("Tap to add at the cursor", color = Muted, fontSize = 12.sp)

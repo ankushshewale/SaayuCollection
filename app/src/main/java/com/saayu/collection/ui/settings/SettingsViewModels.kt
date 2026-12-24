@@ -18,12 +18,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.Calendar
 
 data class OwedRow(val order: SareeOrder, val customer: Customer?, val saree: Saree?, val owed: Int)
-data class HistoryRow(val payment: Payment, val saree: Saree?, val customer: Customer?)
 
 class LedgerViewModel(private val c: AppContainer, private val wholesalerId: Long) : ViewModel() {
     val wholesaler: StateFlow<Wholesaler?> = c.wholesalers.observe(wholesalerId)
@@ -52,6 +51,7 @@ class LedgerViewModel(private val c: AppContainer, private val wholesalerId: Lon
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     fun toggle(orderId: Long) {
+        _credit.value = emptyMap()
         _skipped.value = if (orderId in _skipped.value) _skipped.value - orderId else _skipped.value + orderId
     }
 
@@ -60,30 +60,33 @@ class LedgerViewModel(private val c: AppContainer, private val wholesalerId: Lon
     val selectedTotal: StateFlow<Int> = combine(owing, selected) { rows, sel -> rows.filter { it.order.id in sel }.sumOf { it.owed } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val history: StateFlow<List<HistoryRow>> = combine(
-        c.orders.observeAll(), c.sarees.observe(wholesalerId), c.customers.observeAll(), c.payments.observeAll(),
-    ) { orders, sarees, customers, payments ->
-        val mine = orders.filter { o -> sarees.any { it.id == o.sareeId } }.associateBy { it.id }
-        payments.filter { it.direction == PaymentDirection.OUT && it.orderId in mine }.sortedByDescending { it.paidAt }.map { p ->
-            val o = mine.getValue(p.orderId)
-            HistoryRow(p, sarees.firstOrNull { it.id == o.sareeId }, customers.firstOrNull { it.id == o.customerId })
-        }
+    /** History, this month and credit come from the service the laptop uses too. */
+    private val ledger: StateFlow<com.saayu.collection.data.WholesalerLedger?> = combine(c.orders.observeAll(), c.payments.observeAll()) { _, _ ->
+        c.wholesalerService.ledger(wholesalerId)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val history: StateFlow<List<com.saayu.collection.data.PaidRow>> = ledger.map { it?.history.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val paidThisMonth: StateFlow<Int> = ledger.map { it?.paidThisMonth ?: 0 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    /** Credit this wholesaler holds, offered but not used until chosen. */
+    val sources: StateFlow<List<com.saayu.collection.data.MoneySource>> = combine(c.orders.observeAll(), c.payments.observeAll()) { _, _ ->
+        c.orderService.money.creditSources(wholesalerId)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _credit = MutableStateFlow(emptyMap<Long, Int>())
+    val credit: StateFlow<Map<Long, Int>> = _credit.asStateFlow()
+    fun setCredit(v: Map<Long, Int>) { _credit.value = v }
 
-    val paidThisMonth: StateFlow<Int> = history.combine(_method) { rows, _ ->
-        val start = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        rows.filter { it.payment.paidAt >= start }.sumOf { it.payment.amount }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    /** Records one payment to the wholesaler for each ticked order, for what is still owed on it. */
+    /** Records one payment to the wholesaler for each ticked order: the chosen credit first, cash for the rest. */
     fun markPaid(onDone: () -> Unit) {
-        val ids = owing.value.filter { it.order.id in selected.value }.map { it.order.id }
-        if (ids.isEmpty()) return
+        val rows = owing.value.filter { it.order.id in selected.value }
+        if (rows.isEmpty()) return
+        val use = c.wholesalerService.spread(rows.map { it.order.id to it.owed }, _credit.value)
         viewModelScope.launch {
-            c.wholesalerService.markPaid(wholesalerId, ids, _method.value)
-            onDone()
+            if (c.wholesalerService.markPaid(wholesalerId, rows.map { it.order.id }, _method.value, use) != null) {
+                _credit.value = emptyMap()
+                onDone()
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.saayu.collection.ui.shipping
 
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.heightIn
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import com.saayu.collection.domain.LabelRegion
@@ -114,7 +115,7 @@ fun LabelViewer(path: String, height: Dp, reading: Boolean = false, onRead: ((La
                         zoom * fit(box.width, box.height), turns, offset.x, offset.y,
                     )?.let(onRead)
                 },
-                enabled = !reading && image != null, modifier = Modifier.fillMaxWidth().height(48.dp),
+                enabled = !reading && image != null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) { Text(if (reading) "Reading\u2026" else "Read number from this view", fontWeight = FontWeight.Bold) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

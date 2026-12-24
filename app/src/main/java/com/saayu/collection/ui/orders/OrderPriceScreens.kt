@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.orders
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -62,7 +63,7 @@ fun EditPricesScreen(orderId: Long, confirm: Boolean, onBack: () -> Unit) {
         topBar = { BackTopBar(if (confirm) "Confirmed with new price" else "Edit prices", onBack) },
         bottomBar = {
             BottomActions {
-                Button(onClick = { vm.save(onBack) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Button(onClick = { vm.save(onBack) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(if (confirm) "Save and mark confirmed" else "Save prices", fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -129,15 +130,19 @@ fun PayWholesalerOrderScreen(orderId: Long, onBack: () -> Unit) {
     val d by vm.detail.collectAsStateWithLifecycle()
     val method by vm.method.collectAsStateWithLifecycle()
     val ref by vm.ref.collectAsStateWithLifecycle()
+    val sources by vm.sources.collectAsStateWithLifecycle()
+    val credit by vm.credit.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
     val detail = d
     val due = detail?.let { OrderRules.wholesalerDue(it.order, it.paidToWholesaler) } ?: 0
+    val cash = (due - credit.values.sum()).coerceAtLeast(0)
 
     Scaffold(
         topBar = { BackTopBar("Pay wholesaler", onBack) },
         bottomBar = {
             BottomActions {
-                Button(onClick = { vm.save(onBack) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text("Save payment of ${Pricing.rupees(due)}", fontWeight = FontWeight.SemiBold)
+                Button(onClick = { vm.save(onBack) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text(if (cash == 0 && due > 0) "Use credit of ${Pricing.rupees(due)}" else "Save payment of ${Pricing.rupees(cash)}", fontWeight = FontWeight.SemiBold)
                 }
             }
         },
@@ -151,12 +156,17 @@ fun PayWholesalerOrderScreen(orderId: Long, onBack: () -> Unit) {
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(detail.wholesaler?.name.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("${detail.itemsShort} \u00B7 Order #$orderId", color = Muted, fontSize = 13.sp)
+                    com.saayu.collection.ui.money.BesideOrAbove({ com.saayu.collection.ui.OrderPicThumb(orderId) }) {
+                        Text("${detail.itemsShort} \u00B7 Order #$orderId", color = Muted, fontSize = 13.sp)
+                    }
                     Text("Amount to pay", color = Muted, fontSize = 12.sp)
                     Text(Pricing.rupees(due), fontWeight = FontWeight.Bold, fontSize = 26.sp, color = PlumDark)
                 }
             }
             Text("The amount is the price the wholesaler confirmed. Use Edit prices on the order if it has changed.", color = Muted, fontSize = 13.sp)
+            com.saayu.collection.ui.money.UseBalanceCard("credit", sources, credit, due, vm::setCredit)
+            if (credit.isNotEmpty()) Text("Cash to pay: ${Pricing.rupees(cash)}", fontWeight = FontWeight.Bold)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             Text("Payment method", color = Muted, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PayMethod.entries.forEach { m -> FilterChip(method == m, { vm.setMethod(m) }, { Text(methodLabel(m)) }) }

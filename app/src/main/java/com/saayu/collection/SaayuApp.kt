@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14)
+        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15)
         .build()
     val settings = SettingsStore(context)
     val wholesalers = database.wholesalerDao()
@@ -44,6 +44,7 @@ class AppContainer(context: Context) {
     val backup = BackupManager(context, database, settings)
     /** The one place that saves and deletes sarees; the phone screens and the laptop view both use it. */
     val orderService = com.saayu.collection.data.OrderService(database, cart) { settings.ownerMobile.value }
+    val composeService = com.saayu.collection.data.ComposeService(database, orderService) { settings.ownerMobile.value }
     val wholesalerService = com.saayu.collection.data.WholesalerService(database)
     val settingsService = com.saayu.collection.data.SettingsService(database, settings, photos, videos)
     val mediaCleaner by lazy { com.saayu.collection.data.MediaCleaner(context, database, { shareIntake.busy.value.isNotEmpty() }) }
@@ -74,7 +75,10 @@ class SaayuApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Android remembers an app's night mode, so a choice saved earlier has to be overridden, not just ignored.
+        if (com.saayu.collection.data.Appearance.LIGHT_ONLY) com.saayu.collection.data.Appearance.LIGHT.apply(this)
         container = AppContainer(this)
+        container.settings.appearance.value.apply(this)
         if (BuildConfig.DEMO) kotlinx.coroutines.runBlocking(Dispatchers.IO) { DemoData.seedIfNeeded(this@SaayuApp, container) }
         DelayedOrderWorker.schedule(this)
         CoroutineScope(Dispatchers.IO).launch {

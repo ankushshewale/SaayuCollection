@@ -118,7 +118,7 @@ page('parcels', {
       const status = p => !p.isRead ? shipBadge('warn', 'Reading') : p.duplicate ? shipBadge('bad', 'Duplicate docket') : sinbox.later.has(p.id) ? shipBadge('warn', 'Decide later') : p.level === 'bad' ? shipBadge('bad', p.confidence) : !p.docket && p.choices.length ? shipBadge('warn', 'Choose number') : shipBadge('ok', 'To review');
       return `<div class="scol squeue">${unsorted}${sinbox.upload ? shipMsg('info', sinbox.upload) : ''}${b.reading ? shipMsg('info', `Reading labels on the phone: ${b.reading.done} of ${b.reading.total}`) : ''}${progress}
         ${b.pending.map(p => `<button class="scand${p.id === sinbox.sel && !sinbox.success ? ' on' : ''}" data-open="${p.id}">${p.photos.length ? `<img src="${shipUrl(p.photos[0], 160)}" alt="">` : '<span class="nothumb"></span>'}<span><b>Parcel ${p.id}</b><br><span class="mut">${esc(p.docket || 'No docket')}</span><br>${status(p)}</span></button>`).join('')}
-        ${b.shipped.map(s => `<a class="btnq slink" href="#/orders/${s.id}">Shipped: #${s.id} ${esc(s.name)}</a>`).join('')}</div>`;
+        ${shippedList(b.shipped)}</div>`;
     };
 
     const review = p => {
@@ -281,6 +281,15 @@ page('parcels', {
 });
 
 /* =========================== THE ORDER PAGE'S SHIPMENT CARD =========================== */
+/** Orders shipped from the inbox, under the day they were shipped. */
+function shippedList(rows) {
+  if (!rows.length) return '';
+  return '<div class="mut" style="font-size:13px">Recently shipped from here</div>' + byDay(rows, s => s.shippedAt, 'short').map(([day, group]) => `<div class="dayhead">${day}</div>
+    <div class="shiplist">${group.map(s => `<a href="#/orders/${s.id}">${sareeThumb(s.photo, s.units)}<span><b>${esc(s.name)}</b>
+      <div style="font-size:13px">${esc([s.courier, s.docket].filter(Boolean).join(' \u00B7 '))}</div>
+      <div class="mut" style="font-size:12px">#${s.id} &middot; ${s.units} saree${s.units === 1 ? '' : 's'}</div>${mainOnlyNote(s)}${s.delivered ? '<span class="pill-s" style="background:var(--ok-soft);color:var(--ok-ink)">Delivered</span>' : ''}</span><i>&rsaquo;</i></a>`).join('')}</div>`).join('');
+}
+
 async function shipmentCard(box, orderId, customerWa, changed) {
   let s;
   try { s = (await api('/api/shipping/order/' + orderId)).shipment; } catch (e) { return; }
@@ -307,7 +316,7 @@ async function shipmentCard(box, orderId, customerWa, changed) {
   };
   box.querySelectorAll('[data-remove]').forEach(x => x.onclick = () => removePhotoDialog(orderId, Number(x.dataset.remove), s, changed));
   box.querySelector('#strack').onclick = () => trackDialog(s);
-  box.querySelector('#sshare').onclick = () => reshareDialog(s, customerWa);
+  box.querySelector('#sshare').onclick = () => reshareDialog(orderId, s);
   const fix = box.querySelector('#sfix'); if (fix) fix.onclick = () => fixDialog(orderId, s, changed);
 }
 
@@ -324,19 +333,14 @@ function trackDialog(s) {
   const open = m.el.querySelector('[data-open]'); if (open) { open.href = url; open.addEventListener('click', copy); }
 }
 
-function reshareDialog(s, customerWa) {
-  const m = modal(`<h2 class="h3">Reshare tracking</h2><textarea class="inp" id="mtext" style="height:190px;font-size:14px">${esc(s.message)}</textarea>
-    <label class="check" style="margin-top:10px;cursor:pointer"><input type="checkbox" id="swith"${s.photos.length ? '' : ' disabled'} style="accent-color:var(--plum)"> Include parcel photo</label>
-    <div id="sphoto" hidden>${shipMsg('warn', 'The label shows your supplier\'s name and phone and any handwritten amount. The customer will see them. Download the photo and attach it in WhatsApp yourself.')}
-      <div class="sflex">${s.photos.map((i, n) => `<a class="btn2 small" href="/api/shipping/photo/${i}?download=1" download>Download photo${s.photos.length > 1 ? ' ' + (n + 1) : ''}</a>`).join('')}</div></div>
-    <p class="mut" style="font-size:12px">You still press Send in WhatsApp. Nothing on the order changes.</p>
-    <div class="row-end"><button class="btnq" data-x>Close</button><button class="btn2" data-copy>Copy message</button><a class="btn" data-wa target="_blank" rel="noopener">Open WhatsApp</a></div>`, { width: 560 });
-  const area = m.el.querySelector('#mtext');
-  m.el.querySelector('[data-x]').onclick = m.close;
-  m.el.querySelector('#swith').onchange = e => { m.el.querySelector('#sphoto').hidden = !e.target.checked; };
-  m.el.querySelector('[data-copy]').onclick = async () => toast(await copyText(area.value) ? 'Message copied' : 'Could not copy', false);
-  const wa = m.el.querySelector('[data-wa]');
-  wa.onclick = () => { if (!customerWa) { toast('No WhatsApp number saved. Copy the message instead.', true); return; } wa.href = `https://wa.me/${customerWa}?text=${encodeURIComponent(area.value)}`; };
+function reshareDialog(orderId, s) {
+  openComposer({
+    ask: { kind: 'shipped', order: orderId }, title: 'Reshare tracking', intro: 'Nothing on the order changes.',
+    extra: s.photos.length ? `<label class="check" style="cursor:pointer"><input type="checkbox" id="swith" style="accent-color:var(--plum)"> Include parcel photo</label>
+      <div id="sphoto" hidden>${shipMsg('warn', 'The label shows your supplier\'s name and phone and any handwritten amount. The customer will see them. Download the photo and attach it in WhatsApp yourself.')}
+        <div class="sflex">${s.photos.map((i, n) => `<a class="btn2 small" href="/api/shipping/photo/${i}?download=1" download>Download photo${s.photos.length > 1 ? ' ' + (n + 1) : ''}</a>`).join('')}</div></div>` : '',
+    wire: m => { const c = m.el.querySelector('#swith'); if (c) c.onchange = () => { m.el.querySelector('#sphoto').hidden = !c.checked; }; },
+  });
 }
 
 function fixDialog(orderId, s, changed) {

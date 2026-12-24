@@ -9,6 +9,9 @@ enum class SareeStatus { AVAILABLE, SOLD_OUT, NOT_POSTED }
 enum class ColorSource { TYPED, SUGGESTED }
 enum class OrderStatus { PLACED, PAID, SENT_TO_WHOLESALER, CONFIRMED, SHIPPED, DELIVERED, CANCELLED }
 enum class PaymentDirection { IN, OUT }
+
+/** CASH is money really received or paid; TRANSFER moves it between two orders; REFUND is money really returned. */
+enum class PaymentKind { CASH, TRANSFER, REFUND }
 enum class PayMethod { UPI, CASH, BANK_TRANSFER }
 
 @Entity(tableName = "wholesaler")
@@ -188,6 +191,15 @@ data class SareeOrder(
     val issueNote: String = "",
     /** Set while a cancelled order is put away from the order list. Nothing else about the order changes. */
     val archivedAt: Long? = null,
+    /** Why and when a cancelled order was cancelled. Empty on orders cancelled before these were kept. */
+    val cancelReason: String = "",
+    val cancelledAt: Long? = null,
+    /** Set on the cancelled part taken out of another order. */
+    val splitFromOrderId: Long = 0,
+    /** Set when that part was put back on its order. */
+    val undoneAt: Long? = null,
+    /** Set once the money on a cancelled order is known to be what the rows say. */
+    val moneyReviewedAt: Long? = null,
 )
 
 /** A saree waiting in the cart. There is one cart; the customer is chosen at checkout. */
@@ -240,6 +252,9 @@ data class Payment(
     val method: PayMethod = PayMethod.UPI,
     val paidAt: Long = System.currentTimeMillis(),
     val note: String = "",
+    val kind: PaymentKind = PaymentKind.CASH,
+    /** The other order of a transfer. */
+    val linkedOrderId: Long = 0,
 )
 
 @Entity(

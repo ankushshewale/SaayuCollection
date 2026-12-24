@@ -15,6 +15,7 @@ class HomeApi(private val service: HomeService) : ApiHandler {
             .put("deliveredProfit", n.deliveredProfit).put("ordersPlaced", n.ordersPlaced).put("received", n.received)
             .put("paidOut", n.paidOut).put("owed", n.owed)
             .put("unrealisedProfit", n.unrealisedProfit).put("undeliveredOrders", n.undeliveredOrders).put("allCaughtUp", n.allCaughtUp).put("cartCount", service.cartCount())
+            .put("refundedToCustomers", n.refundedToCustomers).put("refundedByWholesalers", n.refundedByWholesalers)
         return HttpResponse.json(200, o.toString())
     }
 }

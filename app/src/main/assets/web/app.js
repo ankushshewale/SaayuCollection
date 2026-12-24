@@ -17,7 +17,7 @@ const NAV = [['home', 'Home'], ['sarees', 'Catalogue'], ['inbox', 'Saree Inbox']
 
 /** Escapes text for use inside HTML. Every value from the phone goes through this. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const rupees = n => '\u20B9' + Number(n).toLocaleString('en-IN');
+const rupees = n => (Number(n) < 0 ? '\u2212' : '') + '\u20B9' + Math.abs(Number(n)).toLocaleString('en-IN');
 
 /** Talks to the phone. Changes carry our own header, which other websites cannot add. */
 async function api(path, opts = {}) {
@@ -51,6 +51,7 @@ function showLogin() {
   if (signedOut) return;
   signedOut = true;
   document.querySelectorAll('.back, .zoomov, .cview').forEach(e => e.remove());
+  if (typeof composer !== 'undefined') composer = null;
   ['top', 'content', 'nav'].forEach(id => { document.getElementById(id).innerHTML = ''; });
   leaveGuard = null; window.onbeforeunload = null;
   document.getElementById('signout').hidden = true;
@@ -170,6 +171,15 @@ async function route() {
   const def = pages[name] || pages.home;
   const key = pages[name] ? name : 'home';
   if (leaveGuard && !leaveGuard()) { history.replaceState(null, '', lastHash); return; }
+  if (typeof composer !== 'undefined' && composer) {
+    if (composer.unsent()) {
+      const to = location.hash, open = composer;
+      history.replaceState(null, '', lastHash);
+      open.ask(() => { open.close(); location.hash = to; });
+      return;
+    }
+    composer.close();
+  }
   lastHash = location.hash;
   leaveGuard = null; window.onbeforeunload = null;
   drawNav(key);
@@ -207,24 +217,39 @@ async function copyText(text) {
   return ok;
 }
 
-/** A dialog. Returns { el, close }. Esc and a click outside close it. */
-function modal(html, { width = 460, onClose } = {}) {
+/** A dialog. Returns { el, close, tryClose }. Esc and a click outside close it, unless [canClose] says to ask first. */
+function modal(html, { width = 460, onClose, canClose } = {}) {
   const back = document.createElement('div');
   back.className = 'back';
   back.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" style="width:${width}px">${html}</div>`;
   const close = () => { back.remove(); document.removeEventListener('keydown', key); if (onClose) onClose(); };
-  const key = e => { if (e.key === 'Escape') close(); };
-  back.addEventListener('mousedown', e => { if (e.target === back) close(); });
+  const tryClose = () => { if (!canClose || canClose()) close(); };
+  /* Escape closes only the dialog on top, so a confirmation over a form leaves the form. */
+  const key = e => { if (e.key === 'Escape' && [...document.querySelectorAll('.back')].pop() === back) { e.stopImmediatePropagation(); tryClose(); } };
+  back.addEventListener('mousedown', e => { if (e.target === back) tryClose(); });
   document.addEventListener('keydown', key);
   document.body.appendChild(back);
-  return { el: back.firstElementChild, close };
+  return { el: back.firstElementChild, close, tryClose };
 }
 
 /** Asks a yes/no question. Resolves true on the confirm button. */
-function confirmBox(title, message, okLabel = 'OK', danger = false) {
+/** [extra] is markup already escaped, shown under the message. */
+/** [items] under one heading per day, newest first; `at` gives a time or nothing. The phone's DateGroups does the same. */
+function byDay(items, at, month = 'long') {
+  const days = new Map(), undated = [];
+  items.filter(x => at(x) > 0).sort((a, b) => at(b) - at(a)).forEach(x => {
+    const label = new Date(at(x)).toLocaleDateString('en-GB', { day: 'numeric', month, year: 'numeric' });
+    if (!days.has(label)) days.set(label, []);
+    days.get(label).push(x);
+  });
+  items.filter(x => !(at(x) > 0)).forEach(x => undated.push(x));
+  return [...days, ...(undated.length ? [['Date not available', undated]] : [])];
+}
+
+function confirmBox(title, message, okLabel = 'OK', danger = false, extra = '') {
   return new Promise(resolve => {
     let done = false;
-    const m = modal(`<h2 class="h3" style="margin-bottom:8px">${esc(title)}</h2><p class="mut" style="margin:0 0 20px;line-height:1.5">${esc(message)}</p>
+    const m = modal(`<h2 class="h3" style="margin-bottom:8px">${esc(title)}</h2><p class="mut" style="margin:0 0 20px;line-height:1.5">${esc(message)}</p>${extra ? `<div class="stack" style="gap:8px;margin:-8px 0 16px">${extra}</div>` : ''}
       <div class="row-end"><button class="btnq" data-no>Cancel</button><button class="btn" data-yes style="${danger ? 'background:#B3261E' : ''}">${esc(okLabel)}</button></div>`, { onClose: () => { if (!done) resolve(false); } });
     m.el.querySelector('[data-no]').onclick = () => m.close();
     m.el.querySelector('[data-yes]').onclick = () => { done = true; m.close(); resolve(true); };
@@ -232,7 +257,7 @@ function confirmBox(title, message, okLabel = 'OK', danger = false) {
   });
 }
 
-const STATUS = { AVAILABLE: ['Available', '#E4F2EA', '#1E6B45'], SOLD_OUT: ['Sold out', '#EFE9EC', '#6F5F67'], NOT_POSTED: ['Not posted yet', '#FDF0D2', '#6B4A00'] };
+const STATUS = { AVAILABLE: ['Available', 'var(--ok-soft)', 'var(--ok-ink)'], SOLD_OUT: ['Sold out', 'var(--grey-soft)', 'var(--mut)'], NOT_POSTED: ['Not posted yet', 'var(--warn-soft)', 'var(--warn-ink)'] };
 const statusPill = s => { const [l, bg, fg] = STATUS[s] || STATUS.NOT_POSTED; return `<span class="pill-s" style="background:${bg};color:${fg}">${l}</span>`; };
 const photoUrl = (p, w) => `/photo?p=${encodeURIComponent(p)}${w ? '&w=' + w : ''}`;
 /** Placeholder block for a saree without a photo. */
@@ -290,3 +315,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   try { await api('/api/version'); } catch (e) { if (e.status === 401) return; }
   route(); watch(); refreshCartBadge();
 });
+
+/* Whatever is being typed in stays visible: scrolled into view when it gets the cursor, and again when an
+   on-screen keyboard or a smaller window takes some of the page away. */
+function keepTypingVisible(el = document.activeElement) {
+  if (el && el.matches && el.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select,[contenteditable]')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+document.addEventListener('focusin', e => keepTypingVisible(e.target));
+(window.visualViewport || window).addEventListener('resize', () => keepTypingVisible());

@@ -261,4 +261,81 @@ class InboxServiceTest {
         inbox.delete(id)
         assertFalse(photos.file(path).exists())
     }
+
+    // ----- Add to Catalogue on the phone -----
+
+    private fun sareeCount() = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM saree").use { it.moveToFirst(); it.getInt(0) }
+
+    @Test fun phoneAddSavesTheLatestEditsAndKeepsEverything() = runBlocking {
+        val id = draft(Color.RED, Color.BLUE)
+        ready(id)
+        val (first, second) = photosOf(id)
+        val files = listOf(first.filePath, second.filePath)
+        val typed = fields(name = "Edited Name", price = 900, margin = 250, code = "PH-1", labels = mapOf(first.id to "Rani", second.id to "Teal"))
+        val r = inbox.addFromPhone(id, typed.copy(notes = "Blouse included"), d(id).rev) as InboxResult.Ok
+        val saree = db.sareeDao().get(r.id)!!
+        assertEquals("Edited Name", saree.name)
+        assertEquals("PH-1", saree.code)
+        assertEquals("Blouse included", saree.notes)
+        assertEquals(900, saree.wholesalePrice)
+        assertEquals(250, saree.margin)
+        assertEquals(files, db.sareePhotoDao().get(r.id).map { it.filePath })
+        assertEquals(listOf("Rani", "Teal"), db.sareeColorDao().get(r.id).map { it.colorName })
+        assertEquals(InboxState.ADDED, d(id).state)
+    }
+
+    @Test fun phoneAddThatIsRefusedSavesTheEditsAndStaysReady() = runBlocking {
+        val id = draft(Color.RED)
+        ready(id)
+        val refused = listOf(
+            fields(name = "") to "Enter the saree name",
+            fields(price = null) to "Enter the wholesale price",
+            fields(margin = null) to "Enter the selling price",
+            fields(w = 0) to "Choose a wholesaler",
+        )
+        for ((typed, message) in refused) {
+            assertEquals(InboxResult.Invalid(message), inbox.addFromPhone(id, typed.copy(notes = message), d(id).rev))
+            assertEquals(InboxState.READY, d(id).state)
+            assertEquals(message, d(id).notes)
+        }
+        assertEquals(0, sareeCount())
+        assertTrue(photosOf(id).all { photos.file(it.filePath).isFile })
+    }
+
+    @Test fun phoneAddRefusesATakenNameOrCode() = runBlocking {
+        val one = draft(Color.RED)
+        ready(one, fields(name = "Taken", code = "C1"))
+        inbox.convert(one, d(one).rev)
+        val two = draft(Color.BLUE)
+        ready(two, fields(name = "Free", code = "C2"))
+        assertTrue(inbox.addFromPhone(two, fields(name = "taken", code = "C2"), d(two).rev) is InboxResult.Invalid)
+        assertTrue(inbox.addFromPhone(two, fields(name = "Free", code = "C1"), d(two).rev) is InboxResult.Invalid)
+        assertEquals(InboxState.READY, d(two).state)
+        assertEquals(1, sareeCount())
+        assertTrue("its photo is still its own", photos.file(photosOf(two).single().filePath).isFile)
+    }
+
+    @Test fun phoneAddNeverMakesASecondSaree() = runBlocking {
+        val id = draft(Color.RED)
+        ready(id)
+        val rev = d(id).rev
+        val results = coroutineScope { listOf(async { inbox.addFromPhone(id, fields(), rev) }, async { inbox.addFromPhone(id, fields(), rev) }).awaitAll() }
+        assertEquals(1, sareeCount())
+        val saree = results.filterIsInstance<InboxResult.Ok>().first().id
+        // Again after it was added, as after the laptop added it first.
+        assertEquals(InboxResult.Ok(saree), inbox.addFromPhone(id, fields(name = "Something else"), rev))
+        assertEquals(InboxResult.Ok(saree), inbox.convert(id, rev))
+        assertEquals(1, sareeCount())
+    }
+
+    @Test fun phoneAddNeedsReadyAndTheShownVersion() = runBlocking {
+        val id = draft(Color.RED)
+        assertEquals(InboxResult.Invalid("Mark the draft Ready first"), inbox.addFromPhone(id, fields(), d(id).rev))
+        ready(id)
+        val shown = d(id).rev
+        inbox.saveFields(id, fields(name = "Changed on the laptop"), null, review = true)
+        assertEquals(InboxResult.Conflict, inbox.addFromPhone(id, fields(), shown))
+        assertEquals("Changed on the laptop", d(id).name)
+        assertEquals(0, sareeCount())
+    }
 }

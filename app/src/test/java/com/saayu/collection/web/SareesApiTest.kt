@@ -43,7 +43,7 @@ class SareesApiTest {
         val uploads = WebUploads(context)
         videoStore = VideoStore(context)
         val service = SareeService(db, photos, videoStore, uploads)
-        app = WebApp({ null }, handlers = listOf(SareesApi(service, photos, db.wholesalerDao(), uploads, videoStore, context.cacheDir)))
+        app = WebApp({ null }, handlers = listOf(SareesApi(service, photos, db.wholesalerDao(), uploads, videoStore, context.cacheDir, com.saayu.collection.data.ComposeService(db, com.saayu.collection.data.OrderService(db, com.saayu.collection.data.CartStore(db.cartDao(), db.sareeDao())) { "" }) { "" })))
         w1 = db.wholesalerDao().insert(Wholesaler(name = "Mauli Textiles", defaultMargin = 200))
         w2 = db.wholesalerDao().insert(Wholesaler(name = "Rani Silks"))
     }

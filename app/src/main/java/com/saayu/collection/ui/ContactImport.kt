@@ -1,5 +1,6 @@
 package com.saayu.collection.ui
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -189,7 +190,7 @@ private fun NumberSheet(info: ContactInfo, onDismiss: () -> Unit, onUse: (String
                     }
                 }
             }
-            androidx.compose.material3.Button(onClick = { onUse(chosen) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Use this number") }
+            com.saayu.collection.ui.theme.Button(onClick = { onUse(chosen) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Use this number") }
         }
     }
 }

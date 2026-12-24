@@ -1,5 +1,7 @@
 package com.saayu.collection.ui.orders
 
+import com.saayu.collection.ui.theme.PlumFill
+import com.saayu.collection.ui.theme.Ink
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -55,7 +57,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.saayu.collection.ui.theme.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
@@ -111,6 +113,11 @@ import java.util.Date
 import java.util.Locale
 
 
+/** "Advance ₹1,200 · Credit ₹1,000 pending" under a cancelled order that still holds money. */
+fun pendingMoney(advance: Int, credit: Int): String? = listOfNotNull(
+    "Advance ${Pricing.rupees(advance)}".takeIf { advance > 0 }, "Credit ${Pricing.rupees(credit)}".takeIf { credit > 0 },
+).takeIf { it.isNotEmpty() }?.joinToString(" \u00B7 ", postfix = " pending")
+
 fun formatDay(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
 
 @Composable
@@ -141,6 +148,7 @@ private val AmberDot = Color(0xFFE0A21A)
 private val TightText = androidx.compose.ui.text.TextStyle(letterSpacing = 0.sp, lineHeight = 1.25.em)
 
 /** Text colour and dot colour for an order's state, matching the pill colours used elsewhere. */
+@Composable
 private fun statePalette(state: OrderState): Pair<Color, Color> = when (state) {
     OrderState.BALANCE_DUE, OrderState.TO_SEND, OrderState.READY_TO_SHIP -> Amber to AmberDot
     OrderState.SENT, OrderState.CONFIRMED, OrderState.SHIPPED, OrderState.DELIVERED -> Green to Green
@@ -182,7 +190,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
                 Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Orders", fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     com.saayu.collection.ui.cart.CartIconButton(onOpenCart)
-                    FilledIconButton(onClick = onNewOrder) {
+                    FilledIconButton(onClick = onNewOrder, colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = PlumFill, contentColor = androidx.compose.ui.graphics.Color.White)) {
                         Icon(Icons.Filled.Add, contentDescription = "New order")
                     }
                 }
@@ -191,7 +199,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
             run {
                 Column {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        items(OrderFilter.entries.filter { it != OrderFilter.ARCHIVED || filter == it || (counts[it] ?: 0) > 0 }) { f ->
+                        items(OrderFilter.entries.filter { (it != OrderFilter.ARCHIVED && it != OrderFilter.MONEY_PENDING) || filter == it || (counts[it] ?: 0) > 0 }) { f ->
                             OrderTab(f.label, counts[f] ?: 0, filter == f) { vm.setFilter(f) }
                         }
                     }
@@ -221,7 +229,7 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
                         topStart = if (i == 0) r else 0.dp, topEnd = if (i == 0) r else 0.dp,
                         bottomStart = if (i == rows.lastIndex) r else 0.dp, bottomEnd = if (i == rows.lastIndex) r else 0.dp,
                     )
-                    OrderRowItem(row, shape, showDivider = i < rows.lastIndex) { onOpen(row.order.id) }
+                    OrderRowItem(row, shape, showDivider = i < rows.lastIndex, markArchived = filter == OrderFilter.MONEY_PENDING) { onOpen(row.order.id) }
                 }
             }
         }
@@ -271,11 +279,24 @@ private fun DayHeader(rows: List<OrderRow>, now: Long) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OrderRowItem(row: OrderRow, shape: androidx.compose.ui.graphics.Shape, showDivider: Boolean, onClick: () -> Unit) {
+private fun OrderRowItem(row: OrderRow, shape: androidx.compose.ui.graphics.Shape, showDivider: Boolean, markArchived: Boolean, onClick: () -> Unit) {
     val o = row.order
     val cancelled = row.state == OrderState.CANCELLED
     val paidFull = OrderRules.isPaidInFull(o.sellingPrice, row.received)
     val (textColor, dotColor) = statePalette(row.state)
+    // With large text on a narrow phone, the amounts go under the text so the names get the width.
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val narrow = config.screenWidthDp / config.fontScale < 240f
+    val amounts: @Composable (Alignment.Horizontal) -> Unit = { side ->
+            Column(horizontalAlignment = side, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (paidFull && !cancelled) Icon(Icons.Filled.Check, contentDescription = "Paid in full", tint = Green, modifier = Modifier.size(14.dp))
+                    Text(Pricing.rupees(o.sellingPrice), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                if (!paidFull && !cancelled) Text("paid ${Pricing.rupees(row.received)}", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (!cancelled) Text("Profit ${Pricing.rupees(OrderDays.profit(o.sellingPrice, o.wholesalePrice))}", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+    }
     Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
@@ -283,10 +304,10 @@ private fun OrderRowItem(row: OrderRow, shape: androidx.compose.ui.graphics.Shap
     ) {
         OrderThumb(row.cover, row.saree?.name ?: "?", 52)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(row.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(row.customer?.name ?: "Customer", fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = if (narrow) 3 else 1, overflow = TextOverflow.Ellipsis)
             Text(
                 listOfNotNull(row.saree?.name, if (row.extraItems > 0) "+${row.extraItems} more" else row.saree?.code?.ifBlank { null }).joinToString(" \u00B7 "),
-                color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = Muted, fontSize = 13.sp, maxLines = if (narrow) 2 else 1, overflow = TextOverflow.Ellipsis,
             )
             FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -294,16 +315,18 @@ private fun OrderRowItem(row: OrderRow, shape: androidx.compose.ui.graphics.Shap
                     Text(row.state.label, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("#${o.id} \u00B7 ${formatTime(o.orderedAt)}", color = Muted, fontSize = 12.sp)
+                if (markArchived && o.archivedAt != null) {
+                    Text(
+                        "Archived", color = Grey, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.background(GreySoft, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
             }
+            pendingMoney(row.advance, row.credit)?.let { Text(it, color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            com.saayu.collection.ui.MainPhotoNote(row.mainOnly)
+            if (narrow) amounts(Alignment.Start)
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (paidFull && !cancelled) Icon(Icons.Filled.Check, contentDescription = "Paid in full", tint = Green, modifier = Modifier.size(14.dp))
-                Text(Pricing.rupees(o.sellingPrice), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-            if (!paidFull && !cancelled) Text("paid ${Pricing.rupees(row.received)}", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            if (!cancelled) Text("Profit ${Pricing.rupees(OrderDays.profit(o.sellingPrice, o.wholesalePrice))}", color = Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
+        if (!narrow) amounts(Alignment.End)
     }
     if (showDivider) HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
     }
@@ -316,7 +339,7 @@ private fun Banner(text: String, background: Color, content: Color) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (background == GreenSoft) {
-            Box(Modifier.size(32.dp).background(Green, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp).background(if (com.saayu.collection.ui.theme.isDarkNow()) Color(0xFF2F6B4F) else Green, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
@@ -345,7 +368,8 @@ private fun timeline(d: OrderDetail): List<Step> {
     val sent = o.sentToWholesalerAt != null
     val shipped = o.shippedAt != null
     val delivered = o.deliveredAt != null
-    val lastPay = d.payments.lastOrNull { it.direction == com.saayu.collection.data.PaymentDirection.IN }
+    // The last money that paid towards this order: cash from the customer, or an advance moved onto it.
+    val lastPay = d.payments.filter { it.direction == com.saayu.collection.data.PaymentDirection.IN && it.amount > 0 }.maxByOrNull { it.paidAt }
     return buildList {
         add(Step("Order placed", formatDayTime(o.orderedAt), true))
         add(
@@ -394,7 +418,8 @@ private fun ProgressCard(d: OrderDetail) {
     val steps = timeline(d)
     // The bar has one part for each step of the order, the same steps that are listed below it.
     val current = steps.indexOfFirst { it.active }.takeIf { it >= 0 } ?: steps.indexOfFirst { !it.done }
-    val shown = steps.filter { it.done || it.active }
+    // A cancelled order only shows what did happen: nothing on it is waiting any more.
+    val shown = steps.filter { it.done || (it.active && !cancelled) }
     val rest = steps.filter { !it.done && !it.active }.map { it.title }
     fun short(t: String) = when {
         t.startsWith("Order placed") -> "Ordered"
@@ -461,9 +486,18 @@ private fun MoneyRow(label: String, value: String, sub: String = "", valueColor:
     }
 }
 
+/** How much of what was paid came from an advance or credit, less any that moved on again, and where it came from. */
+private fun advanceNote(history: List<com.saayu.collection.data.Payment>, direction: com.saayu.collection.data.PaymentDirection = com.saayu.collection.data.PaymentDirection.IN): String {
+    val moves = history.filter { it.kind == com.saayu.collection.data.PaymentKind.TRANSFER && it.direction == direction }
+    val net = moves.sumOf { it.amount }
+    if (net <= 0) return ""
+    val from = moves.groupBy { it.linkedOrderId }.filterValues { rows -> rows.sumOf { it.amount } > 0 }.keys.joinToString(", ") { "#$it" }
+    return " \u00B7 ${Pricing.rupees(net)} ${if (direction == com.saayu.collection.data.PaymentDirection.IN) "" else "credit "}from order $from"
+}
+
 /** What is in the order, then the money: total, what the customer and the wholesaler have paid, and the profit. */
 @Composable
-private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit) {
+private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit, history: List<com.saayu.collection.data.Payment>) {
     val o = d.order
     val paidFull = OrderRules.isPaidInFull(o.sellingPrice, d.received)
     val wsDue = OrderRules.wholesalerDue(o, d.paidToWholesaler)
@@ -484,6 +518,7 @@ private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit) {
                                 listOfNotNull(r.saree?.code?.ifBlank { null }, r.item.colorName.ifBlank { null }?.let { "Color $it" }, "Qty ${r.item.quantity}").joinToString(" \u00B7 "),
                                 color = Muted, fontSize = 13.sp,
                             )
+                            com.saayu.collection.ui.MainPhotoNote(r.mainOnly)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(Pricing.rupees(r.item.unitPrice * r.item.quantity), fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -497,15 +532,19 @@ private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit) {
             MoneyRow("Order total", Pricing.rupees(o.sellingPrice))
             MoneyRow(
                 "Customer paid", Pricing.rupees(d.received),
-                if (paidFull) "Paid in full" else "${Pricing.rupees(OrderRules.remaining(o.sellingPrice, d.received))} remaining",
+                (if (paidFull) "Paid in full" else if (o.status == OrderStatus.CANCELLED) "" else "${Pricing.rupees(OrderRules.remaining(o.sellingPrice, d.received))} remaining") +
+                    advanceNote(history),
                 if (paidFull) Green else Amber,
             )
             MoneyRow("Wholesaler price", Pricing.rupees(o.wholesalePrice))
             MoneyRow(
                 "Wholesaler paid", Pricing.rupees(d.paidToWholesaler),
-                when { o.sentToWholesalerAt == null -> "Not sent yet"; wsDue == 0 -> "Paid in full"; else -> "${Pricing.rupees(wsDue)} due" },
+                // Nothing is owed on a cancelled order.
+                (when { o.sentToWholesalerAt == null -> "Not sent yet"; wsDue == 0 -> "Paid in full"; o.status == OrderStatus.CANCELLED -> ""; else -> "${Pricing.rupees(wsDue)} due" }) +
+                    advanceNote(history, com.saayu.collection.data.PaymentDirection.OUT),
             )
-            Row(
+            // A cancelled order earns nothing.
+            if (o.status != OrderStatus.CANCELLED) Row(
                 Modifier.fillMaxWidth().padding(top = 6.dp).background(GreenSoft, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -534,7 +573,7 @@ private fun CustomerCard(d: OrderDetail, onChange: () -> Unit) {
                 Text(if (delivery.label.isBlank()) "Deliver to" else "Deliver to \u00B7 ${delivery.label}", color = Muted, fontSize = 12.sp)
                 Text(listOf(delivery.name, delivery.mobile).filter { it.isNotBlank() }.joinToString(" \u00B7 "), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(delivery.address.ifBlank { "No address on this order" }, color = Muted, fontSize = 14.sp)
-                if (!OrderRules.canChangeAddress(d.order)) Text("Locked: the order has shipped", color = Muted, fontSize = 12.sp)
+                if (!OrderRules.canChangeAddress(d.order) && d.order.status != OrderStatus.CANCELLED) Text("Locked: the order has shipped", color = Muted, fontSize = 12.sp)
             }
             if (OrderRules.canChangeAddress(d.order)) {
                 TextButton(onClick = onChange) { Text("Change", color = Plum, fontWeight = FontWeight.Bold) }
@@ -593,72 +632,25 @@ fun OrderDetailScreen(
     onEditPrices: (Long, Boolean) -> Unit = { _, _ -> },
     onPayWholesaler: (Long) -> Unit = {},
     onOpenSaree: (Long) -> Unit = {},
+    onOpenOrder: (Long) -> Unit = {},
+    onReview: () -> Unit = {},
 ) {
     val vm = appViewModel(key = "order-$orderId") { OrderDetailViewModel(it, orderId) }
     val detail by vm.detail.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var confirmCancel by remember { mutableStateOf(false) }
+    var outOfStock by remember { mutableStateOf(false) }
+    var refunding by remember { mutableStateOf<Boolean?>(null) }
+    var confirmUndo by remember { mutableStateOf(false) }
+    val money by vm.money.collectAsStateWithLifecycle()
     var reportIssue by remember { mutableStateOf(false) }
-    var showCards by remember { mutableStateOf(false) }
-    var showWholesalerCards by remember { mutableStateOf(false) }
-    var showWholesalerDetails by remember { mutableStateOf(false) }
-    var showCustomerDetails by remember { mutableStateOf(false) }
+    var composing by remember { mutableStateOf<Pair<com.saayu.collection.domain.share.ComposeKind, Boolean>?>(null) }
+    fun compose(kind: com.saayu.collection.domain.share.ComposeKind, cards: Boolean = false) { composing = kind to cards }
     var pickAddress by remember { mutableStateOf(false) }
     val d = detail
-    if (showCards && d != null) {
-        OrderCardsSheet(
-            title = "Order cards for the customer", key = "order_customer", default = com.saayu.collection.domain.CardFields.ORDER_CUSTOMER,
-            buttonText = "Send to customer", onDismiss = { showCards = false },
-            onSend = { fields ->
-                showCards = false
-                scope.launch {
-                    val cards = vm.cards(context, d, fields)
-                    val text = "Hi ${d.customer?.name.orEmpty()}, your order is confirmed. Please check the details on each card and tell me if anything is wrong."
-                    com.saayu.collection.ui.sarees.shareCardsToWhatsApp(
-                        context, cards, text, d.customer?.mobile.orEmpty(),
-                        "Message copied. Paste it in the chat if it does not appear",
-                    )
-                }
-            },
-        )
-    }
-
-    if (showWholesalerDetails && d != null) {
-        OrderCardsSheet(
-            title = "Reminder for the wholesaler", key = "order_wholesaler", default = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER,
-            buttonText = "Send reminder", messageOnly = true, onDismiss = { showWholesalerDetails = false },
-            onSend = { fields ->
-                showWholesalerDetails = false
-                openWhatsApp(context, d.wholesaler?.whatsappNumber.orEmpty(), vm.wholesalerReminder(d, fields))
-            },
-        )
-    }
-    if (showCustomerDetails && d != null) {
-        OrderCardsSheet(
-            title = "Details and terms for the customer", key = "order_customer", default = com.saayu.collection.domain.CardFields.ORDER_CUSTOMER,
-            buttonText = "Send to customer", messageOnly = true, onDismiss = { showCustomerDetails = false },
-            onSend = { fields ->
-                showCustomerDetails = false
-                scope.launch { openWhatsApp(context, d.customer?.mobile.orEmpty(), vm.messageWithTerms(d, fields)) }
-            },
-        )
-    }
-    if (showWholesalerCards && d != null) {
-        OrderCardsSheet(
-            title = "Order cards for the wholesaler", groupableLines = d.items.size, key = "order_wholesaler", default = com.saayu.collection.domain.CardFields.ORDER_WHOLESALER,
-            buttonText = "Send reminder", onDismiss = { showWholesalerCards = false },
-            onSend = { fields ->
-                showWholesalerCards = false
-                scope.launch {
-                    val cards = vm.cards(context, d, fields, CardStyle.WHOLESALER)
-                    com.saayu.collection.ui.sarees.shareCardsToWhatsApp(
-                        context, cards, vm.wholesalerReminder(d, fields), d.wholesaler?.whatsappNumber.orEmpty(),
-                        "Message copied. Paste it as the caption",
-                    )
-                }
-            },
-        )
+    composing?.let { (kind, cards) ->
+        com.saayu.collection.ui.share.OrderComposer(orderId, kind, onDismiss = { composing = null }, detail = d, cards = cards)
     }
 
     androidx.compose.material3.ProvideTextStyle(TightText) {
@@ -670,6 +662,8 @@ fun OrderDetailScreen(
                     HorizontalDivider(Modifier.padding(horizontal = 0.dp), color = Color.Transparent)
                     OrderActions(
                         d,
+                        archiveBlocker = money.archiveBlocker,
+                        onOutOfStock = { vm.moneyError = null; outOfStock = true },
                         onRecordPayment = { onRecordPayment(orderId) },
                         onSend = { onSend(orderId) },
                         onShip = { onShip(orderId) },
@@ -677,18 +671,12 @@ fun OrderDetailScreen(
                         onConfirmNewPrice = { onEditPrices(orderId, true) },
                         onPayWholesaler = { onPayWholesaler(orderId) },
                         onEditPrices = { onEditPrices(orderId, false) },
-                        onReminder = {
-                            val text = OrderRules.reminderMessage(d.customer?.name.orEmpty(), d.itemsPhrase, OrderRules.remaining(d.order.sellingPrice, d.received))
-                            openWhatsApp(context, d.customer?.mobile.orEmpty(), text)
-                        },
+                        onReminder = { compose(com.saayu.collection.domain.share.ComposeKind.PAYMENT_REMINDER) },
                         onCancel = { confirmCancel = true },
                         onDelivered = vm::markDelivered,
                         onArchive = vm::setArchived,
                         onReportIssue = { reportIssue = true },
-                        onClaim = {
-                            val text = "Hi, there is a problem with an order.\nOrder #${d.order.id}: ${d.itemsShort}\nCustomer: ${d.customer?.name.orEmpty()}\nIssue: ${d.order.issueNote}\nI will share the unboxing video."
-                            openWhatsApp(context, d.wholesaler?.whatsappNumber.orEmpty(), text)
-                        },
+                        onClaim = { compose(com.saayu.collection.domain.share.ComposeKind.CLAIM) },
                         onResolve = vm::resolveIssue,
                         onCopyTracking = {
                             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -718,7 +706,22 @@ fun OrderDetailScreen(
             if (d.order.status == OrderStatus.SHIPPED || d.order.status == OrderStatus.DELIVERED) {
                 com.saayu.collection.ui.shipping.ShipmentCard(orderId, d.order, d.customer?.mobile.orEmpty())
             }
-            SummaryCard(d, onOpenSaree)
+            SummaryCard(d, onOpenSaree, money.history)
+            if (money.overpaid > 0 && d.order.status != OrderStatus.CANCELLED) {
+                OutlinedButton(onClick = { vm.moneyError = null; refunding = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Record refund of up to ${Pricing.rupees(money.overpaid)}")
+                }
+            }
+            com.saayu.collection.ui.money.OrderMoneySection(
+                d.order, money, d.customer?.name.orEmpty(), d.wholesaler?.name.orEmpty(),
+                onOpenOrder = onOpenOrder, onReview = onReview,
+                onRefundCustomer = { vm.moneyError = null; refunding = true },
+                onRefundWholesaler = { vm.moneyError = null; refunding = false },
+                onTellCustomer = { compose(com.saayu.collection.domain.share.ComposeKind.CANCEL_CUSTOMER) },
+                onTellWholesaler = { compose(com.saayu.collection.domain.share.ComposeKind.CANCEL_WHOLESALER) },
+                onUndo = { vm.moneyError = null; confirmUndo = true },
+            )
+            vm.moneyError?.let { if (!outOfStock && refunding == null) Text(it, color = Red, fontSize = 13.sp) }
             CustomerCard(d, onChange = { pickAddress = true })
             if (pickAddress) {
                 val options by vm.addresses.collectAsStateWithLifecycle()
@@ -743,15 +746,15 @@ fun OrderDetailScreen(
             }
             if (d.order.status != OrderStatus.CANCELLED) {
                 ShareCard(
-                    onCards = { showCards = true },
-                    onTerms = { showCustomerDetails = true },
+                    onCards = { compose(com.saayu.collection.domain.share.ComposeKind.ORDER_CARDS, cards = true) },
+                    onTerms = { compose(com.saayu.collection.domain.share.ComposeKind.ORDER_DETAILS) },
                     onInvoice = { onInvoice(orderId) },
                 )
             }
             if (d.order.status == OrderStatus.SENT_TO_WHOLESALER || d.order.status == OrderStatus.CONFIRMED) {
                 ShareWholesalerCard(
-                    onCards = { showWholesalerCards = true },
-                    onDetails = { showWholesalerDetails = true },
+                    onCards = { compose(com.saayu.collection.domain.share.ComposeKind.WHOLESALER_REMINDER, cards = true) },
+                    onDetails = { compose(com.saayu.collection.domain.share.ComposeKind.WHOLESALER_REMINDER) },
                 )
             }
             if (d.order.issueNote.isNotBlank()) Text("Issue: ${d.order.issueNote}", color = Red, fontWeight = FontWeight.SemiBold)
@@ -759,14 +762,35 @@ fun OrderDetailScreen(
     }
     }
 
-    if (confirmCancel) {
-        AlertDialog(
-            onDismissRequest = { confirmCancel = false },
-            title = { Text("Cancel this order?") },
-            text = { Text("Payments already received stay on record. Refund the customer yourself if needed.") },
-            confirmButton = { TextButton(onClick = { confirmCancel = false; vm.cancel() }) { Text("Cancel order") } },
-            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep order") } },
-        )
+    if (confirmCancel && d != null) {
+        com.saayu.collection.ui.money.CancelSheet(d.items, d.received, d.paidToWholesaler, onDismiss = { confirmCancel = false }) { confirmCancel = false; vm.cancel(it) }
+    }
+    if (outOfStock && d != null) {
+        com.saayu.collection.ui.money.OutOfStockSheet(d.items, vm::splitPlan, vm.moneyError, onDismiss = { outOfStock = false }) { units, reason, plan, c, w ->
+            vm.cancelUnits(units, reason, plan, c, w) { outOfStock = false }
+        }
+    }
+    refunding?.let { customerSide ->
+        val most = if (!customerSide) money.credit else if (d?.order?.status == OrderStatus.CANCELLED) money.advance else money.overpaid
+        com.saayu.collection.ui.money.RefundSheet(
+            d?.order?.id ?: 0L,
+            if (customerSide) "Refund customer" else "Wholesaler refunded me",
+            if (customerSide) "Money you return to ${d?.customer?.name.orEmpty()}." else "Money ${d?.wholesaler?.name.orEmpty()} returns to you.",
+            most, vm.moneyError, onDismiss = { refunding = null },
+        ) { amount, method, at, reference ->
+            if (customerSide) vm.refundCustomer(amount, most, method, at, reference) { refunding = null }
+            else vm.refundWholesaler(amount, most, method, at, reference) { refunding = null }
+        }
+    }
+    if (confirmUndo) {
+        com.saayu.collection.ui.ConfirmSheet(
+            "Undo this cancellation?", "The sarees go back onto order #${d?.order?.splitFromOrderId}. Both entries stay in the history.",
+            onDismiss = { confirmUndo = false }, confirm = "Undo", onConfirm = { confirmUndo = false; vm.undo { money.original?.let { onOpenOrder(it.id) } } },
+        ) {
+            d?.items?.forEach { r ->
+                com.saayu.collection.ui.money.SareeLine(r.cover, r.mainOnly, r.saree?.name ?: "Saree removed", listOfNotNull(r.item.colorName.ifBlank { null }, "\u00D7 ${r.item.quantity}").joinToString(" "))
+            }
+        }
     }
     if (reportIssue) {
         var note by remember { mutableStateOf("") }
@@ -780,31 +804,37 @@ fun OrderDetailScreen(
     }
 }
 
+@Composable
 private fun stateBanner(d: OrderDetail): Triple<String, Color, Color>? {
     val o = d.order
-    val soft = Color(0xFFF6EEEF)
+    val soft = MaterialTheme.colorScheme.surfaceVariant
     return when (d.state) {
         OrderState.BALANCE_DUE -> Triple(
             "The full payment has not been received. Do not send to the wholesaler until it is paid in full.",
             AmberSoft, Amber,
         )
         OrderState.TO_SEND -> Triple("Paid in full. Send the order to the wholesaler.", GreenSoft, Green)
-        OrderState.SENT -> Triple("Sent to the wholesaler. Tap \"Wholesaler confirmed\" when it says it can ship.", soft, MaterialTheme_onSurface)
+        OrderState.SENT -> Triple("Sent to the wholesaler. Tap \"Wholesaler confirmed\" when it says it can ship.", soft, Ink)
         OrderState.CONFIRMED -> Triple("The wholesaler confirmed. Pay ${Pricing.rupees(OrderRules.wholesalerDue(o, d.paidToWholesaler))} to the wholesaler so it can ship.", AmberSoft, Amber)
-        OrderState.READY_TO_SHIP -> Triple("Paid to the wholesaler. Add the courier and tracking number when it ships.", soft, MaterialTheme_onSurface)
-        OrderState.SHIPPED -> Triple("In transit${o.expectedAt?.let { ". Expected by ${formatDay(it)}" } ?: ""}. Mark delivered when the customer confirms.", soft, MaterialTheme_onSurface)
+        OrderState.READY_TO_SHIP -> Triple("Paid to the wholesaler. Add the courier and tracking number when it ships.", soft, Ink)
+        OrderState.SHIPPED -> Triple("In transit${o.expectedAt?.let { ". Expected by ${formatDay(it)}" } ?: ""}. Mark delivered when the customer confirms.", soft, Ink)
         OrderState.DELAYED -> Triple("Late. It was expected by ${o.expectedAt?.let { formatDay(it) }}. Ask the wholesaler or courier for an update.", RedSoft, Red)
         OrderState.ISSUE -> Triple(o.issueNote, RedSoft, Red)
-        OrderState.CANCELLED -> Triple(if (o.archivedAt == null) "This order was cancelled." else "This order was cancelled. It is archived.", GreySoft, Grey)
+        OrderState.CANCELLED -> Triple(
+            (if (o.undoneAt != null) "This cancellation was undone." else "Cancelled" + o.cancelledAt?.let { " on ${formatDay(it)}" }.orEmpty() + o.cancelReason.takeIf { it.isNotBlank() }?.let { " \u00B7 $it" }.orEmpty() + ".") +
+                if (o.archivedAt == null) "" else " It is archived.",
+            GreySoft, Grey,
+        )
         OrderState.DELIVERED -> Triple("Delivered${o.deliveredAt?.let { " on ${formatDay(it)}" } ?: ""}.", GreenSoft, Green)
     }
 }
 
-private val MaterialTheme_onSurface = Color(0xFF2A1B24)
 
 @Composable
 private fun OrderActions(
     d: OrderDetail,
+    archiveBlocker: String?,
+    onOutOfStock: () -> Unit,
     onRecordPayment: () -> Unit,
     onSend: () -> Unit,
     onShip: () -> Unit,
@@ -870,7 +900,7 @@ private fun OrderActions(
             secondary("Mark issue resolved", onResolve)
         }
         OrderState.CANCELLED ->
-            if (d.order.archivedAt == null) primary("Archive order") { onArchive(true) }
+            if (d.order.archivedAt == null) { if (archiveBlocker == null) primary("Archive order") { onArchive(true) } }
             else primary("Unarchive order") { onArchive(false) }
     }
 
@@ -882,16 +912,25 @@ private fun OrderActions(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (other != null) {
                 OutlinedButton(
-                    onClick = other.second, modifier = Modifier.weight(0.42f).height(52.dp),
-                    border = BorderStroke(1.5.dp, Color(0xFFCDB6B9)), contentPadding = PaddingValues(horizontal = 8.dp),
+                    onClick = other.second, modifier = Modifier.weight(0.42f).heightIn(min = 52.dp),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline), contentPadding = PaddingValues(horizontal = 8.dp),
                 ) { Text(other.first, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
             }
-            Button(onClick = main.second, modifier = Modifier.weight(0.58f).height(52.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Button(onClick = main.second, modifier = Modifier.weight(0.58f).heightIn(min = 52.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Text(main.first, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
     if (link != null) {
-        TextButton(onClick = link.second, modifier = Modifier.fillMaxWidth()) { Text(link.first, color = Red, fontWeight = FontWeight.Medium) }
+        // Only before the parcel is on its way can a saree still turn out to be unavailable.
+        if (d.order.shippedAt == null && link.first == "Cancel order") {
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(onClick = onOutOfStock, modifier = Modifier.weight(1f)) { Text("Item out of stock", fontWeight = FontWeight.Medium) }
+                TextButton(onClick = link.second, modifier = Modifier.weight(1f)) { Text(link.first, color = Red, fontWeight = FontWeight.Medium) }
+            }
+        } else TextButton(onClick = link.second, modifier = Modifier.fillMaxWidth()) { Text(link.first, color = Red, fontWeight = FontWeight.Medium) }
+    }
+    if (d.order.status == OrderStatus.CANCELLED && d.order.archivedAt == null && archiveBlocker != null) {
+        Text("Archive: $archiveBlocker", color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
     }
 }

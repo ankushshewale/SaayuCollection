@@ -1,5 +1,8 @@
 package com.saayu.collection.ui.orders
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.saayu.collection.AppContainer
@@ -42,12 +45,21 @@ enum class OrderFilter(val label: String, val states: Set<OrderState>?) {
     SHIPPED("Shipped", setOf(OrderState.SHIPPED)),
     DELAYED("Delayed", setOf(OrderState.DELAYED)),
     ISSUES("Issues", setOf(OrderState.ISSUE)),
+    /** Cancelled orders that still hold a customer advance or wholesaler credit. */
+    MONEY_PENDING("Money pending", null),
     ARCHIVED("Archived", null),
     ;
 
-    /** Archived orders are listed only under Archived. */
-    fun shows(order: SareeOrder, state: OrderState): Boolean =
-        if (this == ARCHIVED) order.archivedAt != null else order.archivedAt == null && (states == null || state in states)
+    /**
+     * Archived orders are listed only under Archived, except that money still held is never hidden: an archived
+     * order with an advance or credit ([pending]) is also under Money pending, as in Home's Money to settle.
+     */
+    fun shows(order: SareeOrder, state: OrderState, pending: Boolean = false): Boolean = when {
+        this == ARCHIVED -> order.archivedAt != null
+        this == MONEY_PENDING -> pending
+        order.archivedAt != null -> false
+        else -> states == null || state in states
+    }
 }
 
 data class OrderRow(
@@ -59,7 +71,14 @@ data class OrderRow(
     val state: OrderState,
     /** Sarees in the order beyond the first one. */
     val extraItems: Int = 0,
-)
+    /** Still held on a cancelled order: the customer's advance and the wholesaler's credit. */
+    val advance: Int = 0,
+    val credit: Int = 0,
+    /** [cover] is the main photo standing in for an ordered color that has none. */
+    val mainOnly: Boolean = false,
+) {
+    val moneyPending: Boolean get() = advance > 0 || credit > 0
+}
 
 class OrdersViewModel(private val c: AppContainer) : ViewModel() {
     private val _filter = MutableStateFlow(OrderFilter.ALL)
@@ -73,21 +92,25 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
         c.customers.observeAll(),
         c.sarees.observe(0),
         c.sareePhotos.observeAll(),
-        combine(c.payments.observeAll(), c.orderItems.observeAll()) { p, i -> p to i },
+        combine(c.payments.observeAll(), c.orderItems.observeAll(), c.sareeColors.observeAll()) { p, i, colors -> Triple(p, i, colors) },
     ) { orders, customers, sarees, photos, paymentsAndItems ->
-        val (payments, items) = paymentsAndItems
+        val (payments, items, colors) = paymentsAndItems
         val now = System.currentTimeMillis()
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
         val received = payments.filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }
             .mapValues { e -> e.value.sumOf { it.amount } }
         val paidOut = payments.filter { it.direction == PaymentDirection.OUT }.groupBy { it.orderId }
             .mapValues { e -> e.value.sumOf { it.amount } }
-        val itemCounts = items.groupBy { it.orderId }.mapValues { it.value.size }
+        val lines = items.groupBy { it.orderId }
         orders.map { o ->
             val r = received[o.id] ?: 0
+            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, items, colors, covers[o.sareeId])
             OrderRow(
-                o, customers.firstOrNull { it.id == o.customerId }, sarees.firstOrNull { it.id == o.sareeId }, covers[o.sareeId], r,
-                OrderRules.state(o, r, now, paidOut[o.id] ?: 0), ((itemCounts[o.id] ?: 1) - 1).coerceAtLeast(0),
+                o, customers.firstOrNull { it.id == o.customerId }, sarees.firstOrNull { it.id == o.sareeId }, pic.path, r,
+                OrderRules.state(o, r, now, paidOut[o.id] ?: 0), ((lines[o.id]?.size ?: 1) - 1).coerceAtLeast(0),
+                com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.IN),
+                com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.OUT),
+                pic.mainOnly,
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -98,11 +121,11 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val counts: StateFlow<Map<OrderFilter, Int>> = visible.combine(_filter) { list, _ ->
-        OrderFilter.entries.associateWith { f -> list.count { f.shows(it.order, it.state) } }
+        OrderFilter.entries.associateWith { f -> list.count { f.shows(it.order, it.state, it.moneyPending) } }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val orders: StateFlow<List<OrderRow>> = combine(visible, _filter) { list, f ->
-        list.filter { f.shows(it.order, it.state) }
+        list.filter { f.shows(it.order, it.state, it.moneyPending) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }
 
@@ -113,6 +136,8 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
 suspend fun buildOrderCards(
     c: AppContainer, context: android.content.Context, d: OrderDetail, style: CardStyle, fields: com.saayu.collection.domain.CardFields,
     grouped: Boolean = false,
+    /** A preview is drawn into its own folder, so it never removes files that are being shared. */
+    folder: String = "label_cards",
 ): List<java.io.File> {
     val delivery = d.order.delivery(d.customer)
     // Grouping is for the wholesaler and only when there is more than one line; every line is listed, in message order.
@@ -127,7 +152,7 @@ suspend fun buildOrderCards(
             )
         }
         val deliver = com.saayu.collection.ui.sarees.deliveryText(fields, delivery.name, delivery.mobile, delivery.street, delivery.taluka, delivery.district, delivery.state, delivery.pincode)
-        return withContext(Dispatchers.IO) { com.saayu.collection.ui.sarees.buildGroupCards(context, lines, deliver, fields) }
+        return withContext(Dispatchers.IO) { com.saayu.collection.ui.sarees.buildGroupCards(context, lines, deliver, fields, folder) }
     }
     val specs = d.items.mapNotNull { r ->
         val saree = r.saree ?: return@mapNotNull null
@@ -137,10 +162,10 @@ suspend fun buildOrderCards(
         val file = c.photos.file(path).takeIf { it.exists() } ?: return@mapNotNull null
         CardSpec(file, saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, if (style == CardStyle.WHOLESALER) r.item.unitWholesalePrice else r.item.unitPrice, delivery.name, delivery.mobile, delivery.street, delivery.taluka, delivery.district, delivery.state, delivery.pincode)
     }
-    return withContext(Dispatchers.IO) { buildLabelCards(context, specs, style, fields) }
+    return withContext(Dispatchers.IO) { buildLabelCards(context, specs, style, fields, folder) }
 }
 
-data class OrderItemRow(val item: OrderItem, val saree: Saree?, val cover: String?)
+data class OrderItemRow(val item: OrderItem, val saree: Saree?, val cover: String?, val mainOnly: Boolean = false)
 
 data class OrderDetail(
     val order: SareeOrder,
@@ -186,7 +211,8 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
                 OrderRules.state(order, received, System.currentTimeMillis(), OrderRules.paidToWholesaler(order, payments)),
                 items.map { i ->
                     val colorPhoto = c.sareeColors.get(i.sareeId).firstOrNull { it.colorName == i.colorName && it.photoPath.isNotBlank() }?.photoPath
-                    OrderItemRow(i, c.sarees.get(i.sareeId), colorPhoto ?: c.sareePhotos.get(i.sareeId).firstOrNull()?.filePath)
+                    val pic = com.saayu.collection.domain.ItemPic.of(i.colorName, colorPhoto, c.sareePhotos.get(i.sareeId).firstOrNull()?.filePath)
+                    OrderItemRow(i, c.sarees.get(i.sareeId), pic.path, pic.mainOnly)
                 },
             )
         }
@@ -194,30 +220,39 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
 
     private val service = c.orderService
 
-    /** The message of each saree in the order, followed by the terms once, for the customer who has decided to order. */
-    suspend fun messageWithTerms(d: OrderDetail, fields: com.saayu.collection.domain.CardFields = com.saayu.collection.domain.CardFields()): String {
-        val template = CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value)
-        val parts = d.items.mapNotNull { r ->
-            val s = r.saree ?: return@mapNotNull null
-            val colors = c.sareeColors.get(s.id).map { it.colorName }.distinct()
-            CustomerMessage.render(template, s.name, s.code, r.item.unitPrice, colors, "", CustomerMessage.detailsOf(s.notes))
+    /** Balances, linked orders and history: what cancellations left on this order. */
+    val money: StateFlow<com.saayu.collection.data.OrderMoney> = combine(c.orders.observeAll(), c.payments.observeAll()) { orders, payments ->
+        com.saayu.collection.data.OrderMoney.of(orderId, orders, payments)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.saayu.collection.data.OrderMoney())
+
+    var moneyError by mutableStateOf<String?>(null)
+
+    private fun money(action: suspend () -> com.saayu.collection.data.OrderResult, onDone: (List<Long>) -> Unit) {
+        viewModelScope.launch {
+            when (val r = action()) {
+                is com.saayu.collection.data.OrderResult.Invalid -> moneyError = r.message
+                is com.saayu.collection.data.OrderResult.Ok -> { moneyError = null; onDone(r.ids) }
+            }
         }
-        if (parts.isEmpty()) return ""
-        // The ticked, non-empty delivery details go after the saree message and before the terms.
-        val deliver = OrderRules.deliveryLines(d.order.delivery(d.customer), fields)
-        val body = parts.joinToString("\n\n") + if (deliver.isEmpty()) "" else "\n\n*Deliver to*\n" + deliver.joinToString("\n")
-        return CustomerMessage.withTerms(body, c.appTexts.get(AppText.TERMS)?.value.orEmpty())
     }
 
-    /** A reminder to the wholesaler to ship this order, with the same details as the first message. */
-    fun wholesalerReminder(d: OrderDetail, fields: com.saayu.collection.domain.CardFields): String {
-        val lines = d.items.map { OrderRules.Line(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitWholesalePrice) }
-        return OrderRules.wholesalerReminder(lines, d.order.delivery(d.customer), fields, c.settings.ownerMobile.value, d.order.sentToWholesalerAt?.let { formatDay(it) })
-    }
+    suspend fun splitPlan(units: Map<Long, Int>) = service.money.plan(orderId, units)
 
-    /** Label cards for the customer: photo, name, code, color and the delivery address. */
-    suspend fun cards(context: android.content.Context, d: OrderDetail, fields: com.saayu.collection.domain.CardFields, style: CardStyle = CardStyle.CUSTOMER) =
-        buildOrderCards(c, context, d, style, fields, grouped = c.settings.groupWholesalerCards)
+    fun cancelUnits(
+        units: Map<Long, Int>, reason: String, plan: com.saayu.collection.data.SplitPlan, customerMoney: Int?, wholesalerMoney: Int?, onDone: () -> Unit,
+    ) = money({ service.money.cancelUnits(com.saayu.collection.data.CancelUnits(orderId, units, reason, plan.snapshot, customerMoney, wholesalerMoney)) }) { onDone() }
+
+    fun undo(onDone: () -> Unit) = money({ service.money.undo(orderId) }) { onDone() }
+
+    fun refundCustomer(amount: Int, expected: Int, method: PayMethod, at: Long, reference: String, onDone: () -> Unit) =
+        money({
+            val o = c.orders.get(orderId)
+            if (o?.status == com.saayu.collection.data.OrderStatus.CANCELLED) service.money.refundAdvance(orderId, amount, expected, method, reference, at)
+            else service.money.refundOverpaid(orderId, amount, expected, method, reference, at)
+        }) { onDone() }
+
+    fun refundWholesaler(amount: Int, expected: Int, method: PayMethod, at: Long, reference: String, onDone: () -> Unit) =
+        money({ service.money.refundCredit(orderId, amount, expected, method, reference, at) }) { onDone() }
 
     /** The customer's addresses to choose from when the delivery address of this order is changed. */
     val addresses: StateFlow<List<com.saayu.collection.data.CustomerAddress>> = c.orders.observe(orderId).flatMapLatest { o ->
@@ -231,7 +266,7 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     /** The wholesaler said it can ship at the current price. */
     fun confirm() { viewModelScope.launch { service.confirm(orderId) } }
 
-    fun cancel() { viewModelScope.launch { service.cancel(orderId) } }
+    fun cancel(reason: String) { viewModelScope.launch { service.cancel(orderId, reason) } }
 
     fun markDelivered() { viewModelScope.launch { service.markDelivered(orderId) } }
 
@@ -253,6 +288,18 @@ class RecordPaymentViewModel(private val c: AppContainer, private val orderId: L
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /** Advance the customer has, offered but not used until chosen. */
+    val sources: StateFlow<List<com.saayu.collection.data.MoneySource>> = combine(c.orders.observeAll(), c.payments.observeAll()) { orders, _ ->
+        orders.firstOrNull { it.id == orderId }?.let { c.orderService.money.advanceSources(it.customerId) }.orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _advance = MutableStateFlow(emptyMap<Long, Int>())
+    val advance: StateFlow<Map<Long, Int>> = _advance.asStateFlow()
+    fun setAdvance(v: Map<Long, Int>) {
+        _advance.value = v
+        _amount.value = ""
+        _error.value = null
+    }
+
     fun setAmount(v: String) {
         _amount.value = v
         _error.value = null
@@ -269,7 +316,7 @@ class RecordPaymentViewModel(private val c: AppContainer, private val orderId: L
     fun save(onDone: () -> Unit) {
         val amount = _amount.value.toIntOrNull() ?: 0
         viewModelScope.launch {
-            when (val r = c.orderService.recordPayment(orderId, amount, _method.value, _ref.value)) {
+            when (val r = c.orderService.recordPayment(orderId, amount, _method.value, _ref.value, _advance.value)) {
                 is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
                 else -> onDone()
             }
@@ -291,18 +338,6 @@ class SendWholesalerViewModel(private val c: AppContainer, private val orderId: 
         c.settings.groupWholesalerCards = v
         _grouped.value = v
     }
-
-    /** Saayu's own number, shown in the message; empty until she saves it in Wholesalers & storage. */
-    val ownerMobile: StateFlow<String> = c.settings.ownerMobile
-
-    fun message(d: OrderDetail, fields: com.saayu.collection.domain.CardFields): String = OrderRules.wholesalerMessage(
-        d.items.map { OrderRules.Line(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitWholesalePrice) },
-        d.order.delivery(d.customer), fields, ownerMobile.value,
-    )
-
-    /** One card per saree in the order (photo, name, code, color, quantity, delivery address), for the wholesaler. */
-    suspend fun cards(context: android.content.Context, d: OrderDetail, fields: com.saayu.collection.domain.CardFields): List<java.io.File> =
-        buildOrderCards(c, context, d, CardStyle.WHOLESALER, fields, grouped = c.settings.groupWholesalerCards)
 
     /** Marks the order as sent. Refused unless the customer has paid in full. */
     fun markSent(onDone: () -> Unit) {
@@ -414,9 +449,26 @@ class PayWholesalerOrderViewModel(private val c: AppContainer, private val order
         _ref.value = v
     }
 
+    /** Credit this order's wholesaler holds, offered but not used until chosen. */
+    val sources: StateFlow<List<com.saayu.collection.data.MoneySource>> = combine(c.orders.observeAll(), c.payments.observeAll()) { orders, _ ->
+        orders.firstOrNull { it.id == orderId }?.let { c.orderService.money.creditSources(c.orderService.money.wholesalerOf(it)) }.orEmpty()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _credit = MutableStateFlow(emptyMap<Long, Int>())
+    val credit: StateFlow<Map<Long, Int>> = _credit.asStateFlow()
+    fun setCredit(v: Map<Long, Int>) {
+        _credit.value = v
+        _error.value = null
+    }
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
-            if (c.orderService.payWholesaler(orderId, _method.value, _ref.value) is com.saayu.collection.data.OrderResult.Ok) onDone()
+            when (val r = c.orderService.payWholesaler(orderId, _method.value, _ref.value, _credit.value)) {
+                is com.saayu.collection.data.OrderResult.Ok -> onDone()
+                is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
+            }
         }
     }
 }
