@@ -9,7 +9,7 @@ page('home', {
     const whs = await wholesalers(true);
     if (store.wholesaler && !whs.some(w => w.id === store.wholesaler)) store.wholesaler = 0;
     const opts = ['<option value="0">All wholesalers</option>'].concat(whs.map(w => `<option value="${w.id}"${w.id === store.wholesaler ? ' selected' : ''}>${esc(w.name)}</option>`)).join('');
-    const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+    const today = `${weekdayText(Date.now())} ${dateText(Date.now())}`;
     setTop({ crumb: esc(today), title: 'Hello, Saayu!', actions: `<select class="pill" id="wsel" aria-label="Wholesaler">${opts}</select>` });
     document.getElementById('wsel').onchange = e => { store.wholesaler = Number(e.target.value); draw(); };
     let n = null, parcels = 0;

@@ -11,7 +11,9 @@ import androidx.palette.graphics.Palette
 import com.saayu.collection.domain.NamedColor
 import com.saayu.collection.domain.SareeColors
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -120,20 +122,50 @@ class PhotoStore(context: Context) {
         cache.snapshot().keys.filter { it.startsWith("$relativePath@") }.forEach { cache.remove(it) }
     }
 
-    /** Loads a photo for display, downsampled so its longest side is about [maxSide] px. */
-    suspend fun load(relativePath: String, maxSide: Int): ImageBitmap? {
-        val key = "$relativePath@$maxSide"
+    private fun key(relativePath: String, maxSide: Int, fill: IntSize?) =
+        if (fill == null) "$relativePath@$maxSide" else "$relativePath@${fill.width}x${fill.height}"
+
+    /** The picture [load] would give, if it is already in memory. */
+    fun cached(relativePath: String, maxSide: Int, fill: IntSize? = null): ImageBitmap? = cache.get(key(relativePath, maxSide, fill))
+
+    /** Only a few pictures are decoded at once; one that scrolls away while waiting is never decoded. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val decoding = Dispatchers.IO.limitedParallelism(4)
+
+    /**
+     * Loads a photo for display, downsampled so its longest side is about [maxSide] px. With [fill] (the pixels of a
+     * cropped box) it is instead scaled to just cover that box, never enlarged.
+     */
+    suspend fun load(relativePath: String, maxSide: Int, fill: IntSize? = null): ImageBitmap? {
+        val key = key(relativePath, maxSide, fill)
         cache.get(key)?.let { return it }
-        return withContext(Dispatchers.IO) {
+        return withContext(decoding) {
             val f = file(relativePath)
             if (!f.exists()) return@withContext null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.path, bounds)
-            var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeFile(f.path, opts)?.asImageBitmap()?.also { cache.put(key, it) }
+            val bitmap = if (fill != null) decodeToFill(f, fill) else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.path, bounds)
+                var sample = 1
+                while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+                BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+            bitmap?.asImageBitmap()?.also { cache.put(key, it) }
         }
+    }
+
+    private fun decodeToFill(f: File, box: IntSize): Bitmap? = try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = max(box.width.toFloat() / info.size.width, box.height.toFloat() / info.size.height)
+            if (scale < 1f) {
+                decoder.setTargetSize(
+                    (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                    (info.size.height * scale).roundToInt().coerceAtLeast(1),
+                )
+            }
+        }
+    } catch (e: Exception) {
+        null
     }
 
     data class ColorShare(val color: NamedColor, val share: Float)

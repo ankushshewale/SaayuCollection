@@ -22,7 +22,11 @@ class VideoStore(context: Context) {
     private val thumbDir = File(root, THUMB_DIR).apply { mkdirs() }
 
     /** A saved video: relative paths, length and size. */
-    data class Saved(val path: String, val thumbPath: String, val durationMs: Long, val sizeBytes: Long)
+    data class Saved(
+        val path: String, val thumbPath: String, val durationMs: Long, val sizeBytes: Long,
+        /** SHA-256 of the file, worked out while a picked or shared video is copied; empty otherwise. */
+        val hash: String = "",
+    )
 
     fun file(relativePath: String) = File(root, relativePath)
 
@@ -35,8 +39,11 @@ class VideoStore(context: Context) {
             val id = UUID.randomUUID().toString()
             val name = "$DIR/$id.$ext"
             out = file(name)
-            resolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return@withContext null
-            describe(out, id, name)
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            resolver.openInputStream(uri)?.use { input ->
+                out.outputStream().use { java.security.DigestInputStream(input, digest).copyTo(it) }
+            } ?: return@withContext null
+            describe(out, id, name)?.copy(hash = digest.digest().joinToString("") { "%02x".format(it) })
         } catch (e: Exception) {
             out?.delete()
             null

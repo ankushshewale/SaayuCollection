@@ -284,7 +284,7 @@ page('parcels', {
 /** Orders shipped from the inbox, under the day they were shipped. */
 function shippedList(rows) {
   if (!rows.length) return '';
-  return '<div class="mut" style="font-size:13px">Recently shipped from here</div>' + byDay(rows, s => s.shippedAt, 'short').map(([day, group]) => `<div class="dayhead">${day}</div>
+  return '<div class="mut" style="font-size:13px">Recently shipped from here</div>' + byDay(rows, s => s.shippedAt).map(([day, group]) => `<div class="dayhead">${day}</div>
     <div class="shiplist">${group.map(s => `<a href="#/orders/${s.id}">${sareeThumb(s.photo, s.units)}<span><b>${esc(s.name)}</b>
       <div style="font-size:13px">${esc([s.courier, s.docket].filter(Boolean).join(' \u00B7 '))}</div>
       <div class="mut" style="font-size:12px">#${s.id} &middot; ${s.units} saree${s.units === 1 ? '' : 's'}</div>${mainOnlyNote(s)}${s.delivered ? '<span class="pill-s" style="background:var(--ok-soft);color:var(--ok-ink)">Delivered</span>' : ''}</span><i>&rsaquo;</i></a>`).join('')}</div>`).join('');
@@ -334,12 +334,17 @@ function trackDialog(s) {
 }
 
 function reshareDialog(orderId, s) {
+  const href = i => `/api/shipping/photo/${i}?download=1` + logo.query([`parcel-${i}`]);
+  let box0 = null;
+  const logo = logoControl({ kind: 'parcel', items: () => s.photos.map(i => ({ key: `parcel-${i}`, src: shipUrl(i), thumb: shipUrl(i, 160) })),
+    changed: () => box0?.querySelectorAll('[data-parcel]').forEach(a => { a.href = href(a.dataset.parcel); }) });
   openComposer({
     ask: { kind: 'shipped', order: orderId }, title: 'Reshare tracking', intro: 'Nothing on the order changes.',
     extra: s.photos.length ? `<label class="check" style="cursor:pointer"><input type="checkbox" id="swith" style="accent-color:var(--plum)"> Include parcel photo</label>
       <div id="sphoto" hidden>${shipMsg('warn', 'The label shows your supplier\'s name and phone and any handwritten amount. The customer will see them. Download the photo and attach it in WhatsApp yourself.')}
-        <div class="sflex">${s.photos.map((i, n) => `<a class="btn2 small" href="/api/shipping/photo/${i}?download=1" download>Download photo${s.photos.length > 1 ? ' ' + (n + 1) : ''}</a>`).join('')}</div></div>` : '',
-    wire: m => { const c = m.el.querySelector('#swith'); if (c) c.onchange = () => { m.el.querySelector('#sphoto').hidden = !c.checked; }; },
+        <div class="lghost"></div>
+        <div class="sflex">${s.photos.map((i, n) => `<a class="btn2 small" data-parcel="${i}" href="/api/shipping/photo/${i}?download=1" download>Download photo${s.photos.length > 1 ? ' ' + (n + 1) : ''}</a>`).join('')}</div></div>` : '',
+    wire: m => { box0 = m.el; const host = m.el.querySelector('.lghost'); if (host) logo.mount(host); const c = m.el.querySelector('#swith'); if (c) c.onchange = () => { m.el.querySelector('#sphoto').hidden = !c.checked; }; },
   });
 }
 

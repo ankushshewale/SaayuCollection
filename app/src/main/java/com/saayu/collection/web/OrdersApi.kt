@@ -25,6 +25,7 @@ class OrdersApi(
     private val service: OrderService,
     private val photos: PhotoStore,
     private val shipping: com.saayu.collection.data.ShippingService? = null,
+    private val logo: com.saayu.collection.data.LogoStamp? = null,
 ) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
@@ -54,14 +55,18 @@ class OrdersApi(
                 .put("color", it.item.colorName).put("quantity", it.item.quantity).put("unitPrice", it.item.unitPrice)
                 .put("wholesalePrice", it.saree?.wholesalePrice ?: 0).put("photo", it.photo ?: JSONObject.NULL).put("mainOnly", it.mainOnly).put("total", it.total))
         }
-        return json(JSONObject().put("lines", arr).put("total", c.total).put("count", c.count).put("wholesalerName", c.wholesalerName))
+        return json(JSONObject().put("lines", arr).put("total", c.total).put("count", c.count).put("wholesalerName", c.wholesalerName).put("archived", c.archived))
     }
 
     private suspend fun addToCart(request: HttpRequest): HttpResponse {
         val b = body(request)
         val r = service.addToCart(b.optLong("sareeId"), b.optString("color", ""), b.optInt("quantity", 1), b.optBoolean("startNew", false))
             ?: return err(404, "Saree not found")
-        return if (r == AddResult.ADDED) ok() else HttpResponse.json(409, JSONObject().put("error", "Your cart has another wholesaler's sarees.").put("otherWholesaler", true).toString())
+        return when (r) {
+            AddResult.ADDED -> ok()
+            AddResult.OTHER_WHOLESALER -> HttpResponse.json(409, JSONObject().put("error", "Your cart has another wholesaler's sarees.").put("otherWholesaler", true).toString())
+            AddResult.ARCHIVED -> err(400, "This wholesaler is archived")
+        }
     }
 
     private suspend fun cartLine(request: HttpRequest): HttpResponse? {
@@ -206,7 +211,7 @@ class OrdersApi(
         if (parts.size == 1) return if (m == "GET") detail(id) else null
         val action = parts[1]
         if (m == "GET") return when (action) {
-            "photos-zip" -> photosZip(id)
+            "photos-zip" -> photosZip(id, request.query["logo"])
             "shipped-message" -> shippedMessage(id, request)
             else -> null
         }
@@ -253,7 +258,7 @@ class OrdersApi(
         }
     }
 
-    private fun day(ms: Long) = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(ms))
+    private fun day(ms: Long) = com.saayu.collection.domain.DisplayDate.day(ms)
 
     private suspend fun detail(id: Long): HttpResponse {
         val d = service.full(id) ?: return err(404, "Order not found")
@@ -278,6 +283,7 @@ class OrdersApi(
         val out = JSONObject().put("id", o.id).put("status", o.status.name).put("state", d.state.name).put("stateLabel", d.state.label)
             .put("customerId", o.customerId).put("customerName", cu?.name.orEmpty()).put("customerMobile", customerPhone)
             .put("wholesalerId", d.wholesaler?.id ?: 0).put("wholesalerName", d.wholesaler?.name.orEmpty()).put("wholesalerPhone", wholesalerPhone)
+            .put("wholesalerArchived", d.wholesaler?.isArchived == true)
             .put("price", o.sellingPrice).put("wholesalePrice", o.wholesalePrice).put("received", d.received).put("paidOut", d.paidOut)
             .put("remaining", OrderRules.remaining(o.sellingPrice, d.received)).put("wholesalerDue", OrderRules.wholesalerDue(o, d.paidOut))
             .put("orderedAt", o.orderedAt).put("sentAt", o.sentToWholesalerAt ?: JSONObject.NULL).put("shippedAt", o.shippedAt ?: JSONObject.NULL)
@@ -313,7 +319,8 @@ class OrdersApi(
     }
 
     /** One photo per saree line, the color's own photo, named in order so the wholesaler's chat shows what to send. */
-    private suspend fun photosZip(id: Long): HttpResponse {
+    private suspend fun photosZip(id: Long, logoJson: String?): HttpResponse {
+        val mark = com.saayu.collection.domain.LogoChoice.fromJson(logoJson)
         val d = service.full(id) ?: return err(404, "Order not found")
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
@@ -322,7 +329,7 @@ class OrdersApi(
                 if (!photos.isStored(path)) return@forEachIndexed
                 val f = photos.file(path).takeIf { it.exists() } ?: return@forEachIndexed
                 val name = "${i + 1}-${(r.saree?.code?.ifBlank { null } ?: r.saree?.name ?: "saree")}-${r.item.colorName.ifBlank { "photo" }}.jpg".replace(Regex("[^A-Za-z0-9._-]"), "_")
-                zip.putNextEntry(ZipEntry(name)); zip.write(f.readBytes()); zip.closeEntry()
+                zip.putNextEntry(ZipEntry(name)); zip.write((if (mark.on) logo?.bytes(f, mark, path) else null) ?: f.readBytes()); zip.closeEntry()
             }
         }
         return HttpResponse(200, "application/zip", out.toByteArray(), mapOf("Content-Disposition" to "attachment; filename=\"order-$id-photos.zip\""))

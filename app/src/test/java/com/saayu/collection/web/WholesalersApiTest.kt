@@ -105,14 +105,58 @@ class WholesalersApiTest {
         assertTrue(l.getJSONArray("history").getJSONObject(0).getLong("paidAt") > 0)
     }
 
-    @Test fun removedWholesalersDisappear() {
+    @Test fun archivedWholesalersAreListedApartAndCannotBeEdited() {
         val w = create(); create("Rani")
         assertEquals(200, call("DELETE", "/api/wholesalers/$w").status)
         assertEquals(404, call("GET", "/api/wholesalers/$w").status)
         assertEquals(404, call("DELETE", "/api/wholesalers/$w").status)
         assertEquals(404, call("PUT", "/api/wholesalers/$w", """{"name":"Back"}""").status)
         val list = obj(call("GET", "/api/wholesaler-overview")).getJSONArray("wholesalers")
-        assertEquals(1, list.length())
+        assertEquals(2, list.length())
+        assertEquals(mapOf("Mauli Textiles" to true, "Rani" to false), (0 until list.length()).map { list.getJSONObject(it) }.associate { it.getString("name") to it.getBoolean("removed") })
+    }
+
+    @Test fun reactivateBringsBackTheSameWholesaler() {
+        val w = create()
+        assertEquals(400, call("POST", "/api/wholesalers/$w/reactivate", "{}").status)
+        assertEquals(400, call("POST", "/api/wholesalers/999/reactivate", "{}").status)
+        call("DELETE", "/api/wholesalers/$w")
+        assertEquals(200, call("POST", "/api/wholesalers/$w/reactivate", "{}").status)
+        assertEquals(150, obj(call("GET", "/api/wholesalers/$w")).getInt("margin"))
+    }
+
+    @Test fun archivingFromTheLaptopTellsThePhone() {
+        val told = mutableListOf<Long>()
+        app = WebApp({ null }, handlers = listOf(WholesalersApi(WholesalerService(db)) { told += it }))
+        val w = create()
+        call("DELETE", "/api/wholesalers/$w")
+        call("DELETE", "/api/wholesalers/$w")
+        assertEquals(listOf(w), told)
+    }
+
+    @Test fun reactivateNeedsASignIn() {
+        val w = create()
+        call("DELETE", "/api/wholesalers/$w")
+        val headers = mapOf("host" to "192.168.1.5:8080", "x-saayu-web" to "1")
+        val r = runBlocking { app.handle(HttpRequest("POST", "/api/wholesalers/$w/reactivate", emptyMap(), headers, "{}".toByteArray(), "192.168.1.8", secure = true)) }
+        assertEquals(401, r.status)
+        assertTrue(runBlocking { db.wholesalerDao().get(w)!!.isArchived })
+    }
+
+    @Test fun anArchivedNameOffersReactivationAndAClashAsksForANewName() {
+        val w = create()
+        assertEquals(400, call("POST", "/api/wholesalers", """{"name":"mauli  textiles"}""").status)
+        call("DELETE", "/api/wholesalers/$w")
+        val offer = call("POST", "/api/wholesalers", """{"name":"mauli textiles"}""")
+        assertEquals(409, offer.status)
+        assertEquals(w, obj(offer).getLong("archivedId"))
+        // An older install may already have an active one with the same name.
+        runBlocking { db.wholesalerDao().insert(com.saayu.collection.data.Wholesaler(name = "Mauli Textiles")) }
+        val clash = call("POST", "/api/wholesalers/$w/reactivate", "{}")
+        assertEquals(409, clash.status)
+        assertTrue(obj(clash).getBoolean("nameTaken"))
+        assertEquals(200, call("POST", "/api/wholesalers/$w/reactivate", """{"name":"Mauli old"}""").status)
+        assertEquals("Mauli old", obj(call("GET", "/api/wholesalers/$w")).getString("name"))
     }
 
     @Test fun accountListsCreditApartFromWhatIsOwed() {

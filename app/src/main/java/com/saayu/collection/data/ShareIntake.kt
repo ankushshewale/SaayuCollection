@@ -64,12 +64,15 @@ class ShareIntake(context: Context, private val inbox: InboxService) {
         id
     }
 
-    /** Photos picked inside the app for a draft. Returns a note for the person when some were left out. */
+    /** Photos and videos picked inside the app for a draft. Returns a note for the person when some were left out. */
     suspend fun addPicked(draftId: Long, uris: List<Uri>): String? = scope.async {
         var repeats = 0
         var failed = 0
         uris.forEach { uri ->
-            val outcome = runCatching { read(uri)?.let { inbox.addPhoto(draftId, it, fromShare = false) } }.getOrNull()
+            val outcome = runCatching {
+                if (resolver.getType(uri)?.startsWith("video/") == true) videos.import(uri)?.let { inbox.addVideo(draftId, it, fromShare = false) }
+                else read(uri)?.let { inbox.addPhoto(draftId, it, fromShare = false) }
+            }.getOrNull()
             if (outcome == AddOutcome.REPEAT) repeats++ else if (outcome != AddOutcome.ADDED) failed++
         }
         listOfNotNull(

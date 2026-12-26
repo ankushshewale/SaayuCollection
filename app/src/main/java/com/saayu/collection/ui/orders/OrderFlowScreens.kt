@@ -249,6 +249,9 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                     )
                 }
             }
+            if (canSend && detail.wholesaler?.isArchived == true) {
+                Text("${detail.wholesaler?.name} is archived. Check that they still supply before you send this.", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+            }
             if (canSend) {
                 Text("Customer has paid ${Pricing.rupees(detail.received)}. Ready to send.", color = Green)
             } else {

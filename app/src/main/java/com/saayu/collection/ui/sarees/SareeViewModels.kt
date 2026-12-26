@@ -50,7 +50,7 @@ class SareesViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Every saree with its color names, newest first. */
     val items: StateFlow<List<CatalogueFilter.Item>> =
-        combine(c.sarees.observe(0L), c.sareeColors.observeAll()) { sarees, colors ->
+        combine(c.sarees.observeListed(0L), c.sareeColors.observeAll()) { sarees, colors ->
             val names = colors.groupBy { it.sareeId }
             sarees.map { s -> CatalogueFilter.Item(s, names[s.id].orEmpty().map { it.colorName }.distinct()) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -322,6 +322,54 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         _colors.value = _colors.value - item
     }
 
+    /** A picked picture waiting for "Replace" or "Cancel". */
+    data class Replacement(val old: PhotoItem, val path: String, val inOrders: Boolean)
+
+    private val _replacement = MutableStateFlow<Replacement?>(null)
+    val replacement: StateFlow<Replacement?> = _replacement.asStateFlow()
+
+    /** Copies the picked picture and offers it beside the old one. Nothing on the form changes yet. */
+    fun pickReplacement(old: PhotoItem, uri: Uri) {
+        viewModelScope.launch {
+            _importing.value = true
+            val path = c.photos.import(uri)
+            val inOrders = sareeId != 0L && old.id != 0L && c.orderItems.usesSaree(sareeId)
+            _importing.value = false
+            if (path == null) _error.value = "That photo could not be read"
+            else {
+                cancelReplacement()
+                _replacement.value = Replacement(old, path, inOrders)
+            }
+        }
+    }
+
+    fun cancelReplacement() {
+        _replacement.value?.let { c.photos.delete(it.path) }
+        _replacement.value = null
+    }
+
+    /** The new picture takes the old one's place and color labels. The old file goes only when the save succeeds. */
+    fun confirmReplacement() {
+        val r = _replacement.value ?: return
+        _replacement.value = null
+        val at = _photos.value.indexOf(r.old)
+        if (at < 0) {
+            c.photos.delete(r.path)
+            return
+        }
+        _photos.value = _photos.value.toMutableList().also { it[at] = PhotoItem(0, r.path) }
+        _colors.value = _colors.value.map { if (it.photoPath == r.old.path) it.copy(photoPath = r.path) else it }
+        _detected.value = _detected.value.filter { it.photoPath != r.old.path }
+        _error.value = null
+        if (r.old.id == 0L) c.photos.delete(r.old.path) else removedPhotos += r.old
+        // Colors in the new picture are only offered: the labels stay as they were.
+        viewModelScope.launch {
+            val found = c.photos.colorShares(r.path)
+            _detected.value = _detected.value.filter { it.photoPath != r.path } +
+                found.map { ColorItem(it.color.name, SareeColors.hexString(it.color.hex), ColorSource.SUGGESTED, r.path) }
+        }
+    }
+
     fun removePhoto(item: PhotoItem) {
         _photos.value = _photos.value - item
         _colors.value = _colors.value.filter { it.photoPath != item.path }
@@ -335,6 +383,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     override fun onCleared() {
         // Leaving without saving: forget the photos copied during this visit.
+        _replacement.value?.let { c.photos.delete(it.path) }
         if (!saved) {
             _photos.value.filter { it.id == 0L }.forEach { c.photos.delete(it.path) }
             _videos.value.filter { it.id == 0L }.forEach { c.videos.delete(it.path, it.thumbPath) }
@@ -378,6 +427,12 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
 
     val wholesalerNumber = MutableStateFlow("")
     val wholesalerName = MutableStateFlow("")
+
+    /** Null until known. An archived wholesaler's saree can be looked at, not shared or sold. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val archived: StateFlow<Boolean?> = saree.filterNotNull().flatMapLatest { c.wholesalers.observe(it.wholesalerId) }
+        .map { it?.isArchived == true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** The wholesaler's terms and conditions, shared separately from the price message. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -482,15 +537,6 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     fun change(v: TextFieldValue) {
         _value.value = v
-        refresh()
-    }
-
-    /** Puts {key} where the cursor is, replacing any selected text. */
-    fun insert(key: String) {
-        val v = _value.value
-        val token = "{$key}"
-        val start = v.selection.min
-        _value.value = TextFieldValue(v.text.replaceRange(start, v.selection.max, token), TextRange(start + token.length))
         refresh()
     }
 

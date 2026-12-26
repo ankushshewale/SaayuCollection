@@ -38,7 +38,7 @@ class WholesalerListViewModel(private val c: AppContainer) : ViewModel() {
 /** The Manage list: each wholesaler with the credit they hold and what is owed. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class WholesalerManageViewModel(private val c: AppContainer) : ViewModel() {
-    val items = combine(c.wholesalers.observeActive(), c.sarees.observeCounts(), c.orders.observeAll(), c.payments.observeAll()) { _, _, _, _ -> }
+    val items = combine(c.wholesalers.observeAll(), c.sarees.observeCounts(), c.orders.observeAll(), c.payments.observeAll()) { _, _, _, _ -> }
         .mapLatest { c.wholesalerService.manageList() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val currentId: StateFlow<Long> = c.settings.currentWholesalerId
@@ -59,6 +59,26 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
     val error: StateFlow<String?> = _error.asStateFlow()
 
     private var loaded: Wholesaler? = null
+
+    private val _nameArchived = MutableStateFlow<com.saayu.collection.data.WholesalerResult.NameArchived?>(null)
+    /** Set when the name typed belongs to an archived wholesaler, to offer reactivating it. */
+    val nameArchived: StateFlow<com.saayu.collection.data.WholesalerResult.NameArchived?> = _nameArchived.asStateFlow()
+
+    fun useAnotherName() {
+        _nameArchived.value = null
+    }
+
+    fun reactivateNamed(onDone: (Long) -> Unit) {
+        val other = _nameArchived.value ?: return
+        _nameArchived.value = null
+        viewModelScope.launch {
+            when (val r = c.wholesalerService.reactivate(other.id)) {
+                is com.saayu.collection.data.WholesalerResult.Saved -> onDone(r.id)
+                is com.saayu.collection.data.WholesalerResult.Invalid -> _error.value = r.message
+                else -> _error.value = "A wholesaler with this name already exists"
+            }
+        }
+    }
 
     init {
         if (id != 0L) {
@@ -89,6 +109,8 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
             )
             when (val r = c.wholesalerService.save(draft)) {
                 is com.saayu.collection.data.WholesalerResult.Invalid -> _error.value = r.message
+                is com.saayu.collection.data.WholesalerResult.NameArchived -> _nameArchived.value = r
+                is com.saayu.collection.data.WholesalerResult.NameTaken -> _error.value = "A wholesaler called ${r.name} already exists"
                 is com.saayu.collection.data.WholesalerResult.Saved -> {
                     if (draft.id == 0L && c.settings.currentWholesalerId.value == 0L && c.wholesalers.getActive().size == 1) c.settings.setCurrentWholesaler(r.id)
                     onDone(r.id)

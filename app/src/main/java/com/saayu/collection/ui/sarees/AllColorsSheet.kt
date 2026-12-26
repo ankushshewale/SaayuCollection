@@ -33,7 +33,7 @@ import com.saayu.collection.ui.theme.Muted
 /** "See all colors" on the saree detail: tap a photo to show it on the saree screen, or its cart button to add that color. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AllColorsSheet(tiles: List<ColorTile>, current: String, onShow: (ColorTile) -> Unit, onAdd: (ColorTile) -> Unit, onDismiss: () -> Unit) {
+fun AllColorsSheet(tiles: List<ColorTile>, current: String, onShow: (ColorTile) -> Unit, onAdd: ((ColorTile) -> Unit)?, onDismiss: () -> Unit) {
     val settings = (LocalContext.current.applicationContext as SaayuApp).container.settings
     var columns by remember { mutableStateOf(settings.colorColumns) }
     var viewing by remember { mutableStateOf<ColorTile?>(null) }
@@ -58,7 +58,7 @@ fun AllColorsSheet(tiles: List<ColorTile>, current: String, onShow: (ColorTile) 
         ColorViewer(
             tiles, start, buttonText = { "Show on saree screen" }, picked = { false },
             onPick = { viewing = null; onShow(it) }, onClose = { viewing = null },
-            onAdd = { viewing = null; onAdd(it) },
+            onAdd = onAdd?.let { add -> { tile: ColorTile -> viewing = null; add(tile) } },
         )
     }
 }

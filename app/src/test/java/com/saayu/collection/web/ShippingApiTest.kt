@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import com.saayu.collection.data.*
 import com.saayu.collection.domain.LabelRead
+import com.saayu.collection.domain.LogoChoice
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,6 +29,8 @@ class ShippingApiTest {
     private lateinit var shipping: ShippingService
     private lateinit var app: WebApp
     private var order = 0L
+    private var saree = 0L
+    private lateinit var photoStore: PhotoStore
 
     @Before fun setUp() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -39,9 +42,10 @@ class ShippingApiTest {
         shipping = ShippingService(db, orders, ParcelStore(context), inbox, { _, _ ->
             LabelRead(listOf("1000000017"), "SHREE ANJANI COURIER\n1000000017\nMeera Example 9000000002 422999")
         })
-        app = WebApp({ null }, handlers = listOf(OrdersApi(orders, photos, shipping), ShippingApi(shipping, db.shippingDao(), db.inboxDao())))
+        app = WebApp({ null }, handlers = listOf(OrdersApi(orders, photos, shipping, LogoStamp(context)), ShippingApi(shipping, db.shippingDao(), db.inboxDao(), LogoStamp(context))))
+        photoStore = photos
         val wholesaler = db.wholesalerDao().insert(Wholesaler(name = "Demo Wholesaler"))
-        val saree = db.sareeDao().insert(Saree(wholesalerId = wholesaler, name = "Demo Silk", wholesalePrice = 500, margin = 100))
+        saree = db.sareeDao().insert(Saree(wholesalerId = wholesaler, name = "Demo Silk", wholesalePrice = 500, margin = 100))
         val customer = db.customerDao().insert(Customer(name = "Meera Example", mobile = "9000000002"))
         order = db.orderDao().insert(
             SareeOrder(
@@ -141,5 +145,33 @@ class ShippingApiTest {
         assertEquals(before, db.orderDao().get(order))
         assertEquals(200, post("/api/shipping/order/$order/remove-photo", JSONObject().put("photo", photo).put("reason", "wrong")).status)
         assertEquals(0, obj(call("GET", "/api/shipping/order/$order")).getJSONObject("shipment").getJSONArray("photos").length())
+    }
+
+    /** A download carries the logo only when asked, only on the ticked pictures, and the phone's file stays. */
+    @Test fun laptopDownloadsCarryTheLogoOnlyWhenAsked() = runBlocking {
+        val large = ByteArrayOutputStream()
+            .also { Bitmap.createBitmap(600, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GRAY) }.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+        val path = "photos/${java.util.UUID.randomUUID()}.jpg"
+        val file = photoStore.file(path).apply { parentFile?.mkdirs(); writeBytes(large) }
+        db.sareePhotoDao().insert(SareePhoto(sareeId = saree, filePath = path, sortOrder = 0))
+        db.orderItemDao().insert(OrderItem(orderId = order, sareeId = saree, unitPrice = 600, unitWholesalePrice = 500))
+        fun entry(query: Map<String, String>): ByteArray {
+            val r = call("GET", "/api/orders/$order/photos-zip", query = query)
+            assertEquals(200, r.status)
+            return java.util.zip.ZipInputStream(r.body.inputStream()).use { zip -> assertTrue(zip.nextEntry != null); zip.readBytes() }
+        }
+        assertArrayEquals(large, entry(emptyMap()))
+        val on = LogoChoice(on = true)
+        assertTrue(!entry(mapOf("logo" to on.toJson())).contentEquals(large))
+        assertArrayEquals(large, entry(mapOf("logo" to on.copy(selected = setOf("another")).toJson())))
+        assertArrayEquals(large, file.readBytes())
+
+        call("POST", "/api/upload/ship", large, mapOf("order" to "$order", "courier" to "DTDC", "tracking" to "D9"))
+        val photo = obj(call("GET", "/api/shipping/order/$order")).getJSONObject("shipment").getJSONArray("photos").getLong(0)
+        val plain = call("GET", "/api/shipping/photo/$photo", query = mapOf("download" to "1")).body
+        val marked = call("GET", "/api/shipping/photo/$photo", query = mapOf("download" to "1", "logo" to on.toJson())).body
+        val size = android.graphics.BitmapFactory.decodeByteArray(marked, 0, marked.size)
+        assertTrue(size.height > 800 && size.width == 600)
+        assertArrayEquals(plain, call("GET", "/api/shipping/photo/$photo", query = mapOf("download" to "1")).body)
     }
 }

@@ -56,7 +56,7 @@ never acted on. What Dot reads (messages, photos, prices) reaches Dot's provider
   gets the color read from the photo, numbered if repeated. A label that is not a known color has no swatch.
   More colors can be added by editing the saree afterwards.
 - Photos are stored as everywhere else (1280 px JPEG). Original files are not kept.
-- No videos in the inbox. A shared video is kept with the unsorted share until the choice; Add saree now keeps it.
+- Videos (built 2026-12-26, was "none"): drafts hold photos and videos (share, or "Add photos or videos" on the phone). One private copy in `files/videos`, owned by the draft item until Add to Catalogue moves the same file to the saree. A repeat in one draft is skipped by hash. New content sends a Ready draft back to Collecting; Ready still needs a photo. A missing video file refuses the whole add. The laptop plays and removes draft videos but does not upload them. Backups leave videos out unless "Include videos" is on.
 - "Add saree now" gives the form copies and deletes the share only when the saree is saved.
 - Drafts and their photos are in backups. Restoring a backup replaces the inbox, like everything else; a backup
   from before the inbox restores with an empty inbox. A v12 backup cannot be restored by the old app.
@@ -98,7 +98,7 @@ Step 1 is done. Backups and the pre-upgrade APK are on the owner's Mac in `~/Saa
 3. Share a second time and add to the same draft. Share a repeat photo: it should not appear twice.
 4. Share while a saree form is half filled: the form is still there afterwards.
 5. Share, then swipe the app away before choosing; reopen: the choice comes back.
-6. Share a video: Add saree now keeps it.
+6. Share a video: New inbox draft, Add to a draft and Add saree now all keep it; a draft video plays, can be removed, and arrives on the saree.
 7. Mark Ready; on the laptop over Wi-Fi review, label the photos, set prices and Add to catalogue.
 8. Check the labels printed on photos are still readable at the stored size.
 9. Check the new saree's colors, then place a test order and see the wholesaler message carries color and photo.

@@ -1,6 +1,7 @@
 package com.saayu.collection.data
 
 import android.content.Context
+import com.saayu.collection.domain.LogoChoice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +24,23 @@ class SettingsStore(context: Context) {
     fun setOwnerMobile(number: String) {
         prefs.edit().putString(KEY_OWNER_MOBILE, number).apply()
         _ownerMobile.value = number
+    }
+
+    /**
+     * How the logo looked last time, never whether it was on or which pictures. The look (full or peacock,
+     * background) is shared; place and size are kept for each [kind] of picture.
+     */
+    fun logoStyle(kind: String): LogoChoice {
+        val look = LogoChoice.fromJson(prefs.getString("logoStyle", null))
+        val at = LogoChoice.fromJson(prefs.getString("logoPlace_$kind", null))
+        return LogoChoice(form = look.form, background = look.background, place = at.place, below = at.below)
+    }
+
+    fun rememberLogo(kind: String, choice: LogoChoice) {
+        prefs.edit()
+            .putString("logoStyle", LogoChoice(form = choice.form, background = choice.background).toJson())
+            .putString("logoPlace_$kind", LogoChoice(place = choice.place, below = choice.below).toJson())
+            .apply()
     }
 
     private val _appearance = MutableStateFlow(Appearance.of(prefs.getString(KEY_APPEARANCE, null)))

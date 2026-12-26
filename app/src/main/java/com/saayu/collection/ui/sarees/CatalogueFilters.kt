@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saayu.collection.data.Wholesaler
 import com.saayu.collection.domain.CatalogueFilter
+import com.saayu.collection.domain.DisplayDate
 import com.saayu.collection.domain.CatalogueFilter.Added
 import com.saayu.collection.domain.CatalogueFilter.Filters
 import com.saayu.collection.domain.CatalogueFilter.Item
@@ -79,7 +80,6 @@ private fun title(part: Part) = when (part) {
     Part.ADDED -> "Added"
 }
 
-private val shortDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
 /** What a chip says: the filter's name, or what is chosen in it. */
 private fun summary(part: Part, f: Filters, wholesalers: List<Wholesaler>): String {
@@ -99,7 +99,7 @@ private fun summary(part: Part, f: Filters, wholesalers: List<Wholesaler>): Stri
             }
         }
         Part.ADDED -> if (f.added != Added.CUSTOM) f.added.label
-        else "${f.from?.format(shortDate) ?: "\u2026"} to ${f.to?.format(shortDate) ?: "\u2026"}"
+        else "${f.from?.let(DisplayDate::day) ?: "\u2026"} to ${f.to?.let(DisplayDate::day) ?: "\u2026"}"
     }
 }
 
@@ -268,7 +268,7 @@ private fun PriceBox(label: String, value: String, modifier: Modifier, onValue: 
 private fun DateBox(label: String, value: LocalDate?, modifier: Modifier, onPick: (LocalDate) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { picking = true }, modifier = modifier) {
-        Text("$label: ${value?.format(shortDate) ?: "any"}", maxLines = 1)
+        Text("$label: ${value?.let(DisplayDate::day) ?: "any"}", maxLines = 1)
     }
     if (picking) {
         // The picker works in UTC midnights, which are turned back into plain dates.

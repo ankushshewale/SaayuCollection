@@ -7,7 +7,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
+import com.saayu.collection.data.LogoStamp
+import com.saayu.collection.domain.LogoChoice
+import com.saayu.collection.domain.LogoForm
+import com.saayu.collection.domain.LogoLayout
+import com.saayu.collection.ui.brand.CardType
 import com.saayu.collection.domain.CardFields
 import java.io.File
 import java.io.FileOutputStream
@@ -31,10 +35,10 @@ private const val TILE = (WIDTH - 2 * MARGIN - GAP) / 2
 private const val PHOTO = 560f
 private const val PAD = 18f
 
-private fun text(size: Float, color: Int, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+private fun CardType.text(size: Float, color: Int, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     textSize = size
     this.color = color
-    typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    typeface = if (bold) this@text.bold else this@text.regular
 }
 
 /** Lines no wider than [width]; a word too long for a line on its own is broken. */
@@ -50,7 +54,7 @@ internal fun wrapToWidth(value: String, paint: Paint, width: Float): List<String
                 if (line.isNotEmpty()) out += line
                 var rest = word
                 while (rest.length > 1 && paint.measureText(rest) > width) {
-                    val cut = paint.breakText(rest, true, width, null).coerceAtLeast(1)
+                    val cut = letterCut(rest, paint, width)
                     out += rest.take(cut)
                     rest = rest.drop(cut)
                 }
@@ -62,22 +66,40 @@ internal fun wrapToWidth(value: String, paint: Paint, width: Float): List<String
     return out
 }
 
+/** Whether a line may break before [i]: never inside a letter with its matras, or inside a conjunct. */
+private fun startsLetter(text: String, i: Int): Boolean {
+    val c = text[i]
+    val mark = Character.getType(c).let {
+        it == Character.NON_SPACING_MARK.toInt() || it == Character.COMBINING_SPACING_MARK.toInt() || it == Character.ENCLOSING_MARK.toInt()
+    }
+    // U+094D is the Devanagari virama, U+200C and U+200D the joiners: what follows belongs to the same cluster.
+    return !mark && !c.isLowSurrogate() && c != '\u200C' && c != '\u200D' && text[i - 1] != '\u094D' && text[i - 1] != '\u200D'
+}
+
+/** How much of [word] to put on a line [width] wide: whole letters that fit, or the first one if none does. */
+private fun letterCut(word: String, paint: Paint, width: Float): Int {
+    val cuts = (1 until word.length).filter { startsLetter(word, it) } + word.length
+    return cuts.lastOrNull { paint.measureText(word, 0, it) <= width } ?: cuts.first()
+}
+
 /** [dot] is the colour of a dot before the text; [gap] is the room above the row. */
-private class Row(val text: String, val paint: Paint, val dot: Int? = null, val gap: Float = 12f) {
+private class Row(val text: String, val paint: Paint, val dot: Int? = null, val gap: Float = 12f, val indent: Float = 0f) {
     val height get() = gap + paint.textSize
 }
 
-private fun tileRows(line: GroupLine, f: CardFields): List<Row> = buildList {
+private fun CardType.tileRows(line: GroupLine, f: CardFields): List<Row> = buildList {
     val room = TILE - 2 * PAD
     if (f.color && line.color.isNotBlank()) {
         val p = text(54f, INK, bold = true)
-        while (p.measureText(line.color) + p.textSize * 0.9f > room && p.textSize > 34f) p.textSize -= 1f
-        add(Row(line.color, p, dot = parseColorOr(line.colorHex), gap = 18f))
+        while (p.measureText(line.color) + p.textSize * 0.9f > room && p.textSize > 42f) p.textSize -= 1f
+        val indent = p.textSize * 0.9f
+        wrapToWidth(line.color, p, room - indent).forEachIndexed { i, part ->
+            add(if (i == 0) Row(part, p, dot = parseColorOr(line.colorHex), gap = 18f) else Row(part, p, indent = indent))
+        }
     }
     if (f.name && line.name.isNotBlank()) {
         val p = text(34f, GRAY)
-        val wrapped = wrapToWidth(line.name, p, room)
-        wrapped.take(2).forEachIndexed { i, part -> add(Row(if (i == 1 && wrapped.size > 2) part.dropLast(1) + "\u2026" else part, p)) }
+        wrapToWidth(line.name, p, room).forEach { add(Row(it, p)) }
     }
     if (f.code && line.code.isNotBlank()) wrapToWidth("Code: ${line.code}", text(34f, GRAY), room).forEach { add(Row(it, text(34f, GRAY))) }
     if (f.quantity) add(Row("Qty ${line.quantity}", text(40f, if (line.quantity > 1) PLUM else INK, bold = true)))
@@ -91,7 +113,7 @@ private fun parseColorOr(hex: String): Int = try {
 }
 
 /** The photo whole, never cropped, in the middle of [box]; a note where there is none. */
-private fun drawPhoto(canvas: Canvas, file: File?, box: RectF) {
+private fun CardType.drawPhoto(canvas: Canvas, file: File?, box: RectF): RectF? {
     canvas.drawRect(box, Paint().apply { color = CREAM })
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     file?.let { BitmapFactory.decodeFile(it.path, bounds) }
@@ -101,7 +123,7 @@ private fun drawPhoto(canvas: Canvas, file: File?, box: RectF) {
     if (photo == null) {
         val p = text(40f, GRAY).apply { textAlign = Paint.Align.CENTER }
         canvas.drawText("No photo", box.centerX(), box.centerY(), p)
-        return
+        return null
     }
     val scale = minOf(box.width() / photo.width, box.height() / photo.height)
     val w = photo.width * scale
@@ -109,13 +131,14 @@ private fun drawPhoto(canvas: Canvas, file: File?, box: RectF) {
     val into = RectF(box.centerX() - w / 2, box.centerY() - h / 2, box.centerX() + w / 2, box.centerY() + h / 2)
     canvas.drawBitmap(photo, null, into, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
     photo.recycle()
+    return into
 }
 
 /**
  * One card: the delivery details once at the top, then up to [GROUP_CARD_LINES] sarees in two columns.
  * [first] is the number of the first line, so the numbers match the message.
  */
-private fun drawGroup(lines: List<GroupLine>, first: Int, total: Int, page: Int, pages: Int, delivery: List<String>, f: CardFields): Bitmap {
+private fun CardType.drawGroup(lines: List<GroupLine>, first: Int, total: Int, page: Int, pages: Int, delivery: List<String>, f: CardFields, stamp: (Canvas, RectF, String) -> Unit): Bitmap {
     val count = "$total items" + if (pages > 1) " \u00B7 Card $page of $pages" else ""
     val head = mutableListOf<Row>()
     head += Row(count, text(36f, PLUM, bold = true), gap = 0f)
@@ -147,14 +170,15 @@ private fun drawGroup(lines: List<GroupLine>, first: Int, total: Int, page: Int,
         // An odd last tile sits in the middle.
         val x = if (i == lines.lastIndex && lines.size % 2 == 1) (WIDTH - TILE) / 2 else MARGIN + (i % 2) * (TILE + GAP)
         val top = headHeight + 20f + (i / 2) * (tileHeight + GAP)
-        drawPhoto(canvas, line.photo, RectF(x, top, x + TILE, top + PHOTO))
+        // The logo goes on the photo before the number, so the number is never hidden.
+        drawPhoto(canvas, line.photo, RectF(x, top, x + TILE, top + PHOTO))?.let { stamp(canvas, it, line.photo!!.path) }
         canvas.drawRect(x, top, x + TILE, top + tileHeight, Paint().apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = EDGE })
         canvas.drawCircle(x + 46f, top + 46f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PLUM })
         canvas.drawText("${first + i}", x + 46f, top + 60f, text(40f, Color.WHITE, bold = true).apply { textAlign = Paint.Align.CENTER })
         var ly = top + PHOTO
         rows[i].forEach { row ->
             ly += row.height
-            var lx = x + PAD
+            var lx = x + PAD + row.indent
             val baseline = ly - row.paint.textSize * 0.15f
             if (row.dot != null) {
                 val r = row.paint.textSize * 0.3f
@@ -168,13 +192,17 @@ private fun drawGroup(lines: List<GroupLine>, first: Int, total: Int, page: Int,
 }
 
 /** The group cards of an order, saved in the same cache folder as the label cards. Call from a background thread. */
-fun buildGroupCards(context: Context, lines: List<GroupLine>, delivery: List<String>, fields: CardFields, folder: String = "label_cards"): List<File> = synchronized(labelCardLock) {
+fun buildGroupCards(context: Context, lines: List<GroupLine>, delivery: List<String>, fields: CardFields, folder: String = "label_cards", logo: LogoChoice = LogoChoice()): List<File> = synchronized(labelCardLock) {
+    val stamper = LogoStamp(context)
+    val type = CardType(context)
     val dir = File(context.cacheDir, folder).also { it.mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val stamp = System.currentTimeMillis()
     val pages = lines.chunked(GROUP_CARD_LINES)
     pages.mapIndexed { page, part ->
-        val card = drawGroup(part, page * GROUP_CARD_LINES + 1, lines.size, page + 1, pages.size, delivery, fields)
+        val card = type.drawGroup(part, page * GROUP_CARD_LINES + 1, lines.size, page + 1, pages.size, delivery, fields) { canvas, picture, key ->
+            stamper.draw(canvas, picture, logo, key, LogoForm.PEACOCK, LogoLayout.TILE_NUMBER)
+        }
         val out = File(dir, "group_${stamp}_${page + 1}.jpg")
         FileOutputStream(out).use { card.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         card.recycle()

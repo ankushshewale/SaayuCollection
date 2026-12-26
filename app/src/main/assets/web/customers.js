@@ -2,7 +2,6 @@
 /* Customers: list, detail, add and edit, delivery addresses. */
 
 const initials = n => (n.trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('') || '?').toUpperCase();
-const dateText = ms => ms ? new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 const digits = v => v.replace(/\D/g, '');
 
 /* =========================== LIST =========================== */

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -97,15 +99,6 @@ fun rememberStillSheetScroll(): NestedScrollConnection = remember {
     }
 }
 
-/** How tall [ColorPhotoGrid] is with this many tiles in a bottom sheet with 20dp sides, to keep two grids at one height. */
-@Composable
-fun colorGridHeight(tiles: Int, columns: Int): Dp {
-    val width = minOf(LocalConfiguration.current.screenWidthDp.dp, 640.dp) - 40.dp
-    val tile = (width - 8.dp * (columns - 1)) / columns * 4f / 3f + 4.dp + with(LocalDensity.current) { 15.sp.toDp() } * 2
-    val rows = ((tiles + columns - 1) / columns).coerceAtLeast(1)
-    return tile * rows + 10.dp * (rows - 1) + 6.dp
-}
-
 /** The two or three column choice beside a color grid. */
 @Composable
 fun ColumnSwitch(columns: Int, onChange: (Int) -> Unit) {
@@ -140,15 +133,20 @@ fun ColorPhotoGrid(
     onAdd: ((ColorTile) -> Unit)? = null,
     /** Index of the color to open the grid at. */
     startAt: Int = 0,
+    /** Kept by the caller when the grid must come back where it was. */
+    state: LazyGridState = rememberLazyGridState(initialFirstVisibleItemIndex = startAt),
+    /** Scrolls away above the pictures, for screens too short to keep it in place. */
+    header: (@Composable () -> Unit)? = null,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
-        state = rememberLazyGridState(initialFirstVisibleItemIndex = startAt),
+        state = state,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (header != null) item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
         itemsIndexed(tiles, key = { _, t -> t.name }) { _, tile ->
             val on = picked(tile.name)
             val shape = RoundedCornerShape(12.dp)

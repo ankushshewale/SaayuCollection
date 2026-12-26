@@ -27,10 +27,12 @@ android {
             buildConfigField("boolean", "DEMO", "true")
             matchingFallbacks += listOf("debug")
         }
-        // The APK for Saayu's phone: the debug app (same id and key, so it installs over it) with only the
-        // 64-bit ARM libraries. The other builds and any Play Store bundle keep every processor type.
+        // The APK for Saayu's phone: same id and key as the debug app (so it installs over it), with only the
+        // 64-bit ARM libraries. Not debuggable: a debuggable app scrolls badly, but it also means adb "run-as"
+        // cannot read its files. The other builds and any Play Store bundle keep every processor type.
         create("phone") {
             initWith(getByName("debug"))
+            isDebuggable = false
             ndk { abiFilters += "arm64-v8a" }
             matchingFallbacks += listOf("debug")
         }
@@ -39,6 +41,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // The release lint check of non-debuggable builds needs downloads, and builds here run offline.
+    lint { checkReleaseBuilds = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

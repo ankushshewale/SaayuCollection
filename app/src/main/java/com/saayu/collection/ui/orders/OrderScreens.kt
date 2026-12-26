@@ -118,7 +118,7 @@ fun pendingMoney(advance: Int, credit: Int): String? = listOfNotNull(
     "Advance ${Pricing.rupees(advance)}".takeIf { advance > 0 }, "Credit ${Pricing.rupees(credit)}".takeIf { credit > 0 },
 ).takeIf { it.isNotEmpty() }?.joinToString(" \u00B7 ", postfix = " pending")
 
-fun formatDay(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
+fun formatDay(millis: Long): String = com.saayu.collection.domain.DisplayDate.day(millis)
 
 @Composable
 fun OrderStatePill(state: OrderState) {

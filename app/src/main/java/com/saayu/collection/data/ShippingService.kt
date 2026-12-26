@@ -515,7 +515,7 @@ class ShippingService(
         val d = orderService.full(orderId) ?: return null
         val url = ParcelLabel.trackingUrl(o.courier, o.trackingNumber)
         val days = d.wholesaler?.deliveryDays ?: 6
-        val expected = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(o.expectedAt ?: OrderRules.expectedAt(o.shippedAt ?: now(), days)))
+        val expected = com.saayu.collection.domain.DisplayDate.day(o.expectedAt ?: OrderRules.expectedAt(o.shippedAt ?: now(), days))
         val message = orderService.shippedMessage(d, o.courier, o.trackingNumber, expected)
         return Shipment(
             o.courier, o.trackingNumber, url,
@@ -527,7 +527,7 @@ class ShippingService(
     }
 
     private fun line(e: ShipmentEvent): String {
-        val at = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.ENGLISH).format(Date(e.at))
+        val at = com.saayu.collection.domain.DisplayDate.day(e.at) + SimpleDateFormat(", HH:mm", Locale.ENGLISH).format(Date(e.at))
         val what = when {
             // The photo's number means nothing to a reader.
             e.action == PHOTO_ADDED || e.action == PHOTO_REMOVED -> ""
@@ -570,8 +570,7 @@ class ShippingService(
         val result = atomically {
             if (reason.isBlank()) refuse("Enter a reason")
             val (parcelId, list) = fixable(orderId)
-            val day = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH)
-            fun date(at: Long?) = at?.let { day.format(Date(it)) } ?: "-"
+            fun date(at: Long?) = at?.let { com.saayu.collection.domain.DisplayDate.day(it) } ?: "-"
             list.forEach { o ->
                 db.orderDao().update(o.copy(status = OrderStatus.CONFIRMED, courier = "", trackingNumber = "", shippedAt = null, expectedAt = null))
                 record(

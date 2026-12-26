@@ -58,6 +58,12 @@ class InboxApi(
                 summary(d)
                     .put("title", title(d, mine))
                     .put("photoCount", added?.count ?: photos.size)
+                    .put("videoCount", if (added != null) d.sareeId?.let { service.sareeVideos(it).size } ?: 0 else mine.count { it.type == InboxItemType.VIDEO })
+                    .put(
+                        "videoThumb",
+                        (if (added != null) d.sareeId?.let { id -> service.sareeVideos(id).map { it.thumbPath } }.orEmpty() else mine.filter { it.type == InboxItemType.VIDEO }.map { it.thumbPath })
+                            .firstOrNull { it.isNotEmpty() } ?: JSONObject.NULL,
+                    )
                     .put("cover", cover ?: JSONObject.NULL)
                     .put("sareeDeleted", added?.sareeDeleted == true)
                     // The date the page files it under; no date once an added saree is gone.
@@ -87,8 +93,13 @@ class InboxApi(
                     .put("alsoIn", JSONArray(warnings.samePhotoElsewhere[it.id].orEmpty())),
             )
         }
+        val videos = JSONArray()
+        items.filter { it.type == InboxItemType.VIDEO && it.filePath.isNotEmpty() }.forEach {
+            videos.put(JSONObject().put("id", it.id).put("path", it.filePath).put("thumbPath", it.thumbPath).put("durationMs", it.durationMs).put("sizeBytes", it.sizeBytes))
+        }
         return json(
             summary(d)
+                .put("videos", videos)
                 .put("title", title(d, items))
                 .put("wholesalerId", d.wholesalerId).put("name", d.name).put("code", d.code).put("notes", d.notes)
                 .put("price", d.wholesalePrice ?: JSONObject.NULL).put("margin", d.margin ?: JSONObject.NULL)

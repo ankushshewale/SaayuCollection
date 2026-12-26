@@ -138,31 +138,38 @@ suspend fun buildOrderCards(
     grouped: Boolean = false,
     /** A preview is drawn into its own folder, so it never removes files that are being shared. */
     folder: String = "label_cards",
+    logo: com.saayu.collection.domain.LogoChoice = com.saayu.collection.domain.LogoChoice(),
 ): List<java.io.File> {
     val delivery = d.order.delivery(d.customer)
     // Grouping is for the wholesaler and only when there is more than one line; every line is listed, in message order.
     if (grouped && style == CardStyle.WHOLESALER && d.items.size >= 2) {
-        val lines = d.items.map { r ->
+        val photos = orderLinePhotos(c, d)
+        val lines = d.items.mapIndexed { i, r ->
             val colors = r.saree?.let { c.sareeColors.get(it.id) }.orEmpty()
             val color = colors.firstOrNull { it.colorName == r.item.colorName }
-            val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover
             com.saayu.collection.ui.sarees.GroupLine(
-                path?.let { c.photos.file(it) }?.takeIf { it.exists() }, r.saree?.name.orEmpty(), r.saree?.code.orEmpty(),
+                photos[i], r.saree?.name.orEmpty(), r.saree?.code.orEmpty(),
                 r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, r.item.unitWholesalePrice,
             )
         }
         val deliver = com.saayu.collection.ui.sarees.deliveryText(fields, delivery.name, delivery.mobile, delivery.street, delivery.taluka, delivery.district, delivery.state, delivery.pincode)
-        return withContext(Dispatchers.IO) { com.saayu.collection.ui.sarees.buildGroupCards(context, lines, deliver, fields, folder) }
+        return withContext(Dispatchers.IO) { com.saayu.collection.ui.sarees.buildGroupCards(context, lines, deliver, fields, folder, logo) }
     }
-    val specs = d.items.mapNotNull { r ->
-        val saree = r.saree ?: return@mapNotNull null
-        val colors = c.sareeColors.get(saree.id)
-        val color = colors.firstOrNull { it.colorName == r.item.colorName }
-        val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover ?: return@mapNotNull null
-        val file = c.photos.file(path).takeIf { it.exists() } ?: return@mapNotNull null
+    val photos = orderLinePhotos(c, d)
+    val specs = d.items.mapIndexedNotNull { i, r ->
+        val saree = r.saree ?: return@mapIndexedNotNull null
+        val color = c.sareeColors.get(saree.id).firstOrNull { it.colorName == r.item.colorName }
+        val file = photos[i] ?: return@mapIndexedNotNull null
         CardSpec(file, saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, if (style == CardStyle.WHOLESALER) r.item.unitWholesalePrice else r.item.unitPrice, delivery.name, delivery.mobile, delivery.street, delivery.taluka, delivery.district, delivery.state, delivery.pincode)
     }
-    return withContext(Dispatchers.IO) { buildLabelCards(context, specs, style, fields, folder) }
+    return withContext(Dispatchers.IO) { buildLabelCards(context, specs, style, fields, folder, logo) }
+}
+
+/** The photo of each order line, in the ordered color where it has one; null where there is none. */
+suspend fun orderLinePhotos(c: AppContainer, d: OrderDetail): List<java.io.File?> = d.items.map { r ->
+    val color = r.saree?.let { c.sareeColors.get(it.id) }.orEmpty().firstOrNull { it.colorName == r.item.colorName }
+    val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover
+    path?.let { c.photos.file(it) }?.takeIf { it.exists() }
 }
 
 data class OrderItemRow(val item: OrderItem, val saree: Saree?, val cover: String?, val mainOnly: Boolean = false)

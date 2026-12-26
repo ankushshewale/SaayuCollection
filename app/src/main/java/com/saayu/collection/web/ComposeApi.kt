@@ -38,15 +38,18 @@ class ComposeApi(private val compose: ComposeService) : ApiHandler {
         var data = if (b.has("order")) {
             compose.order(b.getLong("order")) ?: throw ApiError(404, "Order not found")
         } else {
-            compose.sarees(ids).also { if (it.input.sarees.isEmpty()) throw ApiError(404, "Saree not found") }
+            compose.sarees(ids, colorsOf(b.optJSONArray("colors"))).also { if (it.input.sarees.isEmpty()) throw ApiError(404, "Saree not found") }
         }
         if (kind == ComposeKind.SHIPPED) data = data.copy(input = data.input.copy(shipment = shipment(b)))
         return Asked(kind, audience, data)
     }
 
+    /** The ticked colors, when the page picked some; null means all. */
+    private fun colorsOf(a: JSONArray?): Set<String>? = a?.let { (0 until it.length()).map { i -> it.getString(i) }.toSet() }
+
     private suspend fun shipment(b: JSONObject): ShareShipment {
         val o = compose.shipped(b.getLong("order")) ?: throw ApiError(404, "Order not found")
-        val expected = o.expectedAt?.let { SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(it)) }.orEmpty()
+        val expected = o.expectedAt?.let { com.saayu.collection.domain.DisplayDate.day(it) }.orEmpty()
         return ShareShipment(o.courier, o.trackingNumber, expected)
     }
 
@@ -83,8 +86,8 @@ class ComposeApi(private val compose: ComposeService) : ApiHandler {
 
     companion object {
         /** One saree's caption for the Status download, or a line saying why it was left out. */
-        suspend fun caption(compose: ComposeService, sareeId: Long, saved: Map<String, Boolean>): String {
-            val data = compose.sarees(listOf(sareeId))
+        suspend fun caption(compose: ComposeService, sareeId: Long, saved: Map<String, Boolean>, colors: Set<String>? = null): String {
+            val data = compose.sarees(listOf(sareeId), colors)
             val saree = data.input.sarees.firstOrNull() ?: return ""
             val ticks = ComposeText.ticks(ComposeKind.STATUS_MANY, Audience.STATUS, data.input)
             val text = ComposeText.text(ComposeKind.STATUS_MANY, Audience.STATUS, data.input, TickMemory.on(ticks, saved))

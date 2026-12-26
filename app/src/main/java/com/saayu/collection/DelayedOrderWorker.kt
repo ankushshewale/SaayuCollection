@@ -34,7 +34,7 @@ class DelayedOrderWorker(private val context: Context, params: WorkerParameters)
             for (order in check.toAlert) {
                 val saree = c.sarees.get(order.sareeId)
                 val customer = c.customers.get(order.customerId)
-                val expected = order.expectedAt?.let { SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(it)) } ?: "-"
+                val expected = order.expectedAt?.let { com.saayu.collection.domain.DisplayDate.day(it) } ?: "-"
                 val open = PendingIntent.getActivity(
                     context, order.id.toInt(),
                     Intent(context, MainActivity::class.java).putExtra(EXTRA_ORDER_ID, order.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),

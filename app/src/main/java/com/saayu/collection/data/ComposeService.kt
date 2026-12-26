@@ -39,7 +39,8 @@ class ComposeService(private val db: AppDatabase, private val orders: OrderServi
      * [photoColor] is the color written on a single photo.
      */
     suspend fun sarees(ids: List<Long>, colors: Set<String>? = null, photoColor: String = ""): ComposeData {
-        val found = ids.mapNotNull { db.sareeDao().get(it) }
+        // A saree of an archived wholesaler is not offered to anyone; messages about its orders go through [order].
+        val found = ids.mapNotNull { db.sareeDao().get(it) }.filter { db.sareeDao().isListed(it.id) }
         val list = found.map { s ->
             val all = db.sareeColorDao().get(s.id).map { it.colorName }.distinct()
             ShareSaree(s.name, s.code, s.notes, if (colors == null) all else all.filter { it in colors }, s.sellingPrice, s.wholesalePrice, photoColor)
@@ -76,7 +77,7 @@ class ComposeService(private val db: AppDatabase, private val orders: OrderServi
         val margins = lines.map { it.unitPrice - it.unitWholesalePrice }.toSet()
         val share = ShareOrder(
             o.id, d.customer?.name.orEmpty(), o.delivery(d.customer), lines, o.sellingPrice, d.received,
-            o.sentToWholesalerAt?.let { SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(it)) },
+            o.sentToWholesalerAt?.let { com.saayu.collection.domain.DisplayDate.day(it) },
             o.issueNote, o.cancelReason, money.advance, money.credit, o.splitFromOrderId,
         )
         val balance = (o.sellingPrice - d.received).coerceAtLeast(0)

@@ -1,5 +1,6 @@
 package com.saayu.collection.ui.share
 
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -10,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.saayu.collection.data.ComposeData
 import com.saayu.collection.domain.CardFields
+import com.saayu.collection.domain.LogoChoice
 import com.saayu.collection.domain.share.Audience
 import com.saayu.collection.domain.share.ComposeKind
 import com.saayu.collection.domain.share.Draft
@@ -21,6 +23,10 @@ class ComposerState(audience: Audience, variant: PriceVariant) {
     var audience by mutableStateOf(audience)
     var variant by mutableStateOf(variant)
     var editing by mutableStateOf(false)
+    /** 0 is picking the pictures, 1 the preview and message. Only composers with a picker use 0. */
+    var step by mutableIntStateOf(0)
+    /** The logo of this share; off until switched on. */
+    var logo by mutableStateOf(LogoChoice())
     /** Redraws after a remembered tick changed. */
     var ticksChanged by mutableIntStateOf(0)
     /** Raised when a button, not typing, changes the message, so the editor takes the new text. */
@@ -36,7 +42,7 @@ class ComposerState(audience: Audience, variant: PriceVariant) {
     val unsent: Boolean get() = drafts.values.any { it.unsent }
 
     private fun saved(): ArrayList<String?> = ArrayList<String?>().also { out ->
-        out.add(audience.key); out.add(variant.key)
+        out.add(audience.key); out.add(variant.key); out.add(step.toString()); out.add(logo.toJson())
         drafts.forEach { (k, d) -> out.addAll(listOf(k, d.edit, d.base, d.sent)) }
     }
 
@@ -47,7 +53,9 @@ class ComposerState(audience: Audience, variant: PriceVariant) {
             restore = { list ->
                 val audience = Audience.entries.first { it.key == list[0] }
                 ComposerState(audience, PriceVariant.of(list[1])).also { state ->
-                    list.drop(2).chunked(4).forEach { d -> state.drafts[d[0]!!] = Draft(d[1], d[2], d[3]) }
+                    state.step = list[2]?.toInt() ?: 0
+                    state.logo = LogoChoice.fromJson(list[3])
+                    list.drop(4).chunked(4).forEach { d -> state.drafts[d[0]!!] = Draft(d[1], d[2], d[3]) }
                 }
             },
         )
@@ -63,7 +71,7 @@ class ComposerImages(
     /** Changes whenever the chosen pictures or their layout change. */
     val key: Any,
     /** Draws or finds the files for the ticked labels into the given cache folder. Off the main thread. */
-    val build: suspend (fields: CardFields, folder: String) -> List<File>,
+    val build: suspend (fields: CardFields, logo: LogoChoice, folder: String) -> List<File>,
     /** Whether "On the image" ticks are offered, and whether order details are among them. */
     val labels: Boolean = false,
     val orderLabels: Boolean = false,
@@ -74,6 +82,19 @@ class ComposerImages(
     val note: String = "",
     /** Several files lose a typed caption in WhatsApp, so the text is pasted. */
     val count: Int = 0,
+    /** The pictures the logo can go on; null when there is nothing to put it on. */
+    val logo: LogoTargets? = null,
+)
+
+/** The first step of a two-step share: choosing what goes out. */
+class ComposerPick(
+    val title: String,
+    /** On the Next button, such as "5 photos". */
+    val chosen: String,
+    /** Why Next is off, such as nothing ticked. */
+    val blocker: String?,
+    /** Fills the space between the title and Next, and does its own scrolling. */
+    val content: @Composable ColumnScope.() -> Unit,
 )
 
 /** One composer: what it writes about, its pictures and where the main button sends it. */

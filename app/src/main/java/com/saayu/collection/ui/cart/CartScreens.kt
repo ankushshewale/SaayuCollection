@@ -142,6 +142,7 @@ fun AddToCartSheet(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit,
     val conflict by vm.conflict.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val added = { Toast.makeText(context, "Added to cart", Toast.LENGTH_SHORT).show() }
+    val refused = { Toast.makeText(context, "This wholesaler is archived", Toast.LENGTH_SHORT).show() }
     val settings = (context.applicationContext as com.saayu.collection.SaayuApp).container.settings
     var columns by remember { mutableStateOf(settings.colorColumns) }
     var viewing by remember { mutableStateOf<ColorTile?>(null) }
@@ -168,7 +169,7 @@ fun AddToCartSheet(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit,
             if (conflict) {
                 Text("Start a new cart?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text("Your cart has sarees from another wholesaler. One order can only hold one wholesaler's sarees.", color = Muted)
-                Button(onClick = { vm.startNewCart(added) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Start a new cart with this saree") }
+                Button(onClick = { vm.startNewCart(added, refused) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Start a new cart with this saree") }
                 TextButton(onClick = vm::keepCart, modifier = Modifier.fillMaxWidth()) { Text("Keep my cart") }
             } else {
                 Column {
@@ -195,7 +196,7 @@ fun AddToCartSheet(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit,
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     androidx.compose.material3.OutlinedButton(onClick = close, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Cancel") }
-                    Button(onClick = { vm.add(added) }, enabled = saree != null, modifier = Modifier.weight(1.6f).heightIn(min = 48.dp)) {
+                    Button(onClick = { vm.add(added, refused) }, enabled = saree != null, modifier = Modifier.weight(1.6f).heightIn(min = 48.dp)) {
                         Text("Add to cart", fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -224,6 +225,7 @@ fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit,
     val vm = appViewModel(key = "cart") { CartViewModel(it) }
     val lines by vm.lines.collectAsStateWithLifecycle()
     val wholesaler by vm.wholesalerName.collectAsStateWithLifecycle()
+    val archived by vm.archived.collectAsStateWithLifecycle()
     val total = lines.sumOf { it.total }
 
     Scaffold(
@@ -240,7 +242,7 @@ fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit,
                         Text(" \u00B7 ${sareeCount(lines.sumOf { it.item.quantity })}", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         Text(Pricing.rupees(total), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Plum)
                     }
-                    Button(onClick = onCheckout, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Continue", fontWeight = FontWeight.SemiBold) }
+                    Button(onClick = onCheckout, enabled = !archived, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Continue", fontWeight = FontWeight.SemiBold) }
                 }
             }
         },
@@ -255,6 +257,7 @@ fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit,
         }
         Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (wholesaler.isNotBlank()) Text("Wholesaler: $wholesaler", color = Muted, fontSize = 13.sp)
+            if (archived) Text("This wholesaler is archived. Clear the cart, or reactivate the wholesaler to order.", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             // The colors of one saree sit together, in the order the sarees were first added.
             lines.groupBy { it.item.sareeId }.forEach { (sareeId, group) ->
                 key(sareeId) {

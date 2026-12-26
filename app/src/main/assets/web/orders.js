@@ -2,7 +2,7 @@
 /* Cart, checkout, orders list and order detail with every action. */
 
 const METHODS = [['UPI', 'UPI'], ['CASH', 'Cash'], ['BANK_TRANSFER', 'Bank transfer']];
-const dayTime = ms => ms ? new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+const dayTime = ms => ms ? dateTimeText(ms) : '';
 const methodSelect = (id = 'method') => `<select class="inp" id="${id}">${METHODS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>`;
 const thumb = (p, w = 160, h = 76) => `<div style="width:${w / 2.1 | 0}px;height:${h}px;border-radius:10px;overflow:hidden;background:var(--line2);flex:none">${p ? `<img src="${photoUrl(p, w)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>`;
 
@@ -12,16 +12,16 @@ async function cartPage(el) {
   const load = async () => { c = await api('/api/cart'); };
   await load();
   const draw = () => {
-    setTop({ title: 'Cart', actions: c.lines.length ? `<button class="btnq" id="clear" style="color:var(--bad)">Clear cart</button><a class="btn" href="#/cart/checkout">Checkout</a>` : '' });
+    setTop({ title: 'Cart', actions: c.lines.length ? `<button class="btnq" id="clear" style="color:var(--bad)">Clear cart</button>${c.archived ? '' : '<a class="btn" href="#/cart/checkout">Checkout</a>'}` : '' });
     if (!c.lines.length) { el.innerHTML = `<div class="card" style="text-align:center;padding:56px"><h2 class="h3">Your cart is empty</h2><p class="mut" style="margin:0 0 16px">Open a saree and click Add to cart.</p><a class="btn" href="#/sarees">Browse Catalogue</a></div>`; return; }
-    el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 380px"><section class="card"><div class="mut" style="font-size:13px;margin-bottom:6px">All sarees in one order come from ${esc(c.wholesalerName)}.</div>
+    el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 380px"><section class="card"><div class="mut" style="font-size:13px;margin-bottom:6px">All sarees in one order come from ${esc(c.wholesalerName)}.</div>${c.archived ? '<div class="banner" style="margin-bottom:10px">This wholesaler is archived. Clear the cart, or reactivate the wholesaler to order.</div>' : ''}
       ${c.lines.map(l => `<div class="cline" data-l="${l.id}">${thumb(l.photo, 160, 96)}<div style="min-width:0"><div style="font-weight:700">${esc(l.name)}</div><div class="mut" style="font-size:13px">${l.code ? 'Code ' + esc(l.code) : ''}${l.color ? ' &middot; ' + esc(l.color) : ''}</div></div>
         <div class="qty"><button data-q="-1">&minus;</button><span>${l.quantity}</span><button data-q="1">+</button></div>
         <div><label class="lbl" style="margin:0 0 2px;font-size:11px">Selling price &#8377;</label><input class="inp" data-p style="height:36px" inputmode="numeric" value="${l.unitPrice}"></div>
         <div style="font-weight:700;text-align:right">${rupees(l.total)}</div><button class="xbtn" style="position:static" data-rm title="Remove">&times;</button></div>`).join('')}</section>
       <section class="card" style="position:sticky;top:0"><h2 class="h3">Summary</h2><div class="kv"><span>Sarees</span><span>${c.count}</span></div><div class="kv"><span>Wholesaler</span><span>${esc(c.wholesalerName)}</span></div>
         <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:12px;display:flex;align-items:center"><span style="flex:1;font-weight:600">Total</span><span style="font-size:26px;font-weight:700;color:var(--plum)">${rupees(c.total)}</span></div>
-        <a class="btn" href="#/cart/checkout" style="width:100%;justify-content:center;margin-top:16px">Continue to checkout</a></section></div>`;
+        ${c.archived ? '' : '<a class="btn" href="#/cart/checkout" style="width:100%;justify-content:center;margin-top:16px">Continue to checkout</a>'}</section></div>`;
     el.querySelectorAll('.cline').forEach(row => {
       const id = Number(row.dataset.l);
       const line = c.lines.find(l => l.id === id);
@@ -248,7 +248,7 @@ function dayLabel(ms) {
   const d = new Date(ms), now = new Date();
   const start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((start(now) - start(d)) / 86400000);
-  const full = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const full = `${weekdayText(ms)}, ${dateText(ms)}`;
   return diff === 0 ? ['Today', full] : diff === 1 ? ['Yesterday', full] : [full, ''];
 }
 
@@ -441,12 +441,18 @@ async function orderDetail(el, id) {
   function paymentReminder() { openComposer({ ask: { kind: 'paymentReminder', order: id }, title: 'Payment reminder', intro: 'A gentle message asking the customer to pay the rest.' }); }
 
   function sendDialog() {
+    const shots = [...new Set(d.items.map(i => i.photo).filter(Boolean))];
+    const zip = () => `/api/orders/${id}/photos-zip` + logo.query().replace('&', '?');
+    let link = null;
+    const logo = logoControl({ items: () => shots.map(p => ({ key: p, src: photoUrl(p), thumb: photoUrl(p, 200) })), changed: () => { if (link) link.href = zip(); } });
     const m = openComposer({
       ask: { kind: 'wholesalerOrder', order: id }, title: 'Send to wholesaler',
-      intro: 'Download the photos (each saree in its chosen color), then send the message and photos in WhatsApp. Come back and mark it as sent.',
-      extra: `<div class="stack" style="gap:8px;margin-bottom:10px">${d.items.map(sareeLine).join('')}</div><a class="btn2" href="/api/orders/${id}/photos-zip" download>Download photos</a><div class="err" data-serr></div>`,
+      intro: (d.wholesalerArchived ? `${d.wholesalerName} is archived. Check that they still supply before you send this. ` : '') + 'Download the photos (each saree in its chosen color), then send the message and photos in WhatsApp. Come back and mark it as sent.',
+      extra: `<div class="stack" style="gap:8px;margin-bottom:10px">${d.items.map(sareeLine).join('')}</div><div class="lghost"></div><a class="btn2" data-zip href="/api/orders/${id}/photos-zip" download>Download photos</a><div class="err" data-serr></div>`,
       more: '<button class="btn2" data-sent>I sent it, mark as sent</button>',
     });
+    link = m.el.querySelector('[data-zip]');
+    logo.mount(m.el.querySelector('.lghost'));
     m.el.querySelector('[data-sent]').onclick = async () => {
       try { await post('sent', {}); m.close(); toast('Marked as sent'); await load(); draw(); } catch (e) { m.el.querySelector('[data-serr]').textContent = e.message; if (e.status === 409) { await load(); draw(); } }
     };

@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import com.saayu.collection.SaayuApp
 import com.saayu.collection.ui.theme.Blush
 
@@ -22,10 +25,15 @@ fun PhotoImage(
     contentScale: ContentScale = ContentScale.Crop,
     /** Shown instead of the blank block when the file cannot be read. */
     onMissing: (@Composable () -> Unit)? = null,
+    /** The size of a cropped box on screen, to decode no more pixels than it shows. */
+    fill: DpSize? = null,
 ) {
     val app = LocalContext.current.applicationContext as SaayuApp
-    val loaded by produceState<Pair<String, ImageBitmap?>?>(null, path, maxSide) {
-        value = path to app.container.photos.load(path, maxSide)
+    val box = fill?.let { with(LocalDensity.current) { IntSize(it.width.roundToPx(), it.height.roundToPx()) } }
+    val photos = app.container.photos
+    // A picture already in memory shows in the first frame, without a blank block before it.
+    val loaded by produceState(photos.cached(path, maxSide, box)?.let { path to it as ImageBitmap? }, path, maxSide, box) {
+        value = path to photos.load(path, maxSide, box)
     }
     val b = loaded?.second
     if (b != null) {

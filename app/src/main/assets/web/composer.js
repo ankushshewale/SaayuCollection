@@ -19,26 +19,34 @@ window.addEventListener('beforeunload', e => { if (composer && composer.unsent()
  * [ask] names the message: { kind, audience?, ids? | order? }.
  * [extra] is escaped markup for the pictures and downloads beside the message; [more] is escaped markup for more buttons.
  * [primary] is 'wa' (copy and open WhatsApp) or 'copy'.
+ * [pick] makes it two steps in the one dialog, so ticks and typed words survive Back:
+ *   { panel (escaped markup of step 1), skip, wire(panel, changed), blocker(), nextLabel(), apply(dialog) }
+ * apply puts what was picked into [ask] and into the pictures of step 2. With skip there is no step 1.
  */
-function openComposer({ ask, title, intro = '', extra = '', more = '', primary = 'wa', variant = '', onUsed, onTicks, wire }) {
+function openComposer({ ask, title, intro = '', extra = '', more = '', primary = 'wa', variant = '', onUsed, onTicks, wire, pick = null }) {
   const kind = ask.kind, audience = ask.audience || (['wholesalerOrder', 'claim', 'cancelWholesaler'].includes(kind) ? 'wholesaler' : kind === 'product' || kind === 'statusMany' ? 'status' : 'customer');
   // The hand edit, the built text it was made against, the last text taken, and the edit set aside for Undo.
   let edit = null, base = null, sent = null, undo = null;
   let data = null, findings = [], pending = 0, run = 0, timer = 0, open = false, showNew = false;
+  let builds = 0, askedFor = ''; // two steps only: what the words on step 2 were last asked for, answered or not
 
-  const m = modal(`<h2 class="h3" style="margin-bottom:4px">${esc(title)}</h2><p class="mut cto" style="margin:0 0 12px;font-size:13px;line-height:1.5"></p>
+  const main = `<h2 class="h3" style="margin-bottom:4px">${esc(title)}</h2><p class="mut cto" style="margin:0 0 12px;font-size:13px;line-height:1.5"></p>
     ${intro ? `<p class="mut" style="margin:-6px 0 12px;font-size:13px;line-height:1.5">${esc(intro)}</p>` : ''}
     ${variant ? `<div class="seg cvar" role="group" aria-label="Which message">${PRICE_VARIANTS.map(([v, l]) => `<button type="button" data-v="${v}">${l}</button>`).join('')}</div>` : ''}
-    <div class="cgrid${extra ? ' two-up' : ''}">${extra ? `<div class="cextra">${extra}</div>` : ''}<div class="cmain">
+    <div class="cgrid compose${extra ? ' two-up' : ''}">${extra ? `<div class="cextra">${extra}</div>` : ''}<div class="cmain">
       <div class="cstale banner" hidden></div>
       <div class="cfind" aria-live="polite"></div>
-      <label class="lbl" for="mtext">Message</label><textarea class="inp" id="mtext" style="height:220px;font-size:14px"></textarea>
+      <label class="lbl" for="mtext">Message</label><textarea class="inp" id="mtext"></textarea>
       <div class="cticks"></div></div></div>
     <p class="mut cnote" style="margin:10px 0 0;font-size:12px"></p>
-    <div class="row-end" style="margin-top:14px;flex-wrap:wrap"><button class="btnq" data-x>Close</button>${more}<button class="${primary === 'copy' ? 'btn' : 'btn2'}" data-copy>Copy message</button>${primary === 'wa' ? '<a class="btn" data-wa target="_blank" rel="noopener">Open WhatsApp</a>' : ''}</div>`,
+    <div class="row-end" style="margin-top:14px;flex-wrap:wrap"><button class="btnq" data-x>Close</button>${more}<button class="${primary === 'copy' ? 'btn' : 'btn2'}" data-copy>Copy message</button>${primary === 'wa' ? '<a class="btn" data-wa target="_blank" rel="noopener">Open WhatsApp</a>' : ''}</div>`;
+  const two = !!pick && !pick.skip;
+  const m = modal(!two ? main : `<div class="cstep1">${pick.panel}<div class="cg-foot"><span class="cpick-why mut" role="status"></span><button class="btnq" data-x1 style="margin-left:auto">Cancel</button><button class="btn" data-next></button></div></div>
+    <div class="cstep2" hidden><button type="button" class="btnq cback" data-back>&lsaquo; Back</button>${main}</div>`,
     { width: extra ? 860 : 580, canClose: () => { if (!unsent()) return true; askDiscard(() => m.close()); return false; }, onClose: () => { if (composer === self) composer = null; } });
   const q = s => m.el.querySelector(s);
   const area = q('#mtext');
+  richEditor(area);
   const unsent = () => edit !== null && edit !== sent;
   const blocked = () => findings.some(f => f.block);
   const self = { unsent, ask: askDiscard, close: () => m.close() };
@@ -53,16 +61,19 @@ function openComposer({ ask, title, intro = '', extra = '', more = '', primary =
   }
 
   async function build() {
-    const mine = ++run;
+    const mine = ++run, latest = ++builds;
+    askedFor = JSON.stringify(ask);
+    // With two steps, typing while the words for a new choice are on the way must not throw them away.
+    const wanted = () => (pick ? latest === builds : mine === run);
     pending++; paint();
     try {
       const r = await api('/api/compose', { method: 'POST', json: { ...ask, audience, variant, ticks: savedTicks(kind, audience) } });
-      if (mine === run) {
+      if (wanted()) {
         data = r;
         if (edit === null) { area.value = r.text; findings = r.findings; } else scheduleCheck(0);
         drawTicks(); q('.cto').textContent = r.to;
       }
-    } catch (e) { toast(e.message, true); if (!data) m.close(); }
+    } catch (e) { if (latest === builds) askedFor = ''; toast(e.message, true); if (!data) { if (two) go(1); else m.close(); } }
     pending--; paint();
   }
 
@@ -100,6 +111,7 @@ function openComposer({ ask, title, intro = '', extra = '', more = '', primary =
   }
 
   function paint() {
+    area.mdRefresh();
     const stale = !!data && edit !== null && base !== data.text;
     const s = q('.cstale');
     s.hidden = !stale && undo === null;
@@ -131,6 +143,19 @@ function openComposer({ ask, title, intro = '', extra = '', more = '', primary =
     m.el.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === variant)));
   }
 
+  function paintPick() {
+    const why = pick.blocker(), next = q('[data-next]');
+    q('.cpick-why').textContent = why;
+    next.textContent = pick.nextLabel(); next.disabled = !!why;
+  }
+  function go(step) {
+    m.el.classList.toggle('picking', step === 1);
+    q('.cstep1').hidden = step !== 1; q('.cstep2').hidden = step === 1;
+    if (step === 1) { paintPick(); q('[data-next]').focus(); return; }
+    pick.apply(m.el); q('[data-back]').focus();
+    if (askedFor !== JSON.stringify(ask)) build();
+  }
+
   function used(text) { sent = text; if (onUsed) onUsed(); paint(); }
 
   area.oninput = () => { if (data) type(area.value); };
@@ -153,6 +178,15 @@ function openComposer({ ask, title, intro = '', extra = '', more = '', primary =
   });
   if (onTicks) onTicks(savedTicks(kind, audience), m.el);
   if (wire) wire(m);
-  build();
+  if (two) {
+    pick.wire(q('.cstep1'), paintPick);
+    q('[data-x1]').onclick = () => m.tryClose();
+    q('[data-next]').onclick = () => go(2);
+    q('[data-back]').onclick = () => go(1);
+    go(1);
+  } else {
+    if (pick) pick.apply(m.el);
+    build();
+  }
   return m;
 }

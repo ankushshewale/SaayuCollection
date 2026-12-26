@@ -164,7 +164,7 @@ fun InvoiceScreen(orderId: Long, onBack: () -> Unit) {
             if (d == null) {
                 Box(Modifier.fillMaxWidth().padding(24.dp)) { Text("Order not found", color = Muted) }
             } else {
-                val bitmap = remember(d, style) { InvoiceRenderer.bitmap(d, style) }
+                val bitmap = remember(d, style) { InvoiceRenderer.bitmap(context, d, style) }
                 Surface(shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), color = androidx.compose.ui.graphics.Color.White) {
                     Image(bitmap.asImageBitmap(), "Invoice preview", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
                 }
@@ -209,14 +209,18 @@ private fun InvoiceComposer(orderId: Long, d: InvoiceData, style: InvoiceStyle, 
         data = data,
         images = com.saayu.collection.ui.share.ComposerImages(
             key = d to style,
-            build = { _, folder ->
+            build = { _, logo, folder ->
                 if (folder == "label_preview") {
                     val dir = java.io.File(context.cacheDir, folder).apply { mkdirs() }
                     val file = java.io.File(dir, "invoice.png")
-                    java.io.FileOutputStream(file).use { InvoiceRenderer.bitmap(d, style).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    java.io.FileOutputStream(file).use { InvoiceRenderer.bitmap(context, d, style, com.saayu.collection.data.LogoStamp(context), logo).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                     listOf(file)
-                } else listOf(InvoiceRenderer.export(context, d, style).first)
+                } else listOf(InvoiceRenderer.export(context, d, style, logo).first)
             },
+            logo = com.saayu.collection.ui.share.LogoTargets(
+                listOf(com.saayu.collection.ui.share.LogoItem(InvoiceRenderer.LOGO_KEY, null) { InvoiceRenderer.bitmap(context, d, style, com.saayu.collection.data.LogoStamp(context), it) }),
+                com.saayu.collection.ui.share.LogoKind.HEADER,
+            ),
             requireLabel = false,
             note = if (style == InvoiceStyle.SIMPLE) "Sent as an image." else "Sent as a PDF.",
             count = 1,

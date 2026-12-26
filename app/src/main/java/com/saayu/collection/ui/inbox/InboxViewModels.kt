@@ -17,6 +17,7 @@ import com.saayu.collection.data.InboxResult
 import com.saayu.collection.data.InboxState
 import com.saayu.collection.data.InboxWarnings
 import com.saayu.collection.data.SareePhoto
+import com.saayu.collection.data.SareeVideo
 import com.saayu.collection.data.Wholesaler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,11 +32,16 @@ data class DraftCard(
     val draft: InboxDraft, val items: List<InboxItem>, val sareePhotos: List<SareePhoto> = emptyList(),
     /** When the saree of an added draft joined the catalogue; null once that saree is gone. */
     val sareeAddedAt: Long? = null,
+    val sareeVideos: List<SareeVideo> = emptyList(),
 ) {
     /** The date the list files it under: when it came in, or for an added draft when it became a saree. */
     val listedAt: Long? get() = if (draft.state == InboxState.ADDED) sareeAddedAt else draft.createdAt
     val photos get() = items.filter { it.type == InboxItemType.PHOTO }
     val videos get() = items.filter { it.type == InboxItemType.VIDEO }
+    /** An added draft's videos belong to its saree, so they are counted there. */
+    val videoCount: Int get() = if (added != null) sareeVideos.size else videos.size
+    /** The first video's picture, for a draft that has no photo. */
+    val videoThumb: String? get() = (if (added != null) sareeVideos.map { it.thumbPath } else videos.map { it.thumbPath }).firstOrNull { it.isNotEmpty() }
     /** Set for an added draft, whose photos now belong to its saree. */
     val added: AddedPhotos? get() = if (draft.state == InboxState.ADDED) AddedPhotos.of(draft.sareeId, sareePhotos) else null
     val photoCount: Int get() = added?.count ?: photos.size
@@ -55,11 +61,14 @@ class InboxViewModel(private val c: AppContainer) : ViewModel() {
 
     private val sarees = c.database.sareeDao().observe(0)
 
-    val cards: StateFlow<List<DraftCard>?> = combine(dao.observeDrafts(), dao.observeItems(), sareePhotos, sarees) { drafts, items, photos, all ->
+    private val sareeVideos = c.database.sareeVideoDao().observeAll()
+
+    val cards: StateFlow<List<DraftCard>?> = combine(dao.observeDrafts(), dao.observeItems(), sareePhotos, sarees, sareeVideos) { drafts, items, photos, all, clips ->
+        val videosOf = clips.groupBy { it.sareeId }
         val addedAt = all.associate { it.id to it.createdAt }
         val byDraft = items.groupBy { it.draftId }
         val bySaree = photos.groupBy { it.sareeId }
-        drafts.map { d -> DraftCard(d, byDraft[d.id].orEmpty(), d.sareeId?.let { bySaree[it] }.orEmpty(), d.sareeId?.let { addedAt[it] }) }
+        drafts.map { d -> DraftCard(d, byDraft[d.id].orEmpty(), d.sareeId?.let { bySaree[it] }.orEmpty(), d.sareeId?.let { addedAt[it] }, d.sareeId?.let { videosOf[it] }.orEmpty()) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val busy = c.shareIntake.busy

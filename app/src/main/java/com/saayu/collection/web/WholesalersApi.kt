@@ -10,7 +10,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The wholesaler pages' API: list with what is owed, details, save, remove, and paying what is owed. */
-class WholesalersApi(private val service: WholesalerService) : ApiHandler {
+class WholesalersApi(
+    private val service: WholesalerService,
+    /** Lets the phone drop an archived wholesaler it had chosen, as archiving on the phone does. */
+    private val onArchived: (Long) -> Unit = {},
+) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
         val p = request.path
@@ -49,13 +53,14 @@ class WholesalersApi(private val service: WholesalerService) : ApiHandler {
             } ?: err(404, "Wholesaler not found")
             parts.size == 2 && parts[1] == "account" && m == "GET" -> account(id)
             parts.size == 1 && m == "PUT" -> save(id, request)
-            parts.size == 1 && m == "DELETE" -> if (service.ledger(id)?.wholesaler?.isArchived == false && service.archive(id)) ok() else err(404, "Wholesaler not found")
+            parts.size == 1 && m == "DELETE" -> if (service.ledger(id)?.wholesaler?.isArchived == false && service.archive(id)) { onArchived(id); ok() } else err(404, "Wholesaler not found")
             parts.size == 2 && parts[1] == "pay" && m == "POST" -> pay(id, request)
+            parts.size == 2 && parts[1] == "reactivate" && m == "POST" -> reactivate(id, request)
             else -> null
         }
     }
 
-    /** Removed wholesalers too: their account stays readable while they hold money. */
+    /** Archived wholesalers too: their account stays readable. */
     private suspend fun account(id: Long): HttpResponse {
         val a = service.account(id) ?: return err(404, "Wholesaler not found")
         fun rows(list: List<CreditRow>) = JSONArray().also { out ->
@@ -95,7 +100,19 @@ class WholesalersApi(private val service: WholesalerService) : ApiHandler {
         val draft = WholesalerDraft(id, b.optString("name", ""), b.optString("whatsapp", ""), b.optInt("deliveryDays", 6), b.optInt("margin", 200), b.optBoolean("freeShipping", true))
         return when (val r = service.save(draft)) {
             is WholesalerResult.Saved -> json(JSONObject().put("id", r.id))
-            is WholesalerResult.Invalid -> err(if (r.message.endsWith("removed")) 404 else 400, r.message)
+            is WholesalerResult.Invalid -> err(if (r.message.endsWith("archived")) 404 else 400, r.message)
+            is WholesalerResult.NameArchived -> conflict(JSONObject().put("error", "${r.name} is archived").put("archivedId", r.id).put("name", r.name).put("sareeCount", r.sareeCount))
+            is WholesalerResult.NameTaken -> conflict(JSONObject().put("error", "A wholesaler called ${r.name} already exists").put("nameTaken", true))
+        }
+    }
+
+    private suspend fun reactivate(id: Long, request: HttpRequest): HttpResponse {
+        val name = body(request).optString("name", "").ifBlank { null }
+        return when (val r = service.reactivate(id, name)) {
+            is WholesalerResult.Saved -> json(JSONObject().put("id", r.id))
+            is WholesalerResult.Invalid -> err(400, r.message)
+            is WholesalerResult.NameTaken -> conflict(JSONObject().put("error", "A wholesaler called ${r.name} already exists").put("nameTaken", true))
+            is WholesalerResult.NameArchived -> err(400, "${r.name} is archived")
         }
     }
 
@@ -115,6 +132,7 @@ class WholesalersApi(private val service: WholesalerService) : ApiHandler {
 
     private fun body(request: HttpRequest): JSONObject = JSONObject(String(request.body, Charsets.UTF_8).ifBlank { "{}" })
     private fun json(o: JSONObject) = HttpResponse.json(200, o.toString())
+    private fun conflict(o: JSONObject) = HttpResponse.json(409, o.toString())
     private fun ok() = HttpResponse.json(200, """{"ok":true}""")
     private fun err(status: Int, message: String) = HttpResponse.json(status, JSONObject().put("error", message).toString())
 }

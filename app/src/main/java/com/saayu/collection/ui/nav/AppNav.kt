@@ -32,6 +32,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -149,7 +152,7 @@ object Routes {
 
 class AppViewModel(c: AppContainer) : ViewModel() {
     /** null while loading, then true when at least one wholesaler exists. */
-    val hasWholesaler: StateFlow<Boolean?> = c.wholesalers.observeActiveCount()
+    val hasWholesaler: StateFlow<Boolean?> = c.wholesalers.observeCount()
         .map<Int, Boolean?> { it > 0 }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
@@ -211,7 +214,13 @@ fun AppNav(
             onOpenParcels = { nav.navigate(Routes.parcels(openFirst = true)) },
         )
     }
-    NavHost(navController = nav, startDestination = start) {
+    NavHost(
+        navController = nav,
+        startDestination = start,
+        // The library's default fade takes 0.7 s on every tab and page; going back uses these two too.
+        enterTransition = { fadeIn(tween(SCREEN_FADE_MS)) },
+        exitTransition = { fadeOut(tween(SCREEN_FADE_MS)) },
+    ) {
         composable(Routes.WELCOME) {
             WelcomeScreen(onStart = { nav.navigate(Routes.wholesalerEdit(0, true)) })
         }
@@ -489,6 +498,8 @@ fun AppNav(
         }
     }
 }
+
+private const val SCREEN_FADE_MS = 150
 
 private fun navigateTab(nav: NavHostController, route: String) {
     nav.navigate(route) {

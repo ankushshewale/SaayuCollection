@@ -1,5 +1,6 @@
 package com.saayu.collection.web
 
+import com.saayu.collection.data.LogoStamp
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -72,13 +73,13 @@ class WebService : Service() {
             assets = { name -> runCatching { assets.open("web/$name").use { it.readBytes() } }.getOrNull() },
             onActivity = { lastActivity.set(System.currentTimeMillis()) },
             handlers = listOf(
-                SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext), container.videos, cacheDir, container.composeService),
+                SareesApi(container.sareeService, container.photos, container.wholesalers, WebUploads(applicationContext), container.videos, cacheDir, container.composeService, LogoStamp(applicationContext)),
                 ComposeApi(container.composeService),
                 InboxApi(container.inbox, container.database.inboxDao(), container.database.sareePhotoDao(), container.database.sareeDao()),
                 CustomersApi(container.customerService),
-                OrdersApi(container.orderService, container.photos, container.shipping),
-                ShippingApi(container.shipping, container.database.shippingDao(), container.database.inboxDao()),
-                WholesalersApi(container.wholesalerService),
+                OrdersApi(container.orderService, container.photos, container.shipping, LogoStamp(applicationContext)),
+                ShippingApi(container.shipping, container.database.shippingDao(), container.database.inboxDao(), LogoStamp(applicationContext)),
+                WholesalersApi(container.wholesalerService) { id -> if (container.settings.currentWholesalerId.value == id) container.settings.setCurrentWholesaler(0L) },
                 HomeApi(container.homeService),
                 SettingsApi(container.settingsService, container.backup, cacheDir) {
                     // Give the answer time to reach the page, then start the app again on the restored data.

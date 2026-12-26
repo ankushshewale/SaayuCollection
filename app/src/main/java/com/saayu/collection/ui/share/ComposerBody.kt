@@ -8,6 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
@@ -56,9 +61,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saayu.collection.SaayuApp
 import com.saayu.collection.domain.CardFields
+import com.saayu.collection.domain.LogoChoice
 import com.saayu.collection.domain.share.Audience
 import com.saayu.collection.domain.share.ComposeText
 import com.saayu.collection.domain.share.DeliveryTicks
+import com.saayu.collection.domain.share.Draft
 import com.saayu.collection.domain.share.Finding
 import com.saayu.collection.domain.share.PriceVariant
 import com.saayu.collection.domain.share.ShareCheck
@@ -66,7 +73,7 @@ import com.saayu.collection.domain.share.Tick
 import com.saayu.collection.domain.share.TickMemory
 import com.saayu.collection.ui.sarees.CardFieldsPicker
 import com.saayu.collection.ui.sarees.MarkupText
-import com.saayu.collection.ui.sarees.NotesEditor
+import com.saayu.collection.ui.sarees.FormattedField
 import com.saayu.collection.ui.sarees.copyMessage
 import com.saayu.collection.ui.theme.Amber
 import com.saayu.collection.ui.theme.AmberSoft
@@ -117,8 +124,17 @@ fun composerResult(state: ComposerState, spec: ComposerSpec): ComposerResult {
 @Composable
 fun SectionHeading(text: String, extra: String = "", trailing: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Plum)
-        Text(extra, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        val title: @Composable () -> Unit = { Text(text, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Plum) }
+        // With large text the count goes under the title: beside it, it was cut off.
+        if (LocalDensity.current.fontScale > 1.3f) {
+            Column(Modifier.weight(1f)) {
+                title()
+                if (extra.isNotEmpty()) Text(extra, color = Muted, fontSize = 12.sp)
+            }
+        } else {
+            title()
+            Text(extra, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        }
         trailing()
     }
 }
@@ -138,7 +154,8 @@ fun <T> Segments(options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Uni
     }
     val frame = Modifier.fillMaxWidth().clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
     if (large && options.size > 2) Column(frame) { options.forEach { cell(it, Modifier.fillMaxWidth()) } }
-    else Row(frame) { options.forEach { cell(it, Modifier.weight(1f)) } }
+    // All as tall as the tallest, so the chosen one is filled even when another label wraps.
+    else Row(frame.height(IntrinsicSize.Min)) { options.forEach { cell(it, Modifier.weight(1f).fillMaxHeight()) } }
 }
 
 /** The sections of a composer, always in the same order. [extra] holds the choices of one entry point. */
@@ -153,7 +170,13 @@ fun ComposerBody(state: ComposerState, spec: ComposerSpec, result: ComposerResul
         extra()
         val images = spec.images
         if (images != null && spec.videoFiles == null) {
-            ImageStrip(images, result.fields)
+            ImageStrip(images, result.fields, state.logo)
+            images.logo?.let { targets ->
+                LogoRow(state.logo, targets, start = { settings.logoStyle(targets.kind.memory).copy(on = true) }) {
+                    state.logo = it
+                    if (it.on) settings.rememberLogo(targets.kind.memory, it)
+                }
+            }
             if (images.labels) {
                 SectionHeading("On the image")
                 CardFieldsPicker(
@@ -208,7 +231,7 @@ private fun MessageTicks(result: ComposerResult, onChange: (String, Boolean) -> 
 private fun MessageSection(state: ComposerState, result: ComposerResult) {
     val draft = state.draft
     SectionHeading("Message", "${result.text.length} characters") {
-        TextButton(onClick = { state.editing = !state.editing }) { Text(if (state.editing) "Done" else "Edit") }
+        TextButton(onClick = { state.editing = true }) { Text("Edit") }
     }
     if (draft.stale(result.generated)) {
         Notice(AmberSoft) {
@@ -224,22 +247,44 @@ private fun MessageSection(state: ComposerState, result: ComposerResult) {
     }
     if (draft.undo != null) TextButton(onClick = { state.draft = draft.undoUseNew(result.generated); state.revision++ }) { Text("Undo: bring back my edit") }
     Findings(state, result)
-    if (state.editing) {
-        androidx.compose.runtime.key(state.revision, state.audience, state.variant) {
-            NotesEditor(result.text, label = "", minLines = 4) { state.draft = state.draft.type(it, result.generated) }
-        }
-    } else {
-        Surface(
-            shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth().clickable { state.editing = true },
-        ) {
-            if (result.text.isBlank()) Text("The message is empty", color = Muted, modifier = Modifier.padding(12.dp))
-            else MarkupText(result.text, Modifier.padding(12.dp))
-        }
+    androidx.compose.runtime.key(state.revision, state.audience, state.variant) {
+        FormattedField(
+            result.text, { state.draft = state.draft.type(it, result.generated) }, title = "Message", label = "",
+            open = state.editing, onOpenChange = { state.editing = it },
+            notice = { current, replace -> EditorFindings(result, current, replace) },
+        )
     }
     if (draft.edit != null && !draft.stale(result.generated)) {
         TextButton(onClick = { state.draft = draft.useNew(); state.revision++ }) { Text("Reset to the built message") }
+    }
+}
+
+/** The same blocks and warnings while typing, as one short strip above the style buttons. */
+@Composable
+private fun EditorFindings(result: ComposerResult, current: String, replace: (String) -> Unit) {
+    // A block says more than a warning, so it is the one shown when there are both.
+    val finding = result.findings.firstOrNull { it.block } ?: result.findings.firstOrNull() ?: return
+    val ink = if (result.blocked) Red else Amber
+    val more = result.findings.size - 1
+    // Kept to a few short lines even with large text, so the words being typed keep their room. The composer
+    // behind shows it all.
+    val cap = minOf(LocalDensity.current.fontScale, 1.3f) / LocalDensity.current.fontScale
+    Surface(color = if (result.blocked) Blush else AmberSoft, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(
+                    (if (result.blocked) "Blocked: " else "Check: ") + finding.why + if (more > 0) " (+$more more)" else "",
+                    color = ink, fontSize = 13.sp * cap, lineHeight = 17.sp * cap, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text("\u201C${finding.line}\u201D", fontSize = 12.sp * cap, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (current.lines().any { it.trim() == finding.line }) {
+                TextButton(onClick = { replace(Draft(edit = current).removeLine(finding.line, current).edit ?: "") }) {
+                    Text("Remove line", fontSize = 14.sp * cap)
+                }
+            }
+        }
     }
 }
 
@@ -276,11 +321,12 @@ private fun Findings(state: ComposerState, result: ComposerResult) {
 
 /** A small copy of each file that will be shared, in order. */
 @Composable
-private fun ImageStrip(images: ComposerImages, fields: CardFields) {
-    val pictures by produceState<List<Bitmap>?>(null, images.key, fields) {
+private fun ImageStrip(images: ComposerImages, fields: CardFields, logo: LogoChoice) {
+    val pictures by produceState<List<Bitmap>?>(null, images.key, fields, logo) {
         value = null
         value = withContext(Dispatchers.IO) {
-            images.build(fields, "label_preview").mapNotNull { file ->
+            // A picture that cannot be prepared shows as none here, and sharing says why.
+            runCatching { images.build(fields, logo, "label_preview") }.getOrDefault(emptyList()).mapNotNull { file ->
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.path, bounds)
                 var sample = 1
@@ -360,7 +406,13 @@ fun ComposerFooter(state: ComposerState, spec: ComposerSpec, result: ComposerRes
                     } else {
                         busy = true
                         scope.launch {
-                            val files = spec.videoFiles ?: images?.let { withContext(Dispatchers.IO) { it.build(result.fields, "label_cards") } }.orEmpty()
+                            val files = runCatching {
+                                spec.videoFiles ?: images?.let { withContext(Dispatchers.IO) { it.build(result.fields, state.logo, "label_cards") } }.orEmpty()
+                            }.getOrElse {
+                                busy = false
+                                Toast.makeText(context, it.message ?: "The pictures could not be prepared", Toast.LENGTH_LONG).show()
+                                return@launch
+                            }
                             busy = false
                             state.draft = state.draft.markSent(text)
                             spec.onPrimary(text, files)

@@ -35,8 +35,15 @@ class WebServerTest {
     }
     @After fun stop() = server.stop()
 
+    /** A raw connection whose reads give up, so a silent server fails the test instead of hanging the run. */
+    private fun client() = trusting.socketFactory.createSocket("127.0.0.1", port).apply { soTimeout = WAIT_MS }
+
+    private val WAIT_MS = 20_000
+
     private fun call(path: String, method: String = "GET", body: ByteArray? = null, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
         val c = URL("https://127.0.0.1:$port$path").openConnection().also { (it as HttpsURLConnection).sslSocketFactory = trusting.socketFactory } as HttpURLConnection
+        c.connectTimeout = WAIT_MS
+        c.readTimeout = WAIT_MS
         c.requestMethod = method
         c.setRequestProperty("Cookie", cookie)
         headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
@@ -92,12 +99,12 @@ class WebServerTest {
     }
 
     @Test fun garbageIsBadRequestAndServerKeepsWorking() {
-        trusting.socketFactory.createSocket("127.0.0.1", port).use { it.getOutputStream().write("NOT HTTP\r\n\r\n".toByteArray()); it.getOutputStream().flush(); assertTrue(it.getInputStream().readBytes().toString(Charsets.UTF_8).startsWith("HTTP/1.1 400")) }
+        client().use { it.getOutputStream().write("NOT HTTP\r\n\r\n".toByteArray()); it.getOutputStream().flush(); assertTrue(it.getInputStream().readBytes().toString(Charsets.UTF_8).startsWith("HTTP/1.1 400")) }
         assertEquals(200, call("/api/ping").first)
     }
 
     @Test fun aStuckClientDoesNotBlockOthers() {
-        trusting.socketFactory.createSocket("127.0.0.1", port).use {
+        client().use {
             it.getOutputStream().write("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n".toByteArray()) // never finishes the head
             assertEquals(200, call("/api/ping").first)
         }
@@ -105,7 +112,7 @@ class WebServerTest {
 
     @Test fun hostWithAnotherNameIsRefused() {
         // HttpURLConnection cannot override Host, so use a raw socket.
-        trusting.socketFactory.createSocket("127.0.0.1", port).use {
+        client().use {
             it.getOutputStream().write("GET /api/ping HTTP/1.1\r\nHost: evil.example.com\r\n\r\n".toByteArray()); it.getOutputStream().flush()
             assertTrue(it.getInputStream().readBytes().toString(Charsets.UTF_8).startsWith("HTTP/1.1 403"))
         }
@@ -115,12 +122,12 @@ class WebServerTest {
 
     @Test fun extraConnectionsAreTurnedAwayWhenTooManyAreOpen() {
         // Hold many connections open without sending anything, as a stuck browser would.
-        val held = (1..60).mapNotNull { runCatching { trusting.socketFactory.createSocket("127.0.0.1", port) }.getOrNull() }
+        val held = (1..60).mapNotNull { runCatching { client() }.getOrNull() }
         try {
             Thread.sleep(300)
             // The extra one is closed at once, without a handshake.
             val extra = runCatching {
-                trusting.socketFactory.createSocket("127.0.0.1", port).use { c ->
+                client().use { c ->
                     c.soTimeout = 3000
                     c.getOutputStream().write("GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".toByteArray())
                     c.getInputStream().bufferedReader().readLine()
@@ -135,7 +142,7 @@ class WebServerTest {
     /** The running server, set up as the phone sets it up, refuses a large body before reading it unless signed in. */
     @Test fun aLargeUploadNeedsASession() {
         server.mayUpload = app::mayUpload
-        fun status(signedIn: Boolean): Int = trusting.socketFactory.createSocket("127.0.0.1", port).use {
+        fun status(signedIn: Boolean): Int = client().use {
             val head = "POST /api/upload/photo HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Saayu-Web: 1\r\n" +
                 (if (signedIn) "Cookie: $cookie\r\n" else "") + "Content-Length: 5000\r\n\r\n"
             it.getOutputStream().write(head.toByteArray() + ByteArray(5000))

@@ -291,4 +291,16 @@ class OrdersApiTest {
         assertEquals(0, found.getJSONArray("999").length())
         assertFalse(found.has("abc"))
     }
+
+    @Test fun theCartOfAnArchivedWholesalerIsMarkedAndCannotBeOrdered() {
+        assertEquals(200, add(s1).status)
+        runBlocking { db.wholesalerDao().update(db.wholesalerDao().get(w1)!!.copy(isArchived = true)) }
+        assertTrue(obj(call("GET", "/api/cart")).getBoolean("archived"))
+        assertEquals(400, place().status)
+        val more = add(s2)
+        assertEquals(400, more.status)
+        assertEquals("This wholesaler is archived", obj(more).getString("error"))
+        assertEquals(400, add(s2, startNew = true).status)
+        assertEquals(1, obj(call("GET", "/api/cart")).getJSONArray("lines").length())
+    }
 }

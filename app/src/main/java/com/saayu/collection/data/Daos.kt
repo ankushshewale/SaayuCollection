@@ -22,8 +22,12 @@ interface WholesalerDao {
     @Query("SELECT * FROM wholesaler ORDER BY isArchived, name COLLATE NOCASE")
     suspend fun getAll(): List<Wholesaler>
 
-    @Query("SELECT COUNT(*) FROM wholesaler WHERE isArchived = 0")
-    fun observeActiveCount(): Flow<Int>
+    @Query("SELECT * FROM wholesaler ORDER BY isArchived, name COLLATE NOCASE")
+    fun observeAll(): Flow<List<Wholesaler>>
+
+    /** Archived ones count: with every wholesaler archived, the orders and accounts must still be reachable. */
+    @Query("SELECT COUNT(*) FROM wholesaler")
+    fun observeCount(): Flow<Int>
 
     @Query("SELECT * FROM wholesaler WHERE id = :id")
     suspend fun get(id: Long): Wholesaler?
@@ -40,6 +44,20 @@ interface WholesalerDao {
 
 @Dao
 interface SareeDao {
+    /**
+     * The sarees on offer (wholesalerId = 0 means all): those of an archived wholesaler are left out. Use this for
+     * anything that lists, shares or sells a saree. [observe] and [getAll] keep every saree, for orders and accounts.
+     */
+    @Query("SELECT saree.* FROM saree JOIN wholesaler ON wholesaler.id = saree.wholesalerId WHERE wholesaler.isArchived = 0 AND (:wholesalerId = 0 OR saree.wholesalerId = :wholesalerId) ORDER BY saree.createdAt DESC")
+    fun observeListed(wholesalerId: Long): Flow<List<Saree>>
+
+    @Query("SELECT saree.* FROM saree JOIN wholesaler ON wholesaler.id = saree.wholesalerId WHERE wholesaler.isArchived = 0 AND (:wholesalerId = 0 OR saree.wholesalerId = :wholesalerId) ORDER BY saree.createdAt DESC")
+    suspend fun getListed(wholesalerId: Long): List<Saree>
+
+    /** False also for a saree that is gone. */
+    @Query("SELECT EXISTS(SELECT 1 FROM saree JOIN wholesaler ON wholesaler.id = saree.wholesalerId WHERE saree.id = :id AND wholesaler.isArchived = 0)")
+    suspend fun isListed(id: Long): Boolean
+
     /** wholesalerId = 0 means all wholesalers. */
     @Query("SELECT * FROM saree WHERE (:wholesalerId = 0 OR wholesalerId = :wholesalerId) ORDER BY createdAt DESC")
     fun observe(wholesalerId: Long): Flow<List<Saree>>
@@ -89,6 +107,9 @@ interface StatusPostDao {
 
 @Dao
 interface SareeVideoDao {
+    @Query("SELECT * FROM saree_video ORDER BY sareeId, sortOrder, id")
+    fun observeAll(): Flow<List<SareeVideo>>
+
     @Query("SELECT * FROM saree_video WHERE sareeId = :sareeId ORDER BY sortOrder, id")
     fun observe(sareeId: Long): Flow<List<SareeVideo>>
 
@@ -302,6 +323,10 @@ interface OrderItemDao {
 
     @Query("SELECT * FROM order_item ORDER BY orderId, id")
     fun observeAll(): Flow<List<OrderItem>>
+
+    /** Whether any order shows this saree, so changing its photo changes what that order shows. */
+    @Query("SELECT EXISTS(SELECT 1 FROM order_item WHERE sareeId = :sareeId) OR EXISTS(SELECT 1 FROM orders WHERE sareeId = :sareeId)")
+    suspend fun usesSaree(sareeId: Long): Boolean
 
     @Query("SELECT * FROM order_item ORDER BY orderId, id")
     suspend fun getAll(): List<OrderItem>

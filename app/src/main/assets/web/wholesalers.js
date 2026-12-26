@@ -10,9 +10,40 @@ async function wlLoad(el) {
   el.innerHTML = !wl.all.length
     ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No wholesalers yet</h2><p class="mut" style="margin:0 0 16px">Add the wholesaler you buy sarees from.</p><a class="btn" href="#/wholesalers/new">${PLUS}Add wholesaler</a></div>`
     : `<div class="card" style="display:flex;align-items:center;gap:20px;background:var(--blush);border-color:var(--blush-line)"><div style="flex:1"><div class="mut" style="font-size:13px;font-weight:600">You owe wholesalers</div><div style="font-size:32px;font-weight:700;color:var(--plumd)">${rupees(total)}</div></div><div class="mut" style="font-size:13px;max-width:320px;line-height:1.5">Owed once an order is sent to the wholesaler and not yet paid for.</div></div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${wl.all.map(w => `<div class="card" data-id="${w.id}" style="cursor:pointer"><div style="display:flex;align-items:center;gap:12px"><div class="av">${esc(initials(w.name))}</div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:17px">${esc(w.name)}</div><div class="mut" style="font-size:13px">${w.removed ? 'Removed, still has your money' : `${w.sareeCount} saree${w.sareeCount === 1 ? '' : 's'} &middot; delivery ${w.deliveryDays} days &middot; margin ${rupees(w.margin)}`}</div></div></div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px"><div style="flex:1;display:flex;gap:8px;flex-wrap:wrap">${wlChips(w)}</div>${w.owed && !w.removed ? `<a class="btn" href="#/wholesalers/${w.id}/pay" data-pay style="height:40px;font-size:14px">Pay wholesaler</a>` : ''}</div></div>`).join('')}</div>`;
-  el.querySelectorAll('[data-id]').forEach(c => c.onclick = e => { if (!e.target.closest('a')) location.hash = '#/wholesalers/' + c.dataset.id; });
+      ${wlSection('Active', wl.all.filter(w => !w.removed))}${wlSection(`Archived (${wl.all.filter(w => w.removed).length})`, wl.all.filter(w => w.removed))}`;
+  el.querySelectorAll('[data-id]').forEach(c => c.onclick = e => { if (!e.target.closest('a,button')) location.hash = '#/wholesalers/' + c.dataset.id; });
+  el.querySelectorAll('[data-back]').forEach(b => b.onclick = () => {
+    const w = wl.all.find(x => x.id === Number(b.dataset.back));
+    wlReactivate(w.id, w.name, w.sareeCount, () => wlLoad(el));
+  });
+}
+
+function wlSection(title, list) {
+  if (!list.length) return '';
+  return `<h2 class="h3" style="margin:6px 0 -4px">${title}</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))">${list.map(w => `<div class="card" data-id="${w.id}" style="cursor:pointer"><div style="display:flex;align-items:center;gap:12px"><div class="av">${esc(initials(w.name))}</div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:17px">${esc(w.name)}</div><div class="mut" style="font-size:13px">${w.removed ? `Archived &middot; ${plural(w.sareeCount, 'saree')} hidden` : `${plural(w.sareeCount, 'saree')} &middot; delivery ${w.deliveryDays} days &middot; margin ${rupees(w.margin)}`}</div></div></div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px"><div style="flex:1;display:flex;gap:8px;flex-wrap:wrap">${wlChips(w)}</div>${w.removed ? `<button class="btn2" data-back="${w.id}" style="height:40px;font-size:14px">Reactivate</button>` : w.owed ? `<a class="btn" href="#/wholesalers/${w.id}/pay" data-pay style="height:40px;font-size:14px">Pay wholesaler</a>` : ''}</div></div>`).join('')}</div>`;
+}
+
+/** Asks, then brings an archived wholesaler back. If an active one has its name, asks for another. */
+async function wlReactivate(id, name, sareeCount, done) {
+  if (!await confirmBox(`Reactivate ${name}?`, `Its ${plural(sareeCount, 'saree')} go back into the Catalogue and new orders. Orders, payments and credit stay as they are.`, 'Reactivate')) return;
+  const send = async newName => {
+    await api(`/api/wholesalers/${id}/reactivate`, { method: 'POST', json: newName ? { name: newName } : {} });
+    wholesalerCache = null; toast('Wholesaler reactivated'); await done();
+  };
+  try { await send(); }
+  catch (e) {
+    if (!e.data?.nameTaken) { toast(e.message, true); return; }
+    const m = modal(`<h2 class="h3" style="margin-bottom:8px">Rename and reactivate</h2><p class="mut" style="margin:0 0 14px;line-height:1.5">${esc(e.message)}. Give the one coming back a different name. The two are not merged.</p><label class="lbl">Wholesaler name</label><input class="inp" id="rn" value="${esc(name)}"><div class="err" id="rnerr"></div>
+      <div class="row-end" style="flex-wrap:wrap"><button class="btnq" data-no>Cancel</button><button class="btn" data-yes>Rename and reactivate</button></div>`);
+    m.el.querySelector('[data-no]').onclick = () => m.close();
+    m.el.querySelector('[data-yes]').onclick = async () => {
+      const v = m.el.querySelector('#rn').value.trim();
+      if (!v) { m.el.querySelector('#rnerr').textContent = 'Enter the wholesaler name'; return; }
+      try { await send(v); m.close(); } catch (x) { m.el.querySelector('#rnerr').textContent = x.message; }
+    };
+    m.el.querySelector('#rn').focus();
+  }
 }
 
 page('wholesalers', {
@@ -71,23 +102,28 @@ async function wholesalerAccount(el, id) {
   }
   const draw = () => {
     setTop({ crumb: `<a href="#/wholesalers" style="text-decoration:none">Wholesalers</a> / ${esc(a.name)}`, title: a.name,
-      actions: a.removed ? '' : `${a.owed ? `<a class="btn" href="#/wholesalers/${id}/pay">Pay ${rupees(a.owed)}</a>` : `<a class="btn2" href="#/wholesalers/${id}/pay">Payments</a>`}<a class="btn2" href="#/wholesalers/${id}/edit">Edit wholesaler</a><button class="btnq" id="wl-remove" style="color:var(--bad)">Remove</button>` });
+      actions: a.removed ? '<button class="btn" id="wl-back">Reactivate</button>' : `${a.owed ? `<a class="btn" href="#/wholesalers/${id}/pay">Pay ${rupees(a.owed)}</a>` : `<a class="btn2" href="#/wholesalers/${id}/pay">Payments</a>`}<a class="btn2" href="#/wholesalers/${id}/edit">Edit wholesaler</a><button class="btnq" id="wl-remove" style="color:var(--bad)">Archive</button>` });
     const list = (rows, none) => rows.length ? rows.map(creditCard).join('') : `<div class="card mut">${none}</div>`;
     const tabs = [['outstanding', `Outstanding (${a.outstanding.length})`], ['settled', `Settled (${a.settled.length})`], ['history', 'History']];
     const n = a.toReview.length;
     el.innerHTML = `<div class="stack" style="max-width:860px">
       <div class="ctot"><div class="card held"><div class="mut">Credit held for you</div><b>${rupees(a.credit)}</b><div class="mut">${a.outstanding.length ? plural(a.outstanding.length, 'cancelled order') : '&nbsp;'}</div></div>
         <div class="card"><div class="mut">You owe</div><b>${rupees(a.owed)}</b><div class="mut">${a.owingCount ? plural(a.owingCount, 'sent order') : '&nbsp;'}</div></div></div>
-      <div class="mut" style="font-size:13px">${a.removed ? 'Removed wholesaler. It stays listed while it holds your money.' : 'Shown separately. Credit is taken off a payment only when you choose it.'}</div>
+      <div class="mut" style="font-size:13px">${a.removed ? 'Archived. Its sarees are hidden from the Catalogue and new orders. Orders, payments and credit are unchanged.' : 'Shown separately. Credit is taken off a payment only when you choose it.'}</div>
       <div class="tabs">${tabs.map(t => `<button class="chip${tab === t[0] ? '' : ' off'}" data-tab="${t[0]}" aria-pressed="${tab === t[0]}">${t[1]}</button>`).join('')}</div>
       ${tab === 'outstanding' ? list(a.outstanding, 'No credit is held.') : tab === 'settled' ? list(a.settled, 'Nothing has been settled yet.') : creditHistory(a.history, [...a.outstanding, ...a.settled])}
       ${n && tab === 'outstanding' ? `<a class="banner" href="#/money/review">${n} old cancelled order${n === 1 ? ' is' : 's are'} not reviewed yet and not counted. <b>Review &rsaquo;</b></a>` : ''}</div>`;
     el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
+    const back = document.getElementById('wl-back');
+    if (back) back.onclick = async () => {
+      const row = (await api('/api/wholesaler-overview')).wholesalers.find(w => w.id === id);
+      wlReactivate(id, a.name, row ? row.sareeCount : 0, async () => { await load(); draw(); });
+    };
     const remove = document.getElementById('wl-remove');
     if (remove) remove.onclick = async () => {
       const w = await api('/api/wholesalers/' + id);
-      if (!await confirmBox('Remove this wholesaler?', `${w.name} will no longer be offered. Its ${plural(w.sareeCount, 'saree')} and old orders stay on the phone.${w.totalOwed ? ` You still owe ${rupees(w.totalOwed)}.` : ''}${a.credit ? ` It still holds ${rupees(a.credit)} of your money.` : ''}`, 'Remove', true)) return;
-      try { await api('/api/wholesalers/' + id, { method: 'DELETE' }); if (store.wholesaler === id) store.wholesaler = 0; wholesalerCache = null; toast('Wholesaler removed'); location.hash = '#/wholesalers'; } catch (e) { toast(e.message, true); }
+      if (!await confirmBox('Archive this wholesaler?', `${w.name} will no longer be offered. Its ${plural(w.sareeCount, 'saree')} are hidden from the Catalogue and new orders; orders and money stay as they are. You can reactivate it under Archived.${w.totalOwed ? ` You still owe ${rupees(w.totalOwed)}.` : ''}${a.credit ? ` It still holds ${rupees(a.credit)} of your money.` : ''}`, 'Archive', true)) return;
+      try { await api('/api/wholesalers/' + id, { method: 'DELETE' }); if (store.wholesaler === id) store.wholesaler = 0; wholesalerCache = null; toast('Wholesaler archived'); location.hash = '#/wholesalers'; } catch (e) { toast(e.message, true); }
     };
   };
   draw();
@@ -135,7 +171,7 @@ async function wholesalerDetail(el, id) {
   draw();
   pages.wholesalers.refresh = async () => {
     try { await load(); const keep = new Set(l.owing.map(o => o.orderId)); [...skipped].forEach(o => { if (!keep.has(o)) skipped.delete(o); }); draw(); }
-    catch (e) { if (e.status === 404) { toast('This wholesaler was removed', true); location.hash = '#/wholesalers'; } }
+    catch (e) { if (e.status === 404) { toast('This wholesaler was archived', true); location.hash = '#/wholesalers'; } }
   };
 }
 
@@ -159,7 +195,16 @@ async function wholesalerForm(el, id) {
     try {
       const r = await api(id ? '/api/wholesalers/' + id : '/api/wholesalers', { method: id ? 'PUT' : 'POST', json: { name: document.getElementById('name').value, whatsapp: document.getElementById('wa').value, deliveryDays: parseInt(document.getElementById('days').value, 10) || 0, margin: parseInt(document.getElementById('margin').value, 10) || 0, freeShipping: document.getElementById('free').checked } });
       dirty = false; window.onbeforeunload = null; wholesalerCache = null; toast('Saved to the phone'); location.hash = '#/wholesalers/' + r.id;
-    } catch (e) { document.getElementById('err').textContent = e.message; }
+    } catch (e) {
+      const other = e.data?.archivedId;
+      if (!other) document.getElementById('err').textContent = e.message;
+      else if (await confirmBox(`${e.data.name} is archived`, `It has ${plural(e.data.sareeCount, 'saree')}. Reactivate it to get them back, or use another name.`, 'Reactivate it')) {
+        try {
+          await api(`/api/wholesalers/${other}/reactivate`, { method: 'POST', json: {} });
+          dirty = false; window.onbeforeunload = null; wholesalerCache = null; toast('Wholesaler reactivated'); location.hash = '#/wholesalers/' + other;
+        } catch (x) { document.getElementById('err').textContent = x.message; }
+      }
+    }
     finally { saving = false; }
   };
   document.getElementById('name').focus();

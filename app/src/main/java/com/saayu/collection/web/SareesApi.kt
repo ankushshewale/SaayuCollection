@@ -1,5 +1,6 @@
 package com.saayu.collection.web
 
+import com.saayu.collection.domain.SharePhotos
 import com.saayu.collection.data.ColorDraft
 import com.saayu.collection.data.ColorSource
 import com.saayu.collection.data.PhotoStore
@@ -18,6 +19,8 @@ import com.saayu.collection.domain.ColorChoice
 import com.saayu.collection.domain.SareeColors
 import com.saayu.collection.domain.WhatsAppParser
 import org.json.JSONArray
+import com.saayu.collection.data.LogoStamp
+import com.saayu.collection.domain.LogoChoice
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -32,6 +35,7 @@ class SareesApi(
     private val videos: VideoStore? = null,
     private val cacheDir: java.io.File? = null,
     private val compose: com.saayu.collection.data.ComposeService,
+    private val logo: LogoStamp? = null,
 ) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
@@ -129,9 +133,11 @@ class SareesApi(
         f.photos.forEach { ph.put(it.filePath) }
         return sareeJson(f.saree)
             .put("wholesalerName", f.wholesalerName)
+            .put("archived", wholesalers.get(f.saree.wholesalerId)?.isArchived == true)
             .put("photos", ph)
             .put("posts", postsJson(f.saree.id))
             .put("videoCount", f.videos.size)
+            .put("inOrders", service.inOrders(f.saree.id))
             .put("videos", JSONArray().also { arr -> f.videos.forEach { arr.put(videoJson(it.filePath, it.thumbPath, it.durationMs, it.sizeBytes).put("onPhone", videos?.isStored(it.filePath) == true)) } })
             .put("colors", colors)
             .put("rev", f.rev)
@@ -268,18 +274,27 @@ class SareesApi(
         val ids = request.query["ids"].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.distinct().take(20)
         if (ids.isEmpty()) return err(400, "Choose at least one saree")
         val saved = com.saayu.collection.domain.share.TickMemory.decode(request.query["ticks"])
+        // The colors ticked on the laptop, for one saree only. Without them every photo goes, as before.
+        val picked = request.query["colors"]?.takeIf { ids.size == 1 }?.let { json ->
+            runCatching { JSONArray(json).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrNull() ?: return err(400, "Bad request")
+        }
+        // Asked for only when the logo is on; the photos on the phone are never changed.
+        val mark = LogoChoice.fromJson(request.query["logo"])
         val out = ByteArrayOutputStream()
         val captions = StringBuilder()
         var files = 0
         ZipOutputStream(out).use { zip ->
             for (id in ids) {
-                val f = service.full(id) ?: continue
+                val f = service.full(id)?.takeIf { wholesalers.get(it.saree.wholesalerId)?.isArchived == false } ?: continue
                 val base = (f.saree.code.ifBlank { f.saree.name }).replace(Regex("[^A-Za-z0-9_-]"), "_")
-                captions.append(ComposeApi.caption(compose, id, saved)).append("\n\n----------\n\n")
-                f.photos.forEachIndexed { i, p ->
-                    if (files >= 60 || !photos.isStored(p.filePath)) return@forEachIndexed
+                captions.append(ComposeApi.caption(compose, id, saved, picked)).append("\n\n----------\n\n")
+                val paths = f.photos.map { it.filePath }
+                val wanted = picked?.let { c -> SharePhotos.choose(paths, f.colors, c).map { it.first }.toSet() }
+                paths.forEachIndexed { i, path ->
+                    if (files >= 60 || !photos.isStored(path) || wanted?.contains(path) == false) return@forEachIndexed
                     zip.putNextEntry(ZipEntry("$base-${i + 1}.jpg"))
-                    zip.write(photos.file(p.filePath).readBytes())
+                    val source = photos.file(path)
+                    zip.write((if (mark.on) logo?.bytes(source, mark, path) else null) ?: source.readBytes())
                     zip.closeEntry()
                     files++
                 }

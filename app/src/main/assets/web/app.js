@@ -33,7 +33,7 @@ async function api(path, opts = {}) {
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
-  if (!res.ok) { const err = new Error((data && data.error) || text || ('Error ' + res.status)); err.status = res.status; throw err; }
+  if (!res.ok) { const err = new Error((data && data.error) || text || ('Error ' + res.status)); err.status = res.status; err.data = data; throw err; }
   return data;
 }
 
@@ -234,11 +234,18 @@ function modal(html, { width = 460, onClose, canClose } = {}) {
 
 /** Asks a yes/no question. Resolves true on the confirm button. */
 /** [extra] is markup already escaped, shown under the message. */
+/* Dates as a person reads them: "22 Dec 2026". A fixed month list, because en-IN and en-GB write "Sept".
+   The phone does the same in DisplayDate. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dateText = ms => { if (!ms) return '-'; const d = new Date(ms); return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
+const dateTimeText = ms => `${dateText(ms)}, ${new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
+const weekdayText = ms => new Date(ms).toLocaleDateString('en-IN', { weekday: 'short' });
+
 /** [items] under one heading per day, newest first; `at` gives a time or nothing. The phone's DateGroups does the same. */
-function byDay(items, at, month = 'long') {
+function byDay(items, at) {
   const days = new Map(), undated = [];
   items.filter(x => at(x) > 0).sort((a, b) => at(b) - at(a)).forEach(x => {
-    const label = new Date(at(x)).toLocaleDateString('en-GB', { day: 'numeric', month, year: 'numeric' });
+    const label = dateText(at(x));
     if (!days.has(label)) days.set(label, []);
     days.get(label).push(x);
   });

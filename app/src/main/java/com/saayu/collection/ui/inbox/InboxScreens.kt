@@ -1,9 +1,16 @@
 package com.saayu.collection.ui.inbox
 
+import com.saayu.collection.ui.sarees.videoName
+import androidx.compose.ui.graphics.Color
+import com.saayu.collection.ui.sarees.VideoViewer
+import com.saayu.collection.data.InboxItem
+import com.saayu.collection.data.VideoStore
+import androidx.compose.material.icons.filled.PlayCircle
 import com.saayu.collection.ui.stayAboveKeyboard
 import java.util.Locale
 import java.time.format.DateTimeFormatter
 import com.saayu.collection.domain.DateGroups
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
@@ -80,7 +87,7 @@ import com.saayu.collection.ui.PhotoImage
 import com.saayu.collection.ui.StatusPill
 import com.saayu.collection.ui.appViewModel
 import com.saayu.collection.ui.digitsOnly
-import com.saayu.collection.ui.sarees.NotesEditor
+import com.saayu.collection.ui.sarees.FormattedField
 import com.saayu.collection.ui.theme.Amber
 import com.saayu.collection.ui.theme.AmberSoft
 import com.saayu.collection.ui.theme.Blush
@@ -95,7 +102,7 @@ import com.saayu.collection.ui.theme.PlumDark
 private fun summary(card: DraftCard): String {
     val photos = card.photoCount
     val messages = card.items.count { it.type == InboxItemType.TEXT }
-    val videos = card.videos.size
+    val videos = card.videoCount
     return listOfNotNull(
         if (card.added?.sareeDeleted == true) "Saree deleted" else "$photos ${if (photos == 1) "photo" else "photos"}",
         "$messages ${if (messages == 1) "message" else "messages"}".takeIf { messages > 0 },
@@ -103,7 +110,12 @@ private fun summary(card: DraftCard): String {
     ).joinToString(" \u00B7 ")
 }
 
-private fun ago(time: Long): String = DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+/** "5 minutes ago" for a week, then the date. */
+private fun ago(time: Long): String {
+    val now = System.currentTimeMillis()
+    return if (now - time < DateUtils.WEEK_IN_MILLIS) DateUtils.getRelativeTimeSpanString(time, now, DateUtils.MINUTE_IN_MILLIS).toString()
+    else com.saayu.collection.domain.DisplayDate.day(time)
+}
 
 @Composable
 private fun StatePill(state: InboxState) = when (state) {
@@ -142,7 +154,8 @@ private fun DraftRow(card: DraftCard, onClick: () -> Unit) {
                     if (why != null) Text(why, color = PlumDark, fontSize = 9.sp, lineHeight = 11.sp, textAlign = TextAlign.Center)
                 }
             }
-            if (cover != null) PhotoImage(cover, shape, maxSide = 200, onMissing = blank) else blank()
+            val picture = cover ?: card.videoThumb
+            if (picture != null) PhotoImage(picture, shape, maxSide = 200, onMissing = blank) else blank()
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(card.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(summary(card), color = Muted, fontSize = 13.sp)
@@ -153,7 +166,33 @@ private fun DraftRow(card: DraftCard, onClick: () -> Unit) {
     }
 }
 
+/** One video of a draft: its first frame, length and size. A tap plays it. */
+@Composable
+private fun DraftVideoRow(item: InboxItem, name: String, onRemove: () -> Unit) {
+    val context = LocalContext.current
+    val file = remember(item.filePath) { java.io.File(context.filesDir, item.filePath) }
+    var playing by rememberSaveable(item.id) { mutableStateOf(false) }
+    val there = item.filePath.isNotEmpty() && file.isFile
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(84.dp).clip(RoundedCornerShape(10.dp)).background(Blush).clickable(enabled = there) { playing = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (item.thumbPath.isNotEmpty()) PhotoImage(item.thumbPath, Modifier.fillMaxSize(), maxSide = 300)
+            Icon(Icons.Filled.PlayCircle, contentDescription = "Play $name", tint = Color.White, modifier = Modifier.size(32.dp).background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.CircleShape))
+        }
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("${VideoStore.formatDuration(item.durationMs)} \u00B7 ${VideoStore.formatSize(item.sizeBytes)}", color = Muted, fontSize = 13.sp)
+            if (!there) Text("Missing from the phone. Remove it.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        }
+        IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, contentDescription = "Remove video") }
+    }
+    if (playing) VideoViewer(file, onClose = { playing = false })
+}
+
 /** The compact way into the inbox on the Sarees screen. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun InboxEntry(onOpen: () -> Unit) {
     val vm = appViewModel { InboxViewModel(it) }
@@ -165,12 +204,16 @@ fun InboxEntry(onOpen: () -> Unit) {
     Surface(onClick = onOpen, shape = RoundedCornerShape(12.dp), color = Blush, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Inbox, contentDescription = null, tint = Plum, modifier = Modifier.size(20.dp))
-            Text("Saree Inbox", fontWeight = FontWeight.SemiBold, color = PlumDark, modifier = Modifier.weight(1f).padding(start = 10.dp))
-            Text(
-                listOfNotNull("$ready ready", "$collecting collecting".takeIf { collecting > 0 }, "$unsorted to sort".takeIf { unsorted > 0 }).joinToString(" \u00B7 "),
-                color = PlumDark,
-                fontSize = 13.sp,
-            )
+            // The counts drop under the name when the two do not fit side by side. Sharing one line, large text
+            // squeezed the name to a letter wide and the card filled the screen.
+            FlowRow(Modifier.weight(1f).padding(start = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Saree Inbox", fontWeight = FontWeight.SemiBold, color = PlumDark, modifier = Modifier.padding(end = 10.dp))
+                Text(
+                    listOfNotNull("$ready ready", "$collecting collecting".takeIf { collecting > 0 }, "$unsorted to sort".takeIf { unsorted > 0 }).joinToString(" \u00B7 "),
+                    color = PlumDark,
+                    fontSize = 13.sp,
+                )
+            }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = PlumDark)
         }
     }
@@ -229,7 +272,6 @@ fun ShareChooser(onOpenDraft: (Long) -> Unit, onAddSareeNow: () -> Unit, onOpenP
                 }
                 return@Column
             }
-            if (share.videos.isNotEmpty()) Note("The Saree Inbox does not keep videos. Choose Add saree now to keep the video.")
             Button(onClick = { vm.newDraft(share.draft.id, onOpenDraft) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text("New inbox draft", fontWeight = FontWeight.SemiBold)
             }
@@ -293,7 +335,7 @@ fun InboxScreen(onBack: () -> Unit, onOpen: (Long) -> Unit) {
             DateGroups.byDay(shown, { it.listedAt }).forEach { (day, group) ->
                 item(key = "day-$day") {
                     Text(
-                        day?.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)) ?: "Date not available",
+                        day?.let(com.saayu.collection.domain.DisplayDate::day) ?: "Date not available",
                         color = Muted, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                     )
                 }
@@ -393,8 +435,13 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
                         IconButton(onClick = { vm.removeItem(item.id) }) { Icon(Icons.Filled.Close, contentDescription = "Remove photo") }
                     }
                 }
-                OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !vm.adding) {
-                    Text(if (vm.adding) "Adding\u2026" else "Add photos")
+                if (current.videos.isNotEmpty()) {
+                    Text("Videos (${current.videos.size})", fontWeight = FontWeight.SemiBold)
+                    current.videos.forEachIndexed { i, item -> DraftVideoRow(item, videoName(i, current.videos.size), onRemove = { vm.removeItem(item.id) }) }
+                    if (current.photos.isEmpty()) Text("Add at least one photo before marking Ready.", color = Muted, fontSize = 13.sp)
+                }
+                OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = !vm.adding) {
+                    Text(if (vm.adding) "Adding\u2026" else "Add photos or videos")
                 }
 
                 Text("Wholesaler", fontWeight = FontWeight.SemiBold)
@@ -424,7 +471,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
                 Field("Saree name", form.name, { v -> vm.change { it.copy(name = v) } })
                 Field("Product code (optional)", form.code, { v -> vm.change { it.copy(code = v) } })
                 Text("Leave the supplier's own terms out of the details; customers see them.", color = Muted, fontSize = 13.sp)
-                NotesEditor(form.notes) { v -> vm.change { it.copy(notes = v) } }
+                FormattedField(form.notes, { v -> vm.change { it.copy(notes = v) } })
             }
             TextButton(onClick = { confirmDelete = true }) { Text("Delete draft", color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.height(8.dp))
@@ -447,7 +494,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
             text = {
                 Text(
                     when {
-                        !added -> "Its messages and photos are removed from the app."
+                        !added -> "Its messages, photos and videos are removed from the app."
                         draft.sareeId == null -> "The saved messages are removed."
                         else -> "The saree in your catalogue stays. The saved messages are removed."
                     },

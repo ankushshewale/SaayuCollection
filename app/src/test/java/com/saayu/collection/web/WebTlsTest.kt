@@ -71,6 +71,8 @@ class WebTlsTest {
             fun served(client: javax.net.ssl.SSLContext): String {
                 val c = URL("https://127.0.0.1:$port/").openConnection() as HttpsURLConnection
                 c.sslSocketFactory = client.socketFactory
+                c.connectTimeout = 20_000
+                c.readTimeout = 20_000
                 return c.inputStream.use { body ->
                     val names = (c.serverCertificates[0] as X509Certificate).subjectAlternativeNames.joinToString { it[1] as String }
                     body.readBytes()
@@ -101,7 +103,7 @@ class WebTlsTest {
             assertTrue(answer, "HTTP" !in answer && "secret" !in answer)
             assertEquals(0, reached)
             // And a browser that does not trust the certificate gets nothing either.
-            assertThrows(javax.net.ssl.SSLException::class.java) { (URL("https://127.0.0.1:$port/").openConnection() as HttpURLConnection).inputStream }
+            assertThrows(javax.net.ssl.SSLException::class.java) { (URL("https://127.0.0.1:$port/").openConnection() as HttpURLConnection).apply { connectTimeout = 20_000; readTimeout = 20_000 }.inputStream }
             assertEquals(0, reached)
         } finally { server.stop() }
     }

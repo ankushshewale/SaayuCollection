@@ -5,22 +5,6 @@ const TICK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke
 const PLUS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 const SEARCH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg>';
 
-/** Shows WhatsApp style text (*bold*, _italic_ ...) the way WhatsApp would. The phone's own reader does the parsing. */
-async function markupHtml(text) {
-  if (!text) return '';
-  const r = await api('/api/markup', { method: 'POST', json: { text, action: 'parse' } });
-  const open = {}, close = {};
-  r.spans.forEach(s => { (open[s.start] = open[s.start] || []).push(s.kind); (close[s.end] = close[s.end] || []).push(s.kind); });
-  const tag = { BOLD: 'b', ITALIC: 'i', STRIKE: 's', MONO: 'code' };
-  let out = '';
-  for (let i = 0; i <= r.text.length; i++) {
-    (close[i] || []).forEach(k => { out += `</${tag[k]}>`; });
-    (open[i] || []).forEach(k => { out += `<${tag[k]}>`; });
-    if (i < r.text.length) out += esc(r.text[i]);
-  }
-  return out.replace(/\n/g, '<br>');
-}
-
 const COPY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V4.5A1.5 1.5 0 0 0 14.5 3h-9A1.5 1.5 0 0 0 4 4.5V16h4"/></svg>';
 /** "0:23", the same as on the phone. */
 const fmtDur = ms => { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`; };
@@ -53,9 +37,7 @@ function swatch(hex) { return hex ? `<span class="sw" style="background:${esc(he
 /* =========================== LIST =========================== */
 // The day the saree was first added, in the laptop's time zone. Editing never changes it.
 function addedOn(ms) {
-  if (!(ms > 0)) return 'Not available';
-  const d = new Date(ms);
-  return `${d.getDate()} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][d.getMonth()]} ${d.getFullYear()}`;
+  return ms > 0 ? dateText(ms) : 'Not available';
 }
 
 /* The Catalogue keeps its own filters while the page is open in the browser; a reload starts fresh. */
@@ -65,6 +47,15 @@ const list = {
   sel: new Set(), open: null, at: 0, moreColors: false, addWh: 0,
 };
 
+/** The wholesaler's name, only while the list mixes several; empty otherwise. */
+const listWholesaler = s => list.f.wh === 0 && list.wh.length >= 2 ? ((list.wh.find(w => w.id === s.wholesalerId) || {}).name || '') : '';
+/** A card's code line, with the wholesaler after it; the name is what gets cut. */
+function codeLine(s, more) {
+  const code = (s.code ? 'Code ' + esc(s.code) : 'No code') + more, name = listWholesaler(s);
+  if (!name) return `<div class="mut" style="font-size:13px">${code}</div>`;
+  return `<div class="mut wline"><span>${s.code || more ? code + ' &middot; ' : ''}</span><span title="${esc(name)}">${esc(name)}</span></div>`;
+}
+
 function listCard(s) {
   const on = list.sel.has(s.id);
   return `<div class="scard${on ? ' sel' : ''}" data-id="${s.id}">
@@ -72,7 +63,7 @@ function listCard(s) {
       <span class="tick" data-tick="${s.id}" title="Select">${on ? TICK : ''}</span>
       ${s.photoCount ? `<span class="cnt">${s.photoCount} photo${s.photoCount > 1 ? 's' : ''}</span>` : ''}</div>
     <div class="b"><div class="nm" title="${esc(s.name)}">${esc(s.name)}</div>
-      <div class="mut" style="font-size:13px">${s.code ? 'Code ' + esc(s.code) : 'No code'}</div>
+      ${codeLine(s, '')}
       <div class="mut" style="font-size:12px">Added on ${addedOn(s.createdAt)}</div>
       <div style="margin:8px 0 10px"><b style="color:var(--plum);font-size:19px">${rupees(s.price)}</b> <span class="mut" style="font-size:13px">cost ${rupees(s.wholesalePrice)}</span></div>
       ${statusPill(s.status)}</div></div>`;
@@ -81,7 +72,7 @@ function listCard(s) {
 function listRow(s) {
   const on = list.sel.has(s.id);
   return `<div class="srow" data-id="${s.id}"><div style="position:relative;width:56px;height:70px;border-radius:8px;overflow:hidden;background:var(--line2)">${s.cover ? `<img loading="lazy" src="${photoUrl(s.cover, 160)}" style="width:100%;height:100%;object-fit:cover" alt="">` : ''}</div>
-    <div><div style="font-weight:700">${esc(s.name)}</div><div class="mut" style="font-size:13px">${s.code ? 'Code ' + esc(s.code) : 'No code'} &middot; ${s.photoCount} photo${s.photoCount === 1 ? '' : 's'}</div><div class="mut" style="font-size:12px">Added on ${addedOn(s.createdAt)}</div></div>
+    <div><div style="font-weight:700">${esc(s.name)}</div>${codeLine(s, ` &middot; ${s.photoCount} photo${s.photoCount === 1 ? '' : 's'}`)}<div class="mut" style="font-size:12px">Added on ${addedOn(s.createdAt)}</div></div>
     <div><b style="color:var(--plum)">${rupees(s.price)}</b><div class="mut" style="font-size:12px">cost ${rupees(s.wholesalePrice)}</div></div>
     <div>${statusPill(s.status)}</div>
     <div style="text-align:right"><span class="tick" data-tick="${s.id}" style="display:inline-flex;width:24px;height:24px;border-radius:7px;border:2px solid ${on ? 'var(--plum)' : 'var(--field2)'};background:${on ? 'var(--plum)' : '#fff'};color:#fff;align-items:center;justify-content:center">${on ? TICK : ''}</span></div></div>`;
@@ -134,7 +125,7 @@ const countFor = (part, test) => list.all.filter(s => matches(s, list.f, part) &
 
 /** A removable note for each filter that is on. */
 function filterTags() {
-  const f = list.f, shortDay = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '\u2026';
+  const f = list.f, shortDay = d => d ? dateText(new Date(d + 'T00:00').getTime()) : '\u2026';
   const text = {
     q: () => `\u201C${f.q.trim()}\u201D`,
     wh: () => (list.wh.find(w => w.id === f.wh) || {}).name || 'Wholesaler',
@@ -353,15 +344,189 @@ page('sarees', {
 });
 
 /* =========================== DETAIL =========================== */
-const fmtAt = ms => new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-/** Several sarees for Status: the photos (with captions.txt) to download, and the caption to copy. */
+const fmtAt = ms => dateTimeText(ms);
+/** Several sarees for Status: pick which, then the photos (with captions.txt) to download and the caption to copy. */
 function statusShare(ids, downloaded) {
-  const href = t => `/api/status-zip?ids=${ids.join(',')}&ticks=${encodeURIComponent(tickQuery(t))}`;
+  const ask = { kind: 'statusMany', ids }, ticked = new Set(ids);
+  // The photos in the download, for the logo: the phone takes the first 60.
+  const paths = {};
+  const shots = () => [...new Set(ask.ids.flatMap(id => paths[id] || []))].slice(0, 60);
+  let box0 = null;
+  const logo = logoControl({ items: () => shots().map(p => ({ key: p, src: photoUrl(p), thumb: photoUrl(p, 200) })),
+    changed: () => { const a = box0?.querySelector('[data-dl]'); if (a) a.href = href(savedTicks('statusMany', 'status')); } });
+  const href = t => `/api/status-zip?ids=${ask.ids.join(',')}&ticks=${encodeURIComponent(tickQuery(t))}${logo.query()}`;
+  Promise.all(ids.map(id => api('/api/sarees/' + id).then(d => { paths[id] = d.photos; }))).then(logo.draw).catch(e => toast(e.message, true));
+  const heading = n => `Share ${n} saree${n > 1 ? 's' : ''} to Status`;
+  const rows = ids.map(id => list.all.find(s => s.id === id));
   openComposer({
-    ask: { kind: 'statusMany', ids }, title: `Share ${ids.length} saree${ids.length > 1 ? 's' : ''} to Status`, primary: 'copy',
-    extra: `<p class="mut" style="margin:0 0 10px;font-size:13px;line-height:1.5">Original photos, without labels. The download also holds captions.txt as built from your ticks, not your typing.</p><a class="btn2" data-dl download>Download ${ids.length} for Status</a>`,
-    onTicks: (t, box) => { box.querySelector('[data-dl]').href = href(t); },
-    wire: m => { m.el.querySelector('[data-dl]').addEventListener('click', () => setTimeout(downloaded, 0)); },
+    ask, title: heading(ids.length), primary: 'copy',
+    extra: `<p class="mut" style="margin:0 0 10px;font-size:13px;line-height:1.5">Original photos, without labels. The download also holds captions.txt as built from your ticks, not your typing.</p><div class="lghost"></div><a class="btn2" data-dl download>Download ${ids.length} for Status</a>`,
+    onTicks: (t, box) => { box0 = box; box.querySelector('[data-dl]').href = href(t); },
+    wire: m => { logo.mount(m.el.querySelector('.lghost')); m.el.querySelector('[data-dl]').addEventListener('click', () => setTimeout(downloaded, 0)); },
+    pick: ids.length < 2 ? null : {
+      panel: `<h2 class="h3" style="margin-bottom:4px">Choose sarees</h2><div class="cg-bar"><span class="cg-now"></span><button type="button" class="linkbtn" data-all>All</button><button type="button" class="linkbtn" data-none>None</button></div>
+        <div class="cpick-list">${rows.map(s => `<label class="cpick-row"><input type="checkbox" data-id="${s.id}" checked><span class="cpick-pic">${s.cover ? `<img loading="lazy" src="${photoUrl(s.cover, 160)}" alt="">` : noPhoto('')}</span><span><b>${esc(s.name)}</b><span class="mut">${s.code ? 'Code ' + esc(s.code) : 'No code'}</span></span></label>`).join('')}</div>`,
+      wire(panel, changed) {
+        const boxes = [...panel.querySelectorAll('[data-id]')];
+        const draw = () => {
+          boxes.forEach(b => { b.checked = ticked.has(Number(b.dataset.id)); });
+          panel.querySelector('.cg-now').textContent = `${ticked.size} of ${ids.length} sarees`;
+          changed();
+        };
+        boxes.forEach(b => b.onchange = () => { const id = Number(b.dataset.id); if (b.checked) ticked.add(id); else ticked.delete(id); draw(); });
+        panel.querySelector('[data-all]').onclick = () => { ids.forEach(id => ticked.add(id)); draw(); };
+        panel.querySelector('[data-none]').onclick = () => { ticked.clear(); draw(); };
+        draw();
+      },
+      blocker: () => ticked.size ? '' : 'Pick at least one saree',
+      nextLabel: () => `Next \u00B7 ${ticked.size} saree${ticked.size === 1 ? '' : 's'}`,
+      apply(box) {
+        ask.ids = ids.filter(id => ticked.has(id));
+        box.querySelector('.cstep2 h2').textContent = heading(ask.ids.length);
+        const dl = box.querySelector('[data-dl]');
+        dl.textContent = `Download ${ask.ids.length} for Status`; dl.href = href(savedTicks('statusMany', 'status'));
+        logo.draw();
+      },
+    },
+  });
+}
+
+/**
+ * The photos that go out for the ticked color names. The same rule as the phone's SharePhotos.kt, which the
+ * download itself follows: here it only picks the pictures shown.
+ */
+function sharePhotos(photos, colors, picked) {
+  const count = new Set(colors.map(c => c.name)).size;
+  const typedPicked = colors.some(c => !(c.photoPath || '').trim() && picked.has(c.name));
+  return photos.filter(path => {
+    const own = colors.filter(c => (c.photoPath || '').trim() && c.photoPath === path);
+    if (own.some(c => picked.has(c.name))) return true;
+    return typedPicked || (!own.length && (picked.size === count || !count));
+  });
+}
+
+/* One video download at a time. It goes on if the dialog is closed, and any open dialog shows how far it is. */
+const videoJob = { busy: false, text: '' };
+function paintVideoButton() {
+  const b = document.querySelector('[data-dlv]');
+  if (!b) return;
+  b.textContent = videoJob.busy ? videoJob.text : b.dataset.label;
+  b.disabled = videoJob.busy;
+}
+async function downloadVideos(s, chosen, done) {
+  if (videoJob.busy) return;
+  const vids = s.videos, base = (s.code || s.name).replace(/[^A-Za-z0-9_-]/g, '_');
+  videoJob.busy = true; videoJob.text = 'Downloading\u2026'; paintVideoButton();
+  try {
+    for (const v of chosen) {
+      const i = vids.indexOf(v);
+      await downloadVideo(v, `${base}-video${vids.length > 1 ? '-' + (i + 1) : ''}.${v.path.split('.').pop()}`,
+        pct => { videoJob.text = `Downloading ${vids.length > 1 ? videoName(i, vids.length) + ' ' : ''}${pct}%`; paintVideoButton(); });
+    }
+    done();
+  } catch (e) { toast(e.message, true); }
+  videoJob.busy = false; paintVideoButton();
+}
+
+/**
+ * "Share to Status" on the saree page, in two steps: pick colors or videos (never both together), then
+ * download them beside the caption. [used] is told when something was downloaded or copied.
+ */
+function sareeStatusShare(s, used) {
+  const vids = s.videos || [], here = vids.filter(v => v.onPhone);
+  if (!s.photos.length && !vids.length) { toast('Add photos to this saree first', true); return; }
+  const tiles = colorTiles(s), names = tiles.map(t => t.name), unpicked = new Set(), noVideo = new Set();
+  const both = !!s.photos.length && !!vids.length;
+  let video = !s.photos.length;
+  let columns = localStorage.getItem('saayu.colorColumns') === '4' ? 4 : 6;
+  const picked = () => new Set(names.filter(n => !unpicked.has(n)));
+  const pickedVideos = () => here.filter(v => !noVideo.has(v.path));
+  const photos = () => sharePhotos(s.photos, s.colors, picked());
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const sayVideo = v => videoName(vids.indexOf(v), vids.length);
+  const ask = { kind: 'product', ids: [s.id] };
+  const zip = t => `/api/status-zip?ids=${s.id}&ticks=${encodeURIComponent(tickQuery(t))}` +
+    (ask.colors ? '&colors=' + encodeURIComponent(JSON.stringify(ask.colors)) : '') + logo.query();
+  let box0 = null;
+  const logo = logoControl({ items: () => [...new Set(photos())].slice(0, 60).map(p => ({ key: p, src: photoUrl(p), thumb: photoUrl(p, 200) })),
+    changed: () => { const a = box0?.querySelector('[data-dl]'); if (a) a.href = zip(savedTicks('product', 'status')); } });
+  // Nothing to choose: one photo of at most one color (or no colors at all), or one video and no photos.
+  const skip = vids.length ? !s.photos.length && vids.length === 1 && here.length === 1
+    : !tiles.length || (tiles.length === 1 && s.photos.length === 1);
+
+  function wire(panel, changed) {
+    const q = x => panel.querySelector(x), grid = q('.cgrid');
+    const isOn = i => video ? !noVideo.has(here[i].path) : !unpicked.has(names[i]);
+    // Marks and numbers are changed in place, so the grid keeps its scroll position.
+    const mark = () => {
+      grid.querySelectorAll('.cg-tile').forEach(b => { const on = isOn(Number(b.dataset.i)); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.querySelector('b').textContent = on ? '\u2713' : ''; });
+      const n = video ? pickedVideos().length : picked().size, of = video ? here.length : names.length;
+      q('.cg-now').textContent = video ? (of ? `${n} of ${count(of, 'video')}` : '') : of ? `${n} of ${count(of, 'color')}` : '';
+      changed();
+    };
+    const flip = i => { const set = video ? noVideo : unpicked, key = video ? here[i].path : names[i]; if (!set.delete(key)) set.add(key); mark(); };
+    const draw = () => {
+      q('h2').textContent = video ? 'Choose videos' : 'Choose photos';
+      panel.querySelectorAll('[data-side]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.side === 'video') === video)));
+      const items = video ? here : tiles;
+      q('.cg-tools').hidden = !items.length;
+      grid.style.gridTemplateColumns = `repeat(${items.length ? columns : 1},minmax(0,1fr))`;
+      grid.innerHTML = video
+        ? here.map((v, i) => `<div class="cg-cell"><button type="button" class="cg-tile" data-i="${i}"><span class="cg-pic">${videoThumb(v)}<span class="vdur">${fmtDur(v.durationMs)}</span><b></b></span><span class="cg-name">${esc(sayVideo(v))}</span></button></div>`).join('')
+          || '<div class="mut" style="font-size:13px">The video is not on the phone. It was left out of the backup.</div>'
+        : tiles.map((t, i) => `<div class="cg-cell"><button type="button" class="cg-tile" data-i="${i}"><span class="cg-pic">${t.photo ? `<img alt="" loading="lazy" src="${photoUrl(t.photo, 400)}">` : `<i class="cg-sw" style="background:${esc(t.hex || '#ddd')}"></i>`}<b></b></span><span class="cg-name">${esc(t.name)}</span></button>${t.photo ? `<button type="button" class="cg-exp" data-x-i="${i}" aria-label="See full photo of ${esc(t.name)}">${EXPAND_ICON}</button>` : ''}</div>`).join('')
+          || `<div class="mut" style="font-size:13px">No colors saved. All ${count(s.photos.length, 'photo')} will be downloaded.</div>`;
+      grid.querySelectorAll('.cg-tile').forEach(b => b.onclick = () => flip(Number(b.dataset.i)));
+      grid.querySelectorAll('.cg-exp').forEach(b => b.onclick = () => colorViewer(tiles, tiles[b.dataset.xI], t => !unpicked.has(t.name), t => flip(tiles.indexOf(t))));
+      panel.querySelectorAll('[data-cols]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.cols) === columns)));
+      mark();
+    };
+    panel.querySelectorAll('[data-side]').forEach(b => b.onclick = () => { video = b.dataset.side === 'video'; draw(); });
+    panel.querySelectorAll('[data-cols]').forEach(b => b.onclick = () => { columns = Number(b.dataset.cols); localStorage.setItem('saayu.colorColumns', String(columns)); draw(); });
+    q('[data-all]').onclick = () => { (video ? noVideo : unpicked).clear(); mark(); };
+    q('[data-none]').onclick = () => { if (video) here.forEach(v => noVideo.add(v.path)); else names.forEach(n => unpicked.add(n)); mark(); };
+    draw();
+  }
+
+  function blocker() {
+    if (video) return !here.length ? 'The video is not on the phone' : pickedVideos().length ? '' : 'Pick at least one video';
+    return names.length && !picked().size ? 'Pick at least one color' : '';
+  }
+
+  /** Step 2's pictures and download button, for what is ticked now. */
+  function apply(box) {
+    const chosen = picked(), out = box.querySelector('.cdl');
+    // Videos are not tied to colors, so their caption names them all.
+    if (!video && chosen.size < names.length) ask.colors = [...chosen]; else delete ask.colors;
+    if (video) {
+      const list = pickedVideos(), label = list.length === 1 ? 'Download video' : `Download ${list.length} videos`;
+      out.innerHTML = `<div class="mut cdlnote">Videos are posted on their own, not with the photos. Download ${list.length === 1 ? 'the video' : 'the videos'} and copy the caption, then post in WhatsApp.</div>
+        <div class="gal-thumbs cshots">${list.map(v => `<span class="thumb still">${videoThumb(v)}<span class="vdur">${vids.length > 1 ? sayVideo(v) : fmtDur(v.durationMs)}</span></span>`).join('')}</div>
+        <button type="button" class="btn" data-dlv data-label="${label}">${label}</button>`;
+      out.querySelector('[data-dlv]').onclick = () => downloadVideos(s, list, used);
+      paintVideoButton();
+    } else {
+      const list = photos(), label = `Download ${count(list.length, 'photo')}`;
+      out.innerHTML = `<div class="mut cdlnote">Original photos, without labels. The download also holds captions.txt as built from your ticks, not your typing. Download the photos and copy the caption, then post them in WhatsApp.</div>
+        <div class="gal-thumbs cshots">${list.map(p => `<span class="thumb still"><img loading="lazy" src="${photoUrl(p, 200)}" alt=""></span>`).join('')}</div>
+        ${list.length ? `<div class="lghost"></div><a class="btn" data-dl download href="${esc(zip(savedTicks('product', 'status')))}">${label}</a>` : '<div class="smsg warn">No photo goes with the ticked colors.</div>'}`;
+      box0 = box;
+      if (list.length) logo.mount(out.querySelector('.lghost'));
+      out.querySelector('[data-dl]')?.addEventListener('click', () => setTimeout(used, 600));
+    }
+  }
+
+  openComposer({
+    ask, title: 'Share to Status', primary: 'copy', extra: '<div class="cdl"></div>', onUsed: used,
+    onTicks: (t, box) => { const a = box.querySelector('[data-dl]'); if (a) a.href = zip(t); },
+    pick: {
+      panel: `<h2 class="h3" style="margin-bottom:2px"></h2><div class="mut" style="font-size:13px;margin-bottom:10px">${esc([s.name, s.code].filter(Boolean).join(' \u00B7 '))}</div>
+        ${both ? '<div class="seg" role="group" aria-label="What to share"><button type="button" data-side="photos">Photos</button><button type="button" data-side="video">Video</button></div>' : ''}
+        <div class="cg-bar"><span class="cg-now"></span><span class="cg-tools"><span class="seg">${[4, 6].map(n => `<button type="button" data-cols="${n}" aria-label="${n} columns">${gridIcon(n)}</button>`).join('')}</span><button type="button" class="linkbtn" data-all>All</button><button type="button" class="linkbtn" data-none>None</button></span></div>
+        <div class="cgrid"></div>`,
+      skip, wire, blocker, apply,
+      nextLabel: () => `Next \u00B7 ${video ? count(pickedVideos().length, 'video') : count(photos().length, 'photo')}`,
+    },
   });
 }
 
@@ -382,11 +547,11 @@ function detailsCopy(button, id, text) {
 }
 
 /** The posted log under Share to Status: when it was posted, the "did you post it?" question, and the history. */
-function postBoxHtml(posts, ask, hist) {
+function postBoxHtml(posts, ask, hist, archived) {
   posts = posts || [];
   const head = `<div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><div style="font-weight:700;font-size:14px">Posted to Status</div><div class="mut" style="font-size:13px">${posts.length ? `${posts.length} time${posts.length > 1 ? 's' : ''} &middot; last ${esc(fmtAt(posts[0].at))}` : 'Not posted yet'}</div></div>
-    <button class="btn2" data-pyes style="height:34px;font-size:13px;padding:0 14px">Mark as posted now</button></div>`;
-  const q = ask ? `<div style="margin-top:12px;background:var(--blush);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1;color:var(--plumd);font-size:14px">Did you post it to Status?</b><button class="btn" data-pyes style="height:34px;font-size:13px;padding:0 16px">Yes, posted</button><button class="btn2" data-pno style="height:34px;font-size:13px;padding:0 16px">Not yet</button></div>` : '';
+    ${archived ? '' : '<button class="btn2" data-pyes style="height:34px;font-size:13px;padding:0 14px">Mark as posted now</button>'}</div>`;
+  const q = ask && !archived ? `<div style="margin-top:12px;background:var(--blush);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="flex:1;color:var(--plumd);font-size:14px">Did you post it to Status?</b><button class="btn" data-pyes style="height:34px;font-size:13px;padding:0 16px">Yes, posted</button><button class="btn2" data-pno style="height:34px;font-size:13px;padding:0 16px">Not yet</button></div>` : '';
   const hs = posts.length ? `<button data-phist style="background:none;border:0;color:var(--plum);font-weight:600;font-size:13px;cursor:pointer;padding:8px 0 0;font-family:inherit">${hist ? 'Hide history' : 'Show history'}</button>` : '';
   const list = hist ? `<div style="margin-top:6px">${posts.map(p => `<div style="display:flex;align-items:center;font-size:13px;padding:4px 0"><span style="flex:1">${esc(fmtAt(p.at))}</span><button data-prm="${p.id}" style="background:none;border:0;color:var(--bad);cursor:pointer;font-size:12px;font-family:inherit">Remove</button></div>`).join('')}</div>` : '';
   return head + q + hs + list;
@@ -412,14 +577,14 @@ function colorGroups(photos, colors) {
 }
 
 async function detailPage(el, id) {
-  let s, shot = 0, vid = null, shareVideo = false, noVideo = new Set(), saving = false, askPosted = false, showHist = false, pick = null, rowAt = 0;
+  let s, shot = 0, vid = null, askPosted = false, showHist = false, pick = null, rowAt = 0;
   const load = async () => { s = await api('/api/sarees/' + id); };
   try { await load(); } catch (e) { el.innerHTML = `<div class="card"><h2 class="h3">Saree not found</h2><p class="mut" style="margin:0 0 14px">It may have been deleted on the phone.</p><a class="btn2" href="#/sarees">Back to Catalogue</a></div>`; setTop({ crumb: '<a href="#/sarees" style="text-decoration:none">Catalogue</a>', title: 'Saree' }); return; }
 
   const draw = async () => {
     setTop({
       crumb: `<a href="#/sarees" style="text-decoration:none">Catalogue</a> / ${esc(s.code || s.name)}`, title: s.name,
-      actions: `<button class="btn" id="addCart">Add to cart</button><a class="btn2" href="#/sarees/${id}/edit">Edit saree</a><button class="btn2" id="copyTo">Copy to another wholesaler</button><button class="btnq" id="del" style="color:var(--bad)">Delete</button>`,
+      actions: `${s.archived ? '' : '<button class="btn" id="addCart">Add to cart</button>'}<a class="btn2" href="#/sarees/${id}/edit">Edit saree</a><button class="btn2" id="copyTo">Copy to another wholesaler</button><button class="btnq" id="del" style="color:var(--bad)">Delete</button>`,
     });
     const photoOf = c => s.photos.indexOf(c.photoPath);
     const names = i => [...new Set(s.colors.filter(c => c.photoPath === s.photos[i]).map(c => c.name))].join(', ');
@@ -434,7 +599,6 @@ async function detailPage(el, id) {
     const vids = s.videos || [], here = vids.filter(v => v.onPhone);
     if (vid !== null && vid >= vids.length) vid = null;
     if (!s.photos.length && vids.length && vid === null) vid = 0;
-    const both = !!s.photos.length && !!vids.length, onVideo = !!vids.length && (shareVideo || !s.photos.length);
     const sayVideo = v => videoName(vids.indexOf(v), vids.length);
     // A typed color with no color value shows its photo instead of nothing.
     const dot = g => g.hex ? swatch(g.hex) : g.name ? `<span class="sw"><img src="${photoUrl(s.photos[g.shots[0]], 200)}" alt=""></span>` : '';
@@ -443,6 +607,7 @@ async function detailPage(el, id) {
     const hadFocus = !!document.activeElement?.closest?.('.crow');
     // Colors in one row above the photo, information on the right: the number of colors cannot move it.
     el.innerHTML = `<div class="sdetail"><div class="stack">
+      ${s.archived ? `<div class="banner">${esc(s.wholesalerName)} is archived, so this saree cannot be shared or sold. <a href="#/wholesalers/${s.wholesalerId}"><b>Open the wholesaler &rsaquo;</b></a></div>` : ''}
       <section class="card">
         <div class="crowhead"><h2 class="h3" style="flex:1;margin:0">Colors${groups.length ? ` (${groups.length})` : ''}</h2>
           <button class="carrow" data-go="-1" aria-label="Scroll colors left" hidden>&#8249;</button><button class="carrow" data-go="1" aria-label="Scroll colors right" hidden>&#8250;</button></div>
@@ -455,19 +620,15 @@ async function detailPage(el, id) {
       <section class="card"><div style="display:flex;align-items:center;margin-bottom:6px"><span style="font-size:34px;font-weight:700;color:var(--plum);flex:1">${rupees(s.price)}</span>${statusPill(s.status)}</div>
         <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:6px"><div class="kv"><span>Wholesale price</span><span>${rupees(s.wholesalePrice)}</span></div><div class="kv"><span>Your margin</span><span>${rupees(s.margin)}</span></div><div class="kv"><span>Product code</span><span>${esc(s.code || '-')}</span></div><div class="kv"><span>Wholesaler</span><span>${esc(s.wholesalerName)}</span></div><div class="kv"><span>Added on</span><span>${addedOn(s.createdAt)}</span></div></div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${['AVAILABLE', 'SOLD_OUT', 'NOT_POSTED'].map(k => `<button class="chip${s.status === k ? '' : ' off'}" data-status="${k}" style="height:34px;font-size:13px">${STATUS[k][0]}</button>`).join('')}</div></section>
-      <section class="card"><div style="display:flex;align-items:center;margin-bottom:8px"><h2 class="h3" style="margin:0;flex:1">Details</h2>${s.notes ? `<button class="icopy" id="cDet" title="Copy details" aria-label="Copy details">${COPY}</button>` : ''}</div><div class="mk" style="font-size:14px;line-height:1.6;overflow-wrap:anywhere">${notesHtml || '<span class="mut">No details.</span>'}</div></section>
-      <section class="card"><h2 class="h3">Share to Status</h2>${both ? `<div class="seg" role="group" aria-label="What to share"><button data-side="photos" aria-pressed="${!onVideo}">Photos</button><button data-side="video" aria-pressed="${onVideo}">Video</button></div>` : ''}
-        <div class="sides">${s.photos.length || !vids.length ? `<div class="side"${onVideo ? ' data-off' : ''}><div class="mut sidenote">Photos plus a caption with the name, code and details. Never the price. Download the photos and copy the caption, then post them in WhatsApp.</div>
-          ${both ? `<div class="gal-thumbs sidethumbs">${s.photos.slice(0, s.photos.length > 4 ? 3 : 4).map(p => `<span class="thumb still"><img src="${photoUrl(p, 200)}" alt=""></span>`).join('')}${s.photos.length > 4 ? `<span class="thumb still more">+${s.photos.length - 3}</span>` : ''}</div>` : ''}
-          <a class="btn" id="dlPhotos" href="/api/status-zip?ids=${id}" download>Download photos</a></div>` : ''}
-        ${vids.length ? `<div class="side"${onVideo ? '' : ' data-off'}><div class="mut sidenote">${here.length ? 'Videos are posted on their own, not with the photos. Download the video and copy the caption, then post it in WhatsApp.' : 'The video is not on the phone. It was left out of the backup.'}</div>
-          <div class="gal-thumbs sidethumbs">${here.map(v => `<button class="thumb vpick" data-vpick="${esc(v.path)}" aria-pressed="${!noVideo.has(v.path)}" aria-label="${sayVideo(v)}">${videoThumb(v)}<span class="vtick">${TICK}</span><span class="vdur">${vids.length > 1 ? sayVideo(v) : fmtDur(v.durationMs)}</span></button>`).join('')}</div>
-          <button class="btn" id="dlVideo"></button></div>` : ''}</div>
-        <button class="btn2" id="capCopy" style="width:100%;justify-content:center;margin-top:10px">Caption and copy</button>
-        <div id="postBox" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">${postBoxHtml(s.posts, askPosted, showHist)}</div></section>
-      <section class="card"><h2 class="h3">Message for customer</h2><div class="mk" style="background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px;line-height:1.55">${msgHtml}</div>
+      <section class="card"><div style="display:flex;align-items:center;margin-bottom:8px"><h2 class="h3" style="margin:0;flex:1">Details</h2>${s.notes && !s.archived ? `<button class="icopy" id="cDet" title="Copy details" aria-label="Copy details">${COPY}</button>` : ''}</div><div class="mk" style="font-size:14px;line-height:1.6;overflow-wrap:anywhere">${notesHtml || '<span class="mut">No details.</span>'}</div></section>
+      <section class="card"><h2 class="h3">${s.archived ? 'Posted to Status' : 'Share to Status'}</h2>
+        ${s.archived ? '' : `<div class="mut" style="font-size:13px;line-height:1.5;margin-bottom:12px">Photos or a video with a caption of the name, code and details. Never the price. Download them and copy the caption, then post in WhatsApp.</div>
+        <button class="btn" id="shareStatus" style="width:100%;justify-content:center">Share to Status</button>
+        <button class="btn2" id="capCopy" style="width:100%;justify-content:center;margin-top:10px">Caption and copy</button>`}
+        <div id="postBox" data-saree="${id}" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">${postBoxHtml(s.posts, askPosted, showHist, s.archived)}</div></section>
+      ${s.archived ? '' : `<section class="card"><h2 class="h3">Message for customer</h2><div class="mk" style="background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px;line-height:1.55">${msgHtml}</div>
         <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn2" id="cMsg">Copy message</button><button class="btn2" id="cTerms"${s.terms ? '' : ' disabled'}>Copy terms</button><button class="btn" id="cBoth">Copy message + terms</button></div>
-        ${s.terms ? '' : '<div class="mut" style="font-size:12px;margin-top:8px">No terms saved yet. Add them in Settings.</div>'}</section></div></div>`;
+        ${s.terms ? '' : '<div class="mut" style="font-size:12px;margin-top:8px">No terms saved yet. Add them in Settings.</div>'}</section>`}</div></div>`;
     const openZoom = () => {
       if (!s.photos.length) return;
       let i = shot, scale = 1, tx = 0, ty = 0, drag = null;
@@ -549,7 +710,7 @@ async function detailPage(el, id) {
       paint();
     }
     el.querySelector('.gal-big').onclick = () => { if (vid === null) openZoom(); };
-    const redrawPost = () => { el.querySelector('#postBox').innerHTML = postBoxHtml(s.posts, askPosted, showHist); bindPost(); };
+    const redrawPost = () => { el.querySelector('#postBox').innerHTML = postBoxHtml(s.posts, askPosted, showHist, s.archived); bindPost(); };
     const bindPost = () => {
       const pb = el.querySelector('#postBox');
       const logIt = async () => { try { const r = await api(`/api/sarees/${id}/posted`, { method: 'POST' }); askPosted = false; await load(); toast('Saved in the posted log'); await draw(); } catch (e) { toast(e.message, true); } };
@@ -560,49 +721,23 @@ async function detailPage(el, id) {
     };
     bindPost();
     // WhatsApp cannot tell us whether it was posted, so ask after the photos or caption were taken.
-    const askNow = () => { if (!askPosted) { askPosted = true; redrawPost(); } };
-    // Both sides share one grid cell, so the card keeps its height when switching.
-    el.querySelectorAll('[data-side]').forEach(b => b.onclick = () => {
-      shareVideo = b.dataset.side === 'video';
-      el.querySelectorAll('[data-side]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-      el.querySelectorAll('.side').forEach((x, i) => x.toggleAttribute('data-off', (i === 1) !== shareVideo));
-    });
-    const dlv = el.querySelector('#dlVideo');
-    const picked = () => here.filter(v => !noVideo.has(v.path));
-    const nameDl = () => { if (!dlv || saving) return; const n = picked().length; dlv.textContent = here.length > 1 && n !== 1 ? `Download ${n} videos` : 'Download video'; dlv.disabled = !n; };
-    nameDl();
-    if (dlv && saving) { dlv.textContent = 'Downloading\u2026'; dlv.disabled = true; }
-    el.querySelectorAll('[data-vpick]').forEach(b => b.onclick = () => {
-      const p = b.dataset.vpick; if (noVideo.has(p)) noVideo.delete(p); else noVideo.add(p);
-      b.setAttribute('aria-pressed', String(!noVideo.has(p))); nameDl();
-    });
-    if (dlv) dlv.onclick = async () => {
-      if (saving) return;
-      saving = true; dlv.disabled = true;
-      // The page may be redrawn meanwhile (a change on the phone), so the button is looked up each time.
-      const now = () => el.querySelector('#dlVideo');
-      const base = (s.code || s.name).replace(/[^A-Za-z0-9_-]/g, '_');
-      try {
-        for (const v of picked()) await downloadVideo(v, `${base}-video${vids.length > 1 ? '-' + (vids.indexOf(v) + 1) : ''}.${v.path.split('.').pop()}`, pct => { const b = now(); if (b) b.textContent = `Downloading ${vids.length > 1 ? sayVideo(v) + ' ' : ''}${pct}%`; });
-        saving = false; if (now()) askNow();
-      } catch (e) { toast(e.message, true); }
-      saving = false;
-      const b = now(); if (b) { const n = picked().length; b.disabled = !n; b.textContent = here.length > 1 && n !== 1 ? `Download ${n} videos` : 'Download video'; }
-    };
-    el.querySelector('#dlPhotos')?.addEventListener('click', () => setTimeout(askNow, 600));
+    // The download may finish after the page was left.
+    const askNow = () => { if (!askPosted && el.querySelector(`#postBox[data-saree="${id}"]`)) { askPosted = true; redrawPost(); } };
+    const on = (sel, fn) => { const b = el.querySelector(sel); if (b) b.onclick = fn; };
+    on('#shareStatus', () => sareeStatusShare(s, askNow));
     el.querySelectorAll('[data-status]').forEach(b => b.onclick = async () => { try { await api(`/api/sarees/${id}/status`, { method: 'POST', json: { status: b.dataset.status } }); await load(); await draw(); } catch (e) { toast(e.message, true); } });
-    el.querySelector('#capCopy').onclick = () => openComposer({ ask: { kind: 'product', ids: [id] }, title: 'Caption for Status', intro: 'Post the downloaded photos or video with this caption.', primary: 'copy', onUsed: askNow });
+    on('#capCopy', () => openComposer({ ask: { kind: 'product', ids: [id] }, title: 'Caption for Status', intro: 'Post the downloaded photos or video with this caption.', primary: 'copy', onUsed: askNow }));
     const cDet = el.querySelector('#cDet'); if (cDet) detailsCopy(cDet, id, s.details);
     const reply = variant => openComposer({ ask: { kind: 'priceReply', ids: [id] }, title: 'Message for customer', primary: 'copy', variant });
-    el.querySelector('#cMsg').onclick = () => reply('msg');
-    el.querySelector('#cTerms').onclick = () => reply('terms');
-    el.querySelector('#cBoth').onclick = () => reply('both');
+    on('#cMsg', () => reply('msg'));
+    on('#cTerms', () => reply('terms'));
+    on('#cBoth', () => reply('both'));
     document.getElementById('del').onclick = async () => {
       if (!await confirmBox('Delete this saree?', `${s.name} and its photos will be removed from the phone. This cannot be undone.`, 'Delete', true)) return;
       try { await api('/api/sarees/' + id, { method: 'DELETE' }); toast('Saree deleted'); location.hash = '#/sarees'; } catch (e) { toast(e.message, true); }
     };
     document.getElementById('copyTo').onclick = () => copyDialog(s);
-    document.getElementById('addCart').onclick = () => addToCartDialog(s);
+    const add = document.getElementById('addCart'); if (add) add.onclick = () => addToCartDialog(s);
   };
   await draw();
   pages.sarees.refresh = async () => {
@@ -632,16 +767,19 @@ async function copyDialog(s) {
 
 /* =========================== ADD / EDIT =========================== */
 async function formPage(el, id) {
-  const whs = await wholesalers(true);
-  if (!whs.length) { el.innerHTML = '<div class="card"><h2 class="h3">Add a wholesaler first</h2><p class="mut" style="margin:0">Add one on the phone (or the Wholesalers page), then come back.</p></div>'; setTop({ title: 'New saree' }); return; }
+  const whs = [...await wholesalers(true)];
+  if (!whs.length && !id) { el.innerHTML = '<div class="card"><h2 class="h3">Add a wholesaler first</h2><p class="mut" style="margin:0">Add one on the phone (or the Wholesalers page), then come back.</p></div>'; setTop({ title: 'New saree' }); return; }
   const colorList = (await api('/api/colors')).colors;
   const f = { id, rev: '', wholesalerId: 0, name: '', code: '', price: '', margin: '', status: 'NOT_POSTED', notes: '', photos: [], videos: [], colors: [], sugg: {}, news: new Set(), newVideos: new Set() };
-  let marginTouched = false, dirty = false, shot = 0, busy = 0, vidBusy = 0, uploading = [], saving = false, saveError = '', fromMessage = false;
+  let inOrders = false, marginTouched = false, dirty = false, shot = 0, busy = 0, vidBusy = 0, uploading = [], saving = false, saveError = '', fromMessage = false;
   if (id) {
     let d;
     try { d = await api('/api/sarees/' + id); } catch (e) { el.innerHTML = '<div class="card"><h2 class="h3">Saree not found</h2><a class="btn2" href="#/sarees">Back to Catalogue</a></div>'; setTop({ title: 'Edit saree' }); return; }
+    inOrders = !!d.inOrders;
     Object.assign(f, { rev: d.rev, wholesalerId: d.wholesalerId, name: d.name, code: d.code, price: String(d.wholesalePrice), margin: String(d.margin), status: d.status, notes: d.notes, photos: d.photos, videos: d.videos || [], colors: d.colors.map(c => ({ name: c.name, hex: c.hex, source: c.source, photoPath: c.photoPath })) });
     marginTouched = true;
+    // Its wholesaler may be archived: still name it rather than showing another.
+    if (!whs.some(w => w.id === d.wholesalerId)) whs.unshift({ id: d.wholesalerId, name: `${d.wholesalerName} (archived)`, defaultMargin: d.margin });
   } else {
     const wh = whs.find(w => w.id === list.addWh) || whs.find(w => w.id === store.wholesaler) || whs[0];
     list.addWh = 0;
@@ -659,9 +797,8 @@ async function formPage(el, id) {
 
   el.innerHTML = `<div id="banner"></div><div class="two"><div class="stack">
     <section class="card" id="cPhotos"></section><section class="card" id="cVideos"></section><section class="card" id="cColors"></section>
-    <section class="card"><h2 class="h3">Details for customers</h2><div style="display:flex;gap:6px;margin-bottom:8px" id="tools">
-      <button class="tb" data-a="bold" title="Bold"><b>B</b></button><button class="tb" data-a="italic" title="Italic"><i>I</i></button><button class="tb" data-a="strike" title="Strikethrough"><s>S</s></button><button class="tb" data-a="mono" title="Monospace" style="font-family:monospace">M</button><button class="tb" data-a="bullet" title="Bulleted list">&bull;</button><button class="tb" data-a="number" title="Numbered list">1.</button><button class="tb" data-a="quote" title="Quote">&ldquo;</button></div>
-      <textarea class="inp" id="notes" style="height:110px" placeholder="Fabric, work, blouse... Shown to customers. Lines with a price are left out of the Status caption."></textarea></section></div>
+    <section class="card"><h2 class="h3">Details for customers</h2>
+      <textarea class="inp" id="notes" aria-label="Details for customers" placeholder="Fabric, work, blouse... Shown to customers. Lines with a price are left out of the Status caption."></textarea></section></div>
     <div class="stack">
     <section class="card"><h2 class="h3">Details</h2><div style="display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:14px"><div><label class="lbl">Saree name</label><input class="inp" id="name"></div><div><label class="lbl">Code</label><input class="inp" id="code"></div></div>
       <label class="lbl" style="margin-top:14px">Status</label><div style="display:flex;gap:8px" id="status"></div></section>
@@ -670,9 +807,7 @@ async function formPage(el, id) {
     <section class="card" id="cReady" style="position:sticky;top:0"></section></div></div>`;
   const $ = s => el.querySelector(s);
   $('#name').value = f.name; $('#code').value = f.code; $('#price').value = f.price; $('#margin').value = f.margin; $('#notes').value = f.notes;
-  // The box grows with the text, so nothing needs scrolling while editing.
-  const grow = () => { const t = $('#notes'); t.style.height = 'auto'; t.style.height = Math.max(110, t.scrollHeight + 2) + 'px'; };
-  grow(); setTimeout(grow, 0);
+  richEditor($('#notes'));
 
   const sellPrice = () => { const p = parseInt(f.price, 10); return isNaN(p) ? null : p + (parseInt(f.margin, 10) || 0); };
   const drawSell = () => { const v = sellPrice(); $('#sell').textContent = v === null ? '-' : rupees(v); };
@@ -694,7 +829,7 @@ async function formPage(el, id) {
     const big = f.photos[shot];
     $('#cPhotos').innerHTML = `<div style="display:flex;align-items:baseline;gap:12px;margin-bottom:14px"><h2 class="h3" style="margin:0">Photos (${f.photos.length})</h2><span class="mut" style="font-size:13px;flex:1">The first photo is the cover shown on the list.</span></div>
       <div style="display:flex;gap:20px"><div><div class="cover">${big ? `<img src="${photoUrl(big, 700)}" alt="">` : noPhoto('')}${shot === 0 && big ? '<span style="position:absolute;left:14px;top:14px;background:var(--fill);color:#fff;font-size:12px;font-weight:700;border-radius:12px;padding:3px 10px">Cover</span>' : ''}${big ? '<button class="xbtn" data-rm title="Remove photo">&times;</button>' : ''}</div>
-        ${big ? `<div style="display:flex;gap:8px;margin-top:10px;justify-content:center"><button class="btn2" data-mv="-1" style="height:34px;padding:0 14px"${shot === 0 ? ' disabled' : ''}>&lsaquo; Earlier</button><button class="btn2" data-cover style="height:34px;padding:0 14px"${shot === 0 ? ' disabled' : ''}>Make cover</button><button class="btn2" data-mv="1" style="height:34px;padding:0 14px"${shot === f.photos.length - 1 ? ' disabled' : ''}>Later &rsaquo;</button></div>` : ''}</div>
+        ${big ? `<div style="display:flex;gap:8px;margin-top:10px;justify-content:center"><button class="btn2" data-mv="-1" style="height:34px;padding:0 14px"${shot === 0 ? ' disabled' : ''}>&lsaquo; Earlier</button><button class="btn2" data-cover style="height:34px;padding:0 14px"${shot === 0 ? ' disabled' : ''}>Make cover</button><button class="btn2" data-mv="1" style="height:34px;padding:0 14px"${shot === f.photos.length - 1 ? ' disabled' : ''}>Later &rsaquo;</button></div><div style="text-align:center;margin-top:8px"><button class="btn2" data-rp style="height:34px;padding:0 14px">Replace photo</button><input type="file" id="rfile" accept="image/*" hidden></div>` : ''}</div>
         <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px"><div style="display:flex;gap:10px;flex-wrap:wrap">${f.photos.map((p, i) => `<div class="thumb${i === shot ? ' on' : ''}" data-i="${i}"><img src="${photoUrl(p, 200)}" alt=""></div>`).join('')}</div>
           <div class="drop" id="drop"><b style="color:var(--plumd);font-size:14px">${busy ? 'Uploading ' + busy + ' photo' + (busy > 1 ? 's' : '') + '...' : 'Drop photos here'}</b><br>${busy ? 'Please wait' : 'or click to browse'}</div><input type="file" id="file" accept="image/*" multiple hidden>
           <div class="mut" style="font-size:13px;line-height:1.5">Each photo keeps its own colors, so a customer asking for Teal sees the Teal photo.</div></div></div>`;
@@ -705,6 +840,11 @@ async function formPage(el, id) {
     drop.ondragleave = () => drop.classList.remove('over');
     drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]); };
     $('#cPhotos').querySelectorAll('[data-i]').forEach(t => t.onclick = () => { shot = Number(t.dataset.i); drawPhotos(); });
+    const rp = $('#cPhotos [data-rp]'), rfile = $('#rfile');
+    if (rp) {
+      rp.onclick = () => rfile.click();
+      rfile.onchange = () => { const file = rfile.files[0]; rfile.value = ''; if (file) replacePhoto(f.photos[shot], file); };
+    }
     const rm = $('#cPhotos [data-rm]'); if (rm) rm.onclick = () => removePhoto(shot);
     const cv = $('#cPhotos [data-cover]'); if (cv) cv.onclick = () => movePhoto(shot, 0);
     $('#cPhotos').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => movePhoto(shot, shot + Number(b.dataset.mv)));
@@ -733,6 +873,35 @@ async function formPage(el, id) {
       } catch (e) { toast(e.message, true); }
       busy--; drawPhotos(); drawColors(); drawReady();
     }
+  }
+
+  // ----- replace: the new picture takes the old one's place and colors; the phone deletes the old file on save -----
+  const discard = path => api('/api/upload/discard', { method: 'POST', json: { path } }).catch(() => {});
+  async function replacePhoto(old, file) {
+    if (file.size > 19 * 1024 * 1024) { toast(`${file.name} is too big (over 19 MB)`, true); return; }
+    let r;
+    busy++; drawPhotos();
+    try { r = await api('/api/upload/photo', { method: 'POST', body: file }); } catch (e) { toast(e.message, true); }
+    busy--; drawPhotos();
+    if (!r) return;
+    const side = (label, path) => `<div style="flex:1;min-width:0;text-align:center"><img src="${photoUrl(path, 700)}" alt="${label}" style="width:100%;height:300px;object-fit:contain;background:var(--blush);border-radius:12px"><div class="mut" style="font-size:12px">${label}</div></div>`;
+    const yes = await new Promise(resolve => {
+      let ok = false;
+      const d = modal(`<h2 class="h3">Replace photo?</h2><div style="display:flex;gap:12px">${side('Before', old)}${side('After', r.path)}</div>
+        <p style="font-size:13px">Colors, cover and position stay the same. The old photo is removed when you save.</p>
+        ${inOrders && !f.news.has(old) ? '<p style="font-size:13px;font-weight:600;color:var(--warn-ink)">Past and current orders of this saree in this color will show the new photo.</p>' : ''}
+        <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btnq" data-no>Cancel</button><button class="btn" data-yes>Replace</button></div>`, { width: 560, onClose: () => resolve(ok) });
+      d.el.querySelector('[data-no]').onclick = d.close;
+      d.el.querySelector('[data-yes]').onclick = () => { ok = true; d.close(); };
+    });
+    const at = f.photos.indexOf(old);
+    if (!yes || at < 0 || !document.getElementById('cPhotos')) { discard(r.path); return; }
+    f.photos[at] = r.path; f.news.add(r.path);
+    f.colors = f.colors.map(c => c.photoPath === old ? { ...c, photoPath: r.path } : c);
+    delete f.sugg[old];
+    f.sugg[r.path] = r.colors; // offered only: the labels stay as they were
+    if (f.news.delete(old)) discard(old);
+    shot = at; markDirty(); drawPhotos(); drawColors(); drawReady();
   }
 
   // ----- videos: cut into 8 MB parts so a long video never has to fit in memory on the phone -----
@@ -803,17 +972,7 @@ async function formPage(el, id) {
   $('#code').oninput = e => { f.code = e.target.value; markDirty(); };
   $('#price').oninput = e => { f.price = e.target.value.replace(/[^\d-]/g, ''); markDirty(); drawSell(); drawReady(); };
   $('#margin').oninput = e => { f.margin = e.target.value.replace(/[^\d-]/g, ''); marginTouched = true; markDirty(); drawSell(); };
-  $('#notes').oninput = e => { f.notes = e.target.value; markDirty(); grow(); };
-  $('#tools').querySelectorAll('[data-a]').forEach(b => {
-    b.onmousedown = e => e.preventDefault();
-    b.onclick = async () => {
-      const t = $('#notes');
-      try {
-        const r = await api('/api/markup', { method: 'POST', json: { text: t.value, start: t.selectionStart, end: t.selectionEnd, action: b.dataset.a } });
-        t.value = r.text; f.notes = r.text; grow(); t.focus(); t.setSelectionRange(r.selStart, r.selEnd); markDirty();
-      } catch (e) { toast(e.message, true); }
-    };
-  });
+  $('#notes').oninput = e => { f.notes = e.target.value; markDirty(); };
   const bindTop = () => {
     const fw = document.getElementById('fw');
     if (fw) fw.onchange = e => {
@@ -845,7 +1004,7 @@ async function formPage(el, id) {
     Object.assign(f, { name: '', code: '', price: '', notes: '', status: 'NOT_POSTED', photos: [], videos: [], colors: [], sugg: {} });
     f.news = new Set(); f.newVideos = new Set(); shot = 0; saveError = ''; marginTouched = false;
     f.margin = String((whs.find(w => w.id === f.wholesalerId) || {}).defaultMargin ?? 200);
-    $('#name').value = ''; $('#code').value = ''; $('#price').value = ''; $('#margin').value = f.margin; $('#notes').value = ''; grow();
+    $('#name').value = ''; $('#code').value = ''; $('#price').value = ''; $('#margin').value = f.margin; $('#notes').value = ''; $('#notes').mdRefresh();
     drawAll(); $('#name').focus(); leaveGuard = guard;
   }
 

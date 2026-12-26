@@ -91,11 +91,26 @@ select.pill{padding-right:10px;cursor:pointer}
 .scard.sel .tick{background:var(--fill);border-color:var(--plum)}
 .scard .cnt{position:absolute;right:10px;top:10px;background:rgba(40,20,30,.75);color:#fff;font-size:12px;font-weight:600;border-radius:12px;padding:3px 10px}
 .scard .b{padding:14px 16px 16px}
+.wline{display:flex;font-size:13px;min-width:0;white-space:nowrap}
+.wline span:first-child{white-space:pre;flex:none}
+.wline span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .scard .nm{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-weight:700;font-size:16px}
 .bar{display:flex;align-items:center;gap:14px;background:var(--blush);border:1px solid var(--blush-line);border-radius:14px;padding:10px 16px}
 .tabs{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .tb{width:32px;height:32px;border:1px solid var(--field);border-radius:8px;background:var(--card);font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
 .tb:hover{background:var(--blush)}
+/* The editor for WhatsApp formatted text: buttons on top (they stay while the page scrolls under them), words scrolling by themselves. */
+.md{border:1px solid var(--field);border-radius:10px;background:var(--card)}
+.md:focus-within{outline:2px solid #C9A0A5;outline-offset:1px}
+.mdbar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:4px;padding:6px;background:var(--card);border-bottom:1px solid var(--line);border-radius:10px 10px 0 0}
+.mdbar .grow{flex:1}
+.tb:disabled{opacity:.4;cursor:default}
+.tb.mdsee{width:auto;padding:0 10px;color:var(--plum);font-weight:600}
+.md textarea.inp.mdtext{display:block;width:100%;height:clamp(150px,34vh,360px);min-height:90px;max-height:65vh;border:0;border-radius:0 0 10px 10px;outline:0;overflow-y:auto;font-size:15px}
+.md textarea.inp.mdtext[hidden],.mdview[hidden]{display:none}
+.mdview{overflow-y:auto;padding:12px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.dlg .md textarea.inp.mdtext{height:clamp(130px,32vh,320px);font-size:14px}
+.dlg .mdview{font-size:14px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:24px;align-items:start}
 .stack{display:flex;flex-direction:column;gap:20px;min-width:0}
 .cover{position:relative;width:340px;height:420px;flex:none;border-radius:16px;overflow:hidden;background:var(--line2)}
@@ -250,18 +265,6 @@ button.thumb{padding:0}
 .seg button{flex:1;height:40px;border:0;background:var(--card);color:var(--plum);font-family:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--fill);color:#fff}
 .icopy:focus-visible,.seg button:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
-.sides{display:grid}
-.side{grid-area:1/1;display:flex;flex-direction:column;min-width:0}
-.side[data-off]{visibility:hidden}
-.sidenote{font-size:13px;line-height:1.5;margin-bottom:12px}
-.side .btn{width:100%;justify-content:center;margin-top:auto}
-.sidethumbs{margin:0 0 12px;justify-content:flex-start}
-.thumb.still{cursor:default}
-.thumb.more{display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--plumd)}
-.vpick[aria-pressed=true]{border-color:var(--plum)}
-.vtick{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:10px;border:2px solid #fff;background:rgba(0,0,0,.35);color:transparent;display:flex;align-items:center;justify-content:center;box-sizing:border-box}
-.vpick[aria-pressed=true] .vtick{background:var(--fill);color:#fff}
-.vpick .vdur{left:4px;bottom:4px;padding:1px 5px}
 
 /* Shipping Inbox */
 #content>.ship{flex:1 1 0;min-height:520px;display:grid;grid-template-columns:240px minmax(0,1fr) 390px;gap:18px}
@@ -326,7 +329,8 @@ button.thumb{padding:0}
 @media (max-width:760px){#side{width:168px;padding:16px 8px}.brand{font-size:17px;padding:0 8px 16px}.si{gap:8px;padding:0 8px;font-size:14px}
 #top{padding:12px 16px}#content{padding:16px 16px 32px}#top h1{font-size:24px}.dayh{flex-wrap:wrap}
 .orw{grid-template-columns:56px minmax(0,1fr);padding:12px}.orw>:nth-child(1){grid-row:1 / span 4}.orw>:nth-child(2){grid-row:1}.orw>:nth-child(2)>:first-child{white-space:normal!important}.orw>:nth-child(n+3){grid-column:2;justify-self:start;text-align:left!important}}
-/* The message composer. */
+/* The message composer. Its grid is not the colour grid above: it must not scroll by itself. */
+.dlg .cgrid.compose{overflow:visible;min-height:0}
 .dlg .cgrid.two-up{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px}
 .cbox{display:flex;flex-wrap:wrap;gap:2px 16px}
 .cnew{white-space:pre-wrap;font-family:inherit;margin:8px 0 0;max-height:160px;overflow:auto}
@@ -334,3 +338,67 @@ button.thumb{padding:0}
 .cstale[hidden]{display:none}
 a.btn.off{opacity:.45;cursor:default}
 @media (max-width:760px){.dlg .cgrid.two-up{grid-template-columns:minmax(0,1fr)}}
+/* Sharing in two steps: on step 1 the heading and Next stay put and only the grid scrolls. */
+.dlg.picking{display:flex;flex-direction:column;overflow:hidden}
+.cstep1{display:flex;flex-direction:column;min-height:0}
+.cstep1[hidden]{display:none}
+.cstep1 .seg,.cstep1 h2,.cstep1 .cg-bar{flex:none}
+.cg-tools{display:flex;align-items:center;gap:8px}
+.cg-tools[hidden]{display:none}
+.cg-tools .seg{margin:0}
+.cg-tools .seg button{flex:none;width:38px;height:30px}
+.cg-bar .cg-now{margin-right:auto}
+.cpick-why{font-size:13px}
+.cpick-list{overflow-y:auto;overscroll-behavior:contain;min-height:120px;flex:0 1 auto}
+.cpick-row{display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line2);cursor:pointer;font-size:14px;overflow-wrap:anywhere}
+.cpick-row input{width:18px;height:18px;flex:none;accent-color:var(--plum)}
+.cpick-row .mut{display:block;font-size:12px}
+.cpick-pic{width:40px;height:52px;border-radius:8px;overflow:hidden;background:var(--line2);flex:none}
+.cpick-pic img{width:100%;height:100%;object-fit:cover;display:block}
+.cpick-pic .nophoto{width:100%;height:100%;font-size:9px;text-align:center}
+.cback{margin:-6px 0 4px -14px}
+.cdlnote{font-size:13px;line-height:1.5;margin-bottom:10px}
+.cshots{justify-content:flex-start;max-height:216px;overflow-y:auto;margin:0 0 10px}
+.cdl .btn{width:100%;justify-content:center}
+@media (max-width:760px){.dlg.picking,.dlg:has(.cstep2){padding:16px}.cstep1 .cg-foot{flex-wrap:wrap}.cpick-why{flex:1 0 100%}}
+/* The optional logo on downloads: its row, and the editor. */
+.lg-row{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:6px 8px 6px 14px;margin-bottom:10px;font-size:14px;color:var(--plum);background:var(--card)}
+.lg-row .mut{font-size:12px}
+.dlg:has(>.lg){display:flex;overflow:hidden}
+.lg{display:flex;flex-direction:column;min-height:0;width:100%}
+.lg>.h3{margin-bottom:10px}
+.lg-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:18px;height:min(470px,calc(90vh - 150px))}
+.lg-left{display:flex;flex-direction:column;gap:8px;min-height:0}
+.lg-box{flex:1;min-height:0;position:relative}
+.lg-stage{position:absolute;left:50%;top:0;transform:translateX(-50%);background:var(--card);overflow:hidden}
+.lg-photo{display:block;width:100%;user-select:none}
+.lg-mark{position:absolute;touch-action:none}
+.lg-mark[hidden]{display:none}
+.lg-mark.free{cursor:move}
+.lg-mark img{position:absolute;pointer-events:none}
+.lg-size{display:flex;align-items:center;gap:10px;font-size:14px;flex:none}
+.lg-size input{flex:1;min-width:0;accent-color:var(--plum)}
+.lg-size b{min-width:40px;text-align:right}
+.lg-right{overflow-y:auto;display:flex;flex-direction:column;gap:8px;font-size:14px;padding-right:4px}
+.lg-right>*{flex-shrink:0}
+.lg-right .seg{margin:0}
+.lg-h{color:var(--plum)}
+.lg-note{margin:0;font-size:12px}
+.lg-thumbs{display:flex;flex-wrap:wrap;gap:8px;max-height:190px;overflow-y:auto}
+.lg-thumb{position:relative;width:64px;height:84px;border-radius:8px;overflow:hidden;border:1px solid var(--line);flex:none}
+.lg-thumb.on{border:3px solid var(--plum)}
+.lg-thumb>button:first-child{display:block;width:100%;height:100%;border:0;padding:0;cursor:pointer;background:var(--line2)}
+.lg-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.lg-tick{position:absolute;top:0;right:0;width:32px;height:32px;border:0;padding:5px;background:none;cursor:pointer}
+.lg-tick i{display:block;width:22px;height:22px;border-radius:11px;border:2px solid #fff;background:rgba(0,0,0,.4);color:#fff;font-style:normal;font-size:13px;line-height:18px}
+.lg-tick.on i{background:var(--fill)}
+.lg-dot{position:absolute;left:4px;bottom:4px;width:10px;height:10px;border-radius:5px;background:#FFC400;pointer-events:none}
+.lg-has{position:absolute;right:0;bottom:0;background:rgba(0,0,0,.6);color:#fff;font-style:normal;font-size:10px;padding:0 4px;pointer-events:none}
+.lg-pos{display:grid;grid-template-columns:repeat(3,56px);gap:4px}
+.lg-pos button{height:34px;border:1px solid var(--line);border-radius:8px;background:var(--card);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.lg-pos i{width:10px;height:10px;border-radius:5px;background:var(--plum)}
+.lg-pos button[aria-pressed=true]{background:var(--fill)}
+.lg-pos button[aria-pressed=true] i{background:var(--card)}
+.lg-foot{margin-top:12px;flex:none}
+.lg button:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
+@media (max-width:760px){.dlg:has(>.lg){padding:16px}.lg-body{display:flex;flex-direction:column;gap:10px;height:calc(90vh - 130px)}.lg-left{flex:0 0 52%}.lg-right{flex:1;min-height:0}}

@@ -123,6 +123,18 @@ class InboxApiTest {
     private fun card() = obj(call("GET", "/api/inbox")).getJSONArray("drafts").getJSONObject(0)
     private fun storedPhotos() = File(ApplicationProvider.getApplicationContext<Context>().filesDir, PhotoStore.DIR).list().orEmpty().toSet()
 
+    @Test fun videosAreListedAndSurviveASaveAndAdding() {
+        val files = ApplicationProvider.getApplicationContext<Context>().filesDir
+        val path = "videos/${java.util.UUID.randomUUID()}.mp4"
+        File(files, path).apply { parentFile!!.mkdirs() }.writeText("abc")
+        runBlocking { inbox.addVideo(draft, com.saayu.collection.data.VideoStore.Saved(path, "", 1000, 3, "v"), fromShare = false) }
+        assertEquals(path, detail().getJSONArray("videos").getJSONObject(0).getString("path"))
+        assertEquals(1, card().getInt("videoCount"))
+        val sareeId = convertDraft()
+        assertEquals(1, card().getInt("videoCount"))
+        assertEquals(path, runBlocking { db.sareeVideoDao().get(sareeId) }.single().filePath)
+    }
+
     @Test fun anAddedCardShowsItsSareesCoverAndCountWithoutCopying() {
         val before = storedPhotos()
         val id = convertDraft()

@@ -74,9 +74,9 @@ class SareeService(
         return MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).take(6).joinToString("") { "%02x".format(it) }
     }
 
-    /** The sarees of [wholesalerId] (0 = all), newest first, each with cover photo and color names. Three queries in all. */
+    /** The sarees on offer from [wholesalerId] (0 = all), newest first, each with cover photo and color names. Three queries in all. */
     suspend fun cards(wholesalerId: Long): List<SareeCard> {
-        val list = sarees.getAll(wholesalerId)
+        val list = sarees.getListed(wholesalerId)
         val byPhoto = sareePhotos.getAll().groupBy { it.sareeId }
         val byColor = sareeColors.getAll().groupBy { it.sareeId }
         return list.map { s ->
@@ -101,6 +101,8 @@ class SareeService(
         val code = d.code.trim()
         when {
             d.wholesalerId == 0L || db.wholesalerDao().get(d.wholesalerId) == null -> return SaveResult.Invalid("Choose a wholesaler")
+            // An archived wholesaler takes no new sarees; one already theirs can still be corrected.
+            db.wholesalerDao().get(d.wholesalerId)!!.isArchived && sarees.get(d.id)?.wholesalerId != d.wholesalerId -> return SaveResult.Invalid("This wholesaler is archived. Reactivate it first.")
             name.isEmpty() -> return SaveResult.Invalid("Enter the saree name")
             d.price == null -> return SaveResult.Invalid("Enter the wholesale price")
             d.price < 0 -> return SaveResult.Invalid("The price cannot be negative")
@@ -179,6 +181,9 @@ class SareeService(
         return SaveResult.Saved(id)
     }
 
+    /** Whether orders show this saree, for the warning before a photo is replaced. */
+    suspend fun inOrders(sareeId: Long): Boolean = db.orderItemDao().usesSaree(sareeId)
+
     /** When the saree was posted to Status, newest first. */
     suspend fun posts(sareeId: Long): List<StatusPost> = statusPosts.get(sareeId)
 
@@ -190,7 +195,7 @@ class SareeService(
         var n = 0
         db.withTransaction {
             ids.forEach { id ->
-                val s = sarees.get(id) ?: return@forEach
+                val s = sarees.get(id)?.takeIf { sarees.isListed(id) } ?: return@forEach
                 statusPosts.insert(StatusPost(sareeId = id, postedAt = now))
                 if (s.status == SareeStatus.NOT_POSTED) sarees.update(s.copy(status = SareeStatus.AVAILABLE))
                 n++
@@ -252,7 +257,7 @@ class SareeService(
     /** Copies a saree to another wholesaler (own price, code and margin; photos copied as files). Returns the new id, or an error text. */
     suspend fun copyTo(sareeId: Long, targetWholesalerId: Long, code: String, wholesalePrice: Int, margin: Int): Pair<Long?, String?> {
         val s = sarees.get(sareeId) ?: return null to "Saree not found"
-        val target = db.wholesalerDao().get(targetWholesalerId) ?: return null to "Choose the wholesaler to copy to"
+        val target = db.wholesalerDao().get(targetWholesalerId)?.takeIf { !it.isArchived } ?: return null to "Choose the wholesaler to copy to"
         if (wholesalePrice <= 0) return null to "Enter the wholesale price from ${target.name}"
         val c = code.trim()
         if (c.isNotEmpty() && sarees.countSameCode(target.id, c, 0) > 0) return null to "${target.name} already has a saree with the code $c"

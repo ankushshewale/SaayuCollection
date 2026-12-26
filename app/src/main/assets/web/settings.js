@@ -1,22 +1,8 @@
 'use strict';
 /* Settings: your number, customer message, terms, clean-up, backup and restore. */
 
-const TOOLS = '<button class="tb" data-a="bold" title="Bold"><b>B</b></button><button class="tb" data-a="italic" title="Italic"><i>I</i></button><button class="tb" data-a="strike" title="Strikethrough"><s>S</s></button><button class="tb" data-a="mono" title="Monospace" style="font-family:monospace">M</button><button class="tb" data-a="bullet" title="Bulleted list">&bull;</button><button class="tb" data-a="number" title="Numbered list">1.</button><button class="tb" data-a="quote" title="Quote">&ldquo;</button>';
-
-function bindTools(bar, ta, changed) {
-  bar.querySelectorAll('[data-a]').forEach(b => {
-    b.onmousedown = e => e.preventDefault();
-    b.onclick = async () => {
-      try {
-        const r = await api('/api/markup', { method: 'POST', json: { text: ta.value, start: ta.selectionStart, end: ta.selectionEnd, action: b.dataset.a } });
-        ta.value = r.text; ta.focus(); ta.setSelectionRange(r.selStart, r.selEnd); changed();
-      } catch (e) { toast(e.message, true); }
-    };
-  });
-}
-
 const sizeText = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
-const timeText = ms => ms ? new Date(ms).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never';
+const timeText = ms => ms ? dateTimeText(ms) : 'Never';
 
 let settingsBusy = false;
 
@@ -30,14 +16,12 @@ page('settings', {
       el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)"><div class="stack">
         <section class="card"><h2 class="h3">Your mobile number</h2><p class="mut" style="margin:0 0 10px;font-size:13px">Shown on the order details you send to customers.</p><input class="inp" id="mobile" inputmode="tel" value="${esc(s.ownerMobile)}" style="max-width:280px"><span id="mobNote" class="mut" style="font-size:13px;margin-left:10px"></span></section>
         <section class="card"><h2 class="h3">Message to customers</h2><p class="mut" style="margin:0 0 10px;font-size:13px">Sent when a customer asks the price. Put these in where they should appear.</p>
-          <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap" id="tTools">${TOOLS}</div>
-          <textarea class="inp" id="tmpl" style="height:130px">${esc(s.template)}</textarea>
+          <textarea class="inp" id="tmpl" aria-label="Message to customers">${esc(s.template)}</textarea>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${['name', 'code', 'price', 'colors', 'details'].map(k => `<button class="chip sug" data-ph="${k}">{${k}}</button>`).join('')}</div>
           <div class="mut" style="font-size:12px;margin:14px 0 6px;font-weight:600">Preview with a sample saree</div><div id="tPrev" style="background:var(--bubble);border-radius:12px;padding:12px 14px;white-space:pre-wrap;font-size:14px;line-height:1.5"></div>
           <div class="err" id="tErr"></div><div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="tSave" disabled>Save message</button><button class="btn2" id="tReset">Reset to default</button></div></section>
         <section class="card"><h2 class="h3">Terms &amp; conditions</h2><p class="mut" style="margin:0 0 10px;font-size:13px">Sent to the customer after they decide. The same for all wholesalers.</p>
-          <div style="display:flex;gap:6px;margin-bottom:8px" id="cTools">${TOOLS}</div>
-          <textarea class="inp" id="terms" style="height:200px">${esc(s.terms)}</textarea><div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="cSave" disabled>Save terms</button></div></section>
+          <textarea class="inp" id="terms" aria-label="Terms and conditions">${esc(s.terms)}</textarea><div style="display:flex;gap:10px;margin-top:14px"><button class="btn" id="cSave" disabled>Save terms</button></div></section>
       </div><div class="stack">
         ${LIGHT_ONLY ? '' : `<section class="card"><h2 class="h3">Appearance</h2><p class="mut" style="margin:0 0 10px;font-size:13px">For this browser only. The phone has its own choice.</p>
           <div role="radiogroup" aria-label="Appearance">${THEMES.map(([v, label]) => `<label class="check" style="display:flex;gap:10px;align-items:center;min-height:36px;cursor:pointer"><input type="radio" name="theme" value="${v}" ${themeChoice() === v ? 'checked' : ''} style="accent-color:var(--plum)"> ${label}</label>`).join('')}</div></section>`}
@@ -62,15 +46,15 @@ page('settings', {
       // message template
       let tDirty = false, prevTimer = 0;
       const prev = async () => { try { $('tPrev').textContent = (await api('/api/template-preview', { method: 'POST', json: { template: $('tmpl').value } })).preview; } catch (e) { /* keep the last preview */ } };
-      const tChanged = () => { tDirty = true; $('tSave').disabled = false; clearTimeout(prevTimer); prevTimer = setTimeout(prev, 250); };
-      $('tmpl').oninput = tChanged; bindTools($('tTools'), $('tmpl'), tChanged); prev();
+      const tChanged = () => { $('tmpl').mdRefresh(); tDirty = true; $('tSave').disabled = false; clearTimeout(prevTimer); prevTimer = setTimeout(prev, 250); };
+      richEditor($('tmpl')); $('tmpl').oninput = tChanged; prev();
       el.querySelectorAll('[data-ph]').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => { const t = $('tmpl'); const tok = '{' + b.dataset.ph + '}'; t.setRangeText(tok, t.selectionStart, t.selectionEnd, 'end'); t.focus(); tChanged(); }; });
       $('tReset').onclick = () => { $('tmpl').value = 'Hi! {name} ({code}) is available for {price}.\n\n{details}'; tChanged(); };
       $('tSave').onclick = async () => { try { await api('/api/settings/template', { method: 'PUT', json: { text: $('tmpl').value } }); tDirty = false; $('tSave').disabled = true; toast('Message saved'); } catch (e) { toast(e.message, true); } };
       // terms
       let cDirty = false;
       const cChanged = () => { cDirty = true; $('cSave').disabled = false; };
-      $('terms').oninput = cChanged; bindTools($('cTools'), $('terms'), cChanged);
+      richEditor($('terms')); $('terms').oninput = cChanged;
       $('cSave').onclick = async () => { try { await api('/api/settings/terms', { method: 'PUT', json: { text: $('terms').value } }); cDirty = false; $('cSave').disabled = true; toast('Terms saved'); } catch (e) { toast(e.message, true); } };
       leaveGuard = () => !(tDirty || cDirty) || confirm('Leave without saving?');
       window.onbeforeunload = () => ((tDirty || cDirty) ? 'Leave without saving?' : undefined);

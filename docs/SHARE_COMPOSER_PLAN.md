@@ -250,3 +250,5 @@ Stages 0 to 8 are built and committed locally. Not installed on the phone, not p
 - Privacy checks only know labelled amounts and saved names and numbers: "I sell it for 650" to a wholesaler is not caught.
 - Unused message fields of the web API (`customerMessage`, `wholesalerMessage`, `paymentReminder`, `claimMessage` and their links, the shipped-message route) are still sent; the page no longer reads them.
 - Not done: real WhatsApp behaviour (section 7C), the real HTTPS laptop view, and Safari.
+
+**2026-12-25:** D1 changed on the owner's request: a saree share with several pictures is now two steps (pick, then message). The optional logo was added to the composer; see `SHARE_LOGO_SPEED_PLAN.md`.

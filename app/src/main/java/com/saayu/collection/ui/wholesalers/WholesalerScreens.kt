@@ -79,6 +79,17 @@ fun EditWholesalerScreen(
     val form by vm.form.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     var confirmArchive by remember { mutableStateOf(false) }
+    val nameArchived by vm.nameArchived.collectAsStateWithLifecycle()
+    nameArchived?.let { other ->
+        com.saayu.collection.ui.ConfirmSheet(
+            "${other.name} is archived",
+            "It has ${other.sareeCount} sarees. Reactivate it to get them back, or use another name.",
+            onDismiss = vm::useAnotherName,
+            confirm = "Reactivate it",
+            onConfirm = { vm.reactivateNamed(onSaved) },
+            dismiss = "Use another name",
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -173,8 +184,8 @@ fun EditWholesalerScreen(
             text = {
                 val credit by androidx.compose.runtime.produceState(0) { value = vm.creditHeld() }
                 Text(
-                    "Its sarees stay saved, but it will not show in the wholesaler list." +
-                        if (credit > 0) " It still holds ${com.saayu.collection.domain.Pricing.rupees(credit)} of your money, which will no longer be easy to use." else "",
+                    "Its sarees are hidden from the Catalogue and new orders. Orders and money stay as they are. You can reactivate it under Archived." +
+                        if (credit > 0) " It still holds ${com.saayu.collection.domain.Pricing.rupees(credit)} of your money." else "",
                 )
             },
             confirmButton = {
@@ -192,6 +203,7 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
     val text by vm.text.collectAsStateWithLifecycle()
     // Saved terms open as a preview; Edit switches to the editor.
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(onboarding) }
+    var writing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
     Scaffold(
         topBar = { BackTopBar("Terms and conditions", if (onboarding) null else onBack) },
@@ -203,7 +215,7 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
-                    onClick = { if (editing) vm.save { if (onboarding) onDone() else editing = false } else editing = true },
+                    onClick = { if (editing) vm.save { if (onboarding) onDone() else editing = false } else { editing = true; writing = true } },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -228,7 +240,9 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
                 color = Muted,
             )
             if (editing) {
-                com.saayu.collection.ui.sarees.NotesEditor(text, label = "Terms and conditions", minLines = 10) { vm.change(it) }
+                com.saayu.collection.ui.sarees.FormattedField(
+                    text, { vm.change(it) }, title = "Terms and conditions", open = writing, onOpenChange = { writing = it },
+                )
             } else if (text.isBlank()) {
                 Text("No terms saved yet. Tap Edit and paste them.", color = Muted)
             } else {
@@ -266,6 +280,8 @@ fun WholesalersScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> U
     val items by vm.items.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
 
+    var reactivating by remember { mutableStateOf<com.saayu.collection.data.Wholesaler?>(null) }
+
     Scaffold(
         topBar = { BackTopBar("Wholesalers", onBack) },
         floatingActionButton = {
@@ -279,40 +295,51 @@ fun WholesalersScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> U
             contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(items, key = { it.wholesaler.id }) { item ->
-                val w = item.wholesaler
-                Card(
-                    onClick = { onOpen(w.id) },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Row(
-                        Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            Modifier
-                                .size(44.dp)
-                                .androidxBackground(Blush),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Storefront, contentDescription = null, tint = Plum) }
-                        Column(Modifier.weight(1f)) {
-                            Text(w.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(
-                                if (w.isArchived) "Removed, still has your money" else "${item.sareeCount} sarees \u00B7 Delivery ${w.deliveryDays} days \u00B7 " +
-                                    (if (w.freeShipping) "Free shipping" else "Customer pays shipping"),
-                                color = Muted,
-                                fontSize = 12.sp,
-                            )
-                            MoneyChips(item)
-                        }
-                        if (w.id == currentId) StatusPill("Current", Blush, PlumDark)
-                        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Muted)
-                    }
-                }
+            val (archived, active) = items.partition { it.wholesaler.isArchived }
+            if (archived.isNotEmpty() && active.isNotEmpty()) item(key = "active") { Text("Active", color = Muted, fontWeight = FontWeight.Bold) }
+            items(active, key = { it.wholesaler.id }) { WholesalerCard(it, currentId, onOpen) }
+            if (archived.isNotEmpty()) {
+                item(key = "archived") { Text("Archived (${archived.size})", color = Muted, fontWeight = FontWeight.Bold) }
+                items(archived, key = { it.wholesaler.id }) { item -> WholesalerCard(item, currentId, onOpen) { reactivating = item.wholesaler } }
             }
+        }
+    }
+    reactivating?.let { ReactivateSheet(it.id, it.name, onDismiss = { reactivating = null }) }
+}
+
+@Composable
+private fun WholesalerCard(item: com.saayu.collection.data.WholesalerOverview, currentId: Long, onOpen: (Long) -> Unit, onReactivate: (() -> Unit)? = null) {
+    val w = item.wholesaler
+    Card(
+        onClick = { onOpen(w.id) },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .androidxBackground(Blush),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Storefront, contentDescription = null, tint = Plum) }
+            Column(Modifier.weight(1f)) {
+                Text(w.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    if (w.isArchived) "Archived \u00B7 ${item.sareeCount} sarees hidden" else "${item.sareeCount} sarees \u00B7 Delivery ${w.deliveryDays} days \u00B7 " +
+                        (if (w.freeShipping) "Free shipping" else "Customer pays shipping"),
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+                MoneyChips(item)
+                if (onReactivate != null) OutlinedButton(onClick = onReactivate, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Reactivate", fontWeight = FontWeight.SemiBold) }
+            }
+            if (w.id == currentId) StatusPill("Current", Blush, PlumDark)
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Muted)
         }
     }
 }

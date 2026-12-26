@@ -17,14 +17,15 @@ page('inbox', {
 async function inboxList(el) {
   const def = pages.inbox;
   // Why a card has no picture. An added draft's photos belong to its saree, so it never says "No photo".
+  const videoPic = d => d.videoThumb ? `<img loading="lazy" src="/video-thumb?p=${encodeURIComponent(d.videoThumb)}" alt="">` : '';
   const blank = d => d.state !== 'ADDED' ? noPhoto('') : `<div class="nophoto moved">${d.sareeDeleted ? 'Saree deleted' : 'Photos moved to catalogue'}</div>`;
   const draw = async () => {
     const all = (await api('/api/inbox')).drafts;
     const shown = all.filter(d => d.state === inboxView.filter);
     el.innerHTML = `<div class="tabs">${Object.keys(INBOX_STATE).map(k => `<button class="chip${inboxView.filter === k ? '' : ' off'}" data-f="${k}">${INBOX_STATE[k][0]} (${all.filter(d => d.state === k).length})</button>`).join('')}</div>
       ${shown.length ? byDay(shown, d => d.at).map(([day, group]) => `<div class="dayhead">${day}</div><div class="grid">${group.map(d => `<div class="scard" data-id="${d.id}" tabindex="0" role="link" aria-label="${esc(d.title)}">
-        <div class="ph">${d.cover ? `<img loading="lazy" src="${photoUrl(d.cover, 420)}" alt="">` : blank(d)}${d.sareeDeleted ? '' : `<span class="cnt">${d.photoCount} photo${d.photoCount === 1 ? '' : 's'}</span>`}</div>
-        <div class="b"><div style="font-weight:700;margin-bottom:6px">${esc(d.title)}</div>${inboxPill(d.state)} <span class="mut" style="font-size:12px">Changed ${new Date(d.updatedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></div></div>`).join('')}</div>`).join('')
+        <div class="ph">${d.cover ? `<img loading="lazy" src="${photoUrl(d.cover, 420)}" alt="">` : videoPic(d) || blank(d)}${d.sareeDeleted ? '' : `<span class="cnt">${d.photoCount} photo${d.photoCount === 1 ? '' : 's'}${d.videoCount ? ` \u00B7 ${d.videoCount} video${d.videoCount === 1 ? '' : 's'}` : ''}</span>`}</div>
+        <div class="b"><div style="font-weight:700;margin-bottom:6px">${esc(d.title)}</div>${inboxPill(d.state)} <span class="mut" style="font-size:12px">Changed ${dateTimeText(d.updatedAt)}</span></div></div>`).join('')}</div>`).join('')
         : `<div class="card"><p class="mut" style="margin:0">${inboxView.filter === 'READY' ? 'No drafts are Ready. Mark a draft Ready on the phone.' : 'Nothing here.'}</p></div>`}`;
     el.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { inboxView.filter = b.dataset.f; draw(); });
     // A picture that cannot be loaded gets the same words.
@@ -82,6 +83,8 @@ async function inboxDraft(el, id) {
           <div style="display:flex;gap:16px;flex-wrap:wrap">${d.photos.map((p, i) => `<div style="width:200px"><div style="position:relative;height:260px;border-radius:12px;overflow:hidden;background:var(--line2)"><img src="${photoUrl(p.path, 500)}" alt="Photo ${i + 1}" data-big="${esc(p.path)}" style="width:100%;height:100%;object-fit:cover;cursor:zoom-in"><button class="xbtn" data-del="${p.id}" aria-label="Remove photo ${i + 1}">&times;</button></div>
             <input class="inp" data-label="${p.id}" aria-label="Color or label of photo ${i + 1}" placeholder="Color or label" value="${esc(f.labels[p.id])}" style="margin-top:8px">${p.alsoIn.length ? `<div class="err">Also on <a href="#/inbox/${p.alsoIn[0]}">another draft</a></div>` : ''}</div>`).join('')}</div>`}</section></div>
       <div class="stack">
+        ${!added && d.videos.length ? `<section class="card"><h2 class="h3">Videos (${d.videos.length})</h2><div style="display:flex;gap:16px;flex-wrap:wrap">${d.videos.map((v, i) => `<div style="width:200px"><div style="position:relative"><video controls preload="none" src="/video?p=${encodeURIComponent(v.path)}"${v.thumbPath ? ` poster="/video-thumb?p=${encodeURIComponent(v.thumbPath)}"` : ''} style="width:100%;height:260px;border-radius:12px;background:#000"></video><button class="xbtn" data-del="${v.id}" aria-label="Remove ${videoName(i, d.videos.length)}">&times;</button></div>
+            <div class="mut" style="font-size:12px;margin-top:4px">${videoName(i, d.videos.length)} &middot; ${fmtDur(v.durationMs)}</div></div>`).join('')}</div></section>` : ''}
         <section class="card"><h2 class="h3">Details</h2>
           <label class="lbl" for="iWh">Wholesaler</label><select class="inp" id="iWh"${off}><option value="0">Choose a wholesaler</option>${whs.map(w => `<option value="${w.id}"${w.id === f.wholesalerId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
           <div style="display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:14px;margin-top:14px"><div><label class="lbl" for="iName">Saree name</label><input class="inp" id="iName" value="${esc(f.name)}"${off}></div><div><label class="lbl" for="iCode">Code</label><input class="inp" id="iCode" value="${esc(f.code)}"${off}></div></div>
@@ -99,6 +102,7 @@ async function inboxDraft(el, id) {
     const digits = v => v.replace(/\D/g, '').slice(0, 7);
     on('#iName', v => { f.name = v; });
     on('#iCode', v => { f.code = v; });
+    if (q('#iNotes')) richEditor(q('#iNotes'));
     on('#iNotes', v => { f.notes = v; });
     on('#iPrice', v => { f.price = q('#iPrice').value = digits(v); q('#iSell').value = selling(); });
     on('#iMargin', v => { f.marginIsDefault = false; f.margin = q('#iMargin').value = digits(v); q('#iSell').value = selling(); });

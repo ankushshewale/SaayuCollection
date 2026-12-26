@@ -3,7 +3,8 @@ package com.saayu.collection.data
 import com.saayu.collection.domain.CartRules
 import kotlinx.coroutines.flow.Flow
 
-enum class AddResult { ADDED, OTHER_WHOLESALER }
+/** [ARCHIVED]: the saree's wholesaler is archived, so it is not on offer. */
+enum class AddResult { ADDED, OTHER_WHOLESALER, ARCHIVED }
 
 /** The cart: sarees picked on the way to an order. One cart, all from one wholesaler. */
 class CartStore(private val dao: CartDao, private val sarees: SareeDao) {
@@ -12,6 +13,7 @@ class CartStore(private val dao: CartDao, private val sarees: SareeDao) {
     suspend fun items(): List<CartItem> = dao.getAll()
 
     suspend fun add(saree: Saree, color: String, quantity: Int): AddResult {
+        if (!sarees.isListed(saree.id)) return AddResult.ARCHIVED
         val items = dao.getAll()
         val cartWholesaler = items.firstOrNull()?.let { sarees.get(it.sareeId)?.wholesalerId }
         if (!CartRules.sameWholesaler(cartWholesaler, saree.wholesalerId)) return AddResult.OTHER_WHOLESALER
@@ -22,9 +24,11 @@ class CartStore(private val dao: CartDao, private val sarees: SareeDao) {
     }
 
     /** Empties the cart and starts a new one with this saree. */
-    suspend fun startNew(saree: Saree, color: String, quantity: Int) {
+    suspend fun startNew(saree: Saree, color: String, quantity: Int): AddResult {
+        // The cart in hand is not thrown away for a saree that cannot go in the new one.
+        if (!sarees.isListed(saree.id)) return AddResult.ARCHIVED
         dao.clear()
-        add(saree, color, quantity)
+        return add(saree, color, quantity)
     }
 
     suspend fun setQuantity(id: Long, quantity: Int) = dao.setQuantity(id, CartRules.clampQuantity(quantity))

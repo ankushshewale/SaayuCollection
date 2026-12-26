@@ -264,6 +264,69 @@ class InboxServiceTest {
 
     // ----- Add to Catalogue on the phone -----
 
+    private fun video(hash: String): VideoStore.Saved {
+        val files = ApplicationProvider.getApplicationContext<Context>().filesDir
+        val id = java.util.UUID.randomUUID().toString()
+        val saved = VideoStore.Saved("videos/$id.mp4", "video_thumbs/$id.jpg", 1000, 3, hash)
+        listOf(saved.path, saved.thumbPath).forEach { java.io.File(files, it).apply { parentFile!!.mkdirs() }.writeText("abc") }
+        return saved
+    }
+
+    private fun exists(path: String) = java.io.File(ApplicationProvider.getApplicationContext<Context>().filesDir, path).isFile
+
+    @Test fun videosStayWithADraftAndRepeatsAreLeftOut() = runBlocking {
+        val id = share(android.graphics.Color.RED)
+        val first = video("a")
+        assertEquals(AddOutcome.ADDED, inbox.addVideo(id, first))
+        assertEquals(InboxResult.Ok(id), inbox.keepAsNewDraft(id))
+        ready(id)
+        val again = video("a")
+        assertEquals(AddOutcome.REPEAT, inbox.addVideo(id, again, fromShare = false))
+        assertEquals(false, exists(again.path))
+        assertEquals(InboxState.READY, d(id).state)
+        assertEquals(AddOutcome.ADDED, inbox.addVideo(id, video("b"), fromShare = false))
+        assertEquals(InboxState.COLLECTING, d(id).state)
+
+        val other = share(android.graphics.Color.BLUE)
+        inbox.addVideo(other, video("c"))
+        assertEquals(InboxResult.Ok(id), inbox.addToDraft(other, id))
+        assertEquals(3, db.inboxDao().items(id).count { it.type == InboxItemType.VIDEO })
+        assertEquals(true, exists(first.path))
+    }
+
+    @Test fun addingToTheCatalogueMovesVideosOnceAndInOrder() = runBlocking {
+        val id = draft(android.graphics.Color.RED)
+        val a = video("a")
+        val b = video("b")
+        inbox.addVideo(id, a, fromShare = false)
+        inbox.addVideo(id, b, fromShare = false)
+        ready(id)
+        val result = inbox.convert(id, d(id).rev)
+        val sareeId = (result as InboxResult.Ok).id
+        assertEquals(listOf(a.path, b.path), db.sareeVideoDao().get(sareeId).map { it.filePath })
+        assertEquals(InboxResult.Ok(sareeId), inbox.convert(id, d(id).rev))
+        inbox.delete(id)
+        assertEquals(true, exists(a.path) && exists(a.thumbPath))
+    }
+
+    @Test fun aMissingVideoFileRefusesTheSareeAndChangesNothing() = runBlocking {
+        val id = draft(android.graphics.Color.RED)
+        val a = video("a")
+        inbox.addVideo(id, a, fromShare = false)
+        ready(id)
+        java.io.File(ApplicationProvider.getApplicationContext<Context>().filesDir, a.path).delete()
+        assertEquals(true, inbox.convert(id, d(id).rev) is InboxResult.Invalid)
+        assertEquals(0, sareeCount())
+        assertEquals(listOf(a.path), db.inboxDao().items(id).filter { it.type == InboxItemType.VIDEO }.map { it.filePath })
+    }
+
+    @Test fun aVideoAloneIsNotReady() = runBlocking {
+        val id = inbox.startShare(1)
+        inbox.addVideo(id, video("a"))
+        assertEquals(InboxResult.Ok(id), inbox.keepAsNewDraft(id))
+        assertEquals(true, inbox.markReady(id, null) is InboxResult.Invalid)
+    }
+
     private fun sareeCount() = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM saree").use { it.moveToFirst(); it.getInt(0) }
 
     @Test fun phoneAddSavesTheLatestEditsAndKeepsEverything() = runBlocking {

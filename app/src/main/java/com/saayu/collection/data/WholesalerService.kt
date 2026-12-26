@@ -41,6 +41,10 @@ data class WholesalerLedger(
 sealed interface WholesalerResult {
     data class Saved(val id: Long) : WholesalerResult
     data class Invalid(val message: String) : WholesalerResult
+    /** An archived wholesaler already has this name: reactivate it, or use another name. */
+    data class NameArchived(val id: Long, val name: String, val sareeCount: Int) : WholesalerResult
+    /** An active wholesaler has the name of the one being reactivated. */
+    data class NameTaken(val name: String) : WholesalerResult
 }
 
 /** Wholesaler details and what is owed to each, shared by the phone and the laptop view. */
@@ -53,7 +57,7 @@ class WholesalerService(private val db: AppDatabase) {
     /** The wholesalers in use. */
     suspend fun overview(): List<WholesalerOverview> = manageList().filter { !it.wholesaler.isArchived }
 
-    /** The wholesalers in use, then removed ones that still have (or may have) your money. */
+    /** The wholesalers in use, then the archived ones. */
     suspend fun manageList(): List<WholesalerOverview> {
         val sarees = db.sareeDao().getAll(0)
         val all = payments.getAll()
@@ -64,7 +68,7 @@ class WholesalerService(private val db: AppDatabase) {
             val ids = sarees.filter { it.wholesalerId == w.id }.map { it.id }.toSet()
             val account = com.saayu.collection.domain.CreditAccounts.of(orders, all, bySaree, w.id)
             WholesalerOverview(w, ids.size, orders.filter { it.sareeId in ids }.sumOf { Ledger.owed(it, paid[it.id] ?: 0) }, account.total, account.toReview.size)
-        }.filter { !it.wholesaler.isArchived || it.credit > 0 || it.toReview > 0 }
+        }
     }
 
     suspend fun account(id: Long): WholesalerAccount? = db.withTransaction {
@@ -110,13 +114,38 @@ class WholesalerService(private val db: AppDatabase) {
         if (d.deliveryDays !in 1..90) return WholesalerResult.Invalid("Delivery days must be between 1 and 90")
         if (d.margin < 0) return WholesalerResult.Invalid("The margin cannot be negative")
         val whatsapp = d.whatsapp.trim()
+        // Only a new or changed name is checked, so two that already share one can still be edited.
+        if (d.id == 0L || nameKey(wholesalers.get(d.id)?.name.orEmpty()) != nameKey(name)) {
+            val same = sameName(name, d.id)
+            val active = same.firstOrNull { !it.isArchived }
+            if (active != null) return WholesalerResult.Invalid("A wholesaler called ${active.name} already exists")
+            same.firstOrNull()?.let { return WholesalerResult.NameArchived(it.id, it.name, db.sareeDao().getAll(it.id).size) }
+        }
         if (d.id == 0L) {
             return WholesalerResult.Saved(wholesalers.insert(Wholesaler(name = name, whatsappNumber = whatsapp, deliveryDays = d.deliveryDays, defaultMargin = d.margin, freeShipping = d.freeShipping)))
         }
-        val existing = wholesalers.get(d.id)?.takeIf { !it.isArchived } ?: return WholesalerResult.Invalid("This wholesaler was removed")
+        val existing = wholesalers.get(d.id)?.takeIf { !it.isArchived } ?: return WholesalerResult.Invalid("This wholesaler was archived")
         wholesalers.update(existing.copy(name = name, whatsappNumber = whatsapp, deliveryDays = d.deliveryDays, defaultMargin = d.margin, freeShipping = d.freeShipping))
         return WholesalerResult.Saved(d.id)
     }
+
+    /**
+     * Brings an archived wholesaler back. Only the archive flag changes (and the name, if an active one has taken
+     * it, to [newName]); two wholesalers are never merged.
+     */
+    suspend fun reactivate(id: Long, newName: String? = null): WholesalerResult = db.withTransaction {
+        val w = wholesalers.get(id)?.takeIf { it.isArchived }
+            ?: return@withTransaction WholesalerResult.Invalid("This wholesaler is not archived")
+        val name = newName?.trim() ?: w.name
+        if (name.isEmpty()) return@withTransaction WholesalerResult.Invalid("Enter the wholesaler name")
+        sameName(name, id).firstOrNull { !it.isArchived }?.let { return@withTransaction WholesalerResult.NameTaken(it.name) }
+        wholesalers.update(w.copy(name = name, isArchived = false))
+        WholesalerResult.Saved(id)
+    }
+
+    private fun nameKey(name: String) = name.trim().split(Regex("\\s+")).joinToString(" ").lowercase()
+
+    private suspend fun sameName(name: String, exceptId: Long) = wholesalers.getAll().filter { it.id != exceptId && nameKey(it.name) == nameKey(name) }
 
     suspend fun archive(id: Long): Boolean {
         val w = wholesalers.get(id) ?: return false

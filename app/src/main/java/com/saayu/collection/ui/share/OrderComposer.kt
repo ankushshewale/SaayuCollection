@@ -26,6 +26,9 @@ import com.saayu.collection.ui.orders.CardLayoutChoice
 import com.saayu.collection.ui.orders.OrderDetail
 import com.saayu.collection.ui.orders.buildOrderCards
 import com.saayu.collection.ui.orders.openWhatsApp
+import com.saayu.collection.ui.orders.orderLinePhotos
+import com.saayu.collection.ui.sarees.withLogo
+import com.saayu.collection.data.LogoStamp
 import com.saayu.collection.ui.sarees.CardStyle
 import com.saayu.collection.ui.sarees.GROUP_CARD_LINES
 import com.saayu.collection.ui.sarees.copyMessage
@@ -44,13 +47,16 @@ fun rememberOrderData(orderId: Long, changes: Any?): ComposeData? {
 }
 
 /** The label cards of an order, one a line or grouped for the wholesaler, as pictures of a composer. */
+@Composable
 fun orderCardImages(context: Context, detail: OrderDetail, data: ComposeData, style: CardStyle, grouped: Boolean): ComposerImages {
     val c = (context.applicationContext as SaayuApp).container
     val group = grouped && style == CardStyle.WHOLESALER && detail.items.size >= 2
     val lines = data.input.order?.lines.orEmpty()
+    val photos by produceState(emptyList<File>(), detail) { value = orderLinePhotos(c, detail).filterNotNull().distinct() }
     return ComposerImages(
+        logo = LogoTargets(photos.map { LogoItem(it.path, it) }, if (group) LogoKind.TILE else LogoKind.PHOTO),
         key = Triple(detail, style, group),
-        build = { fields, folder -> buildOrderCards(c, context, detail, style, fields, group, folder) },
+        build = { fields, logo, folder -> buildOrderCards(c, context, detail, style, fields, group, folder, logo) },
         labels = true, orderLabels = true,
         labelStrings = { f ->
             val d = data.input.order?.delivery
@@ -91,7 +97,10 @@ fun OrderComposer(
 
     val images = when {
         cards && detail != null && data != null -> orderCardImages(context, detail, data, style, grouped)
-        withPhoto && parcel != null -> ComposerImages(key = parcel, build = { _, _ -> listOf(parcel) }, requireLabel = false, count = 1)
+        withPhoto && parcel != null -> ComposerImages(
+            key = parcel, build = { _, logo, folder -> withLogo(context, listOf(parcel), logo, folder, parcel = true) }, requireLabel = false, count = 1,
+            logo = LogoTargets(listOf(LogoItem(parcel.path, parcel) { LogoStamp(context).parcel(parcel, it, parcel.path, most = 1280) }), LogoKind.PARCEL),
+        )
         else -> null
     }
     val spec = ComposerSpec(

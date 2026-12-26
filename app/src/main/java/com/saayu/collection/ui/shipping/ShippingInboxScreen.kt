@@ -236,7 +236,7 @@ private fun ListPage(vm: ParcelsViewModel, board: ShippingBoard?, onBack: () -> 
             if (board.pending.isEmpty() && unsorted.isEmpty()) Message("ok", "No parcels pending. Share label photos from WhatsApp, or add them here.")
             if (board.shipped.isNotEmpty()) Text("Recently shipped from here", color = Muted, fontSize = 13.sp)
             DateGroups.byDay(board.shipped, { it.shippedAt }).forEach { (day, rows) ->
-                Text(day?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)) ?: "Date not available", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(day?.let(com.saayu.collection.domain.DisplayDate::day) ?: "Date not available", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Surface(
                     shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth(),

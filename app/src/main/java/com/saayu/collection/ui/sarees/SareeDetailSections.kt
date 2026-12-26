@@ -110,7 +110,8 @@ private fun Sign(sign: String) {
 
 /** The saree's details, folded to a few lines until "Show more". The copy icon copies all of them, without price lines. */
 @Composable
-internal fun DetailsCard(sareeId: Long, notes: String) {
+/** [canCopy] is false for a saree that is not on offer. */
+internal fun DetailsCard(sareeId: Long, notes: String, canCopy: Boolean) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var refused by remember { mutableStateOf<String?>(null) }
@@ -122,7 +123,7 @@ internal fun DetailsCard(sareeId: Long, notes: String) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Details", color = Plum, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
                 // Shifted so the icon itself lines up with the card's right margin.
-                IconButton(
+                if (canCopy) IconButton(
                     onClick = {
                         val text = CustomerMessage.detailsOf(notes)
                         if (text.isBlank()) android.widget.Toast.makeText(context, "No details to copy", android.widget.Toast.LENGTH_SHORT).show()
@@ -152,7 +153,7 @@ internal fun DetailsCard(sareeId: Long, notes: String) {
 
 /** "Posted to Status": how often and when, with a way to add one by hand and to remove a wrong entry. */
 @Composable
-internal fun PostedLog(posts: List<StatusPost>, onMarkPosted: () -> Unit, onRemove: (Long) -> Unit) {
+internal fun PostedLog(posts: List<StatusPost>, onMarkPosted: (() -> Unit)?, onRemove: (Long) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val fmt = remember { java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH) }
     val history = open && posts.isNotEmpty()
@@ -161,7 +162,7 @@ internal fun PostedLog(posts: List<StatusPost>, onMarkPosted: () -> Unit, onRemo
         Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = if (history) 0.dp else 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Posted to Status", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                TextAction("Mark as posted now", onClick = onMarkPosted)
+                if (onMarkPosted != null) TextAction("Mark as posted now", onClick = onMarkPosted)
             }
             Text(
                 if (posts.isEmpty()) "Not posted yet" else "${posts.size} time${if (posts.size > 1) "s" else ""} \u00B7 last ${fmt.format(java.util.Date(posts.first().postedAt))}",

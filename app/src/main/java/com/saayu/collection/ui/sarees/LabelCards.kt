@@ -6,7 +6,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
+import android.graphics.RectF
+import com.saayu.collection.data.LogoStamp
+import com.saayu.collection.domain.LogoChoice
+import com.saayu.collection.ui.brand.CardType
 import com.saayu.collection.domain.CardFields
 import java.io.File
 import java.io.FileOutputStream
@@ -50,13 +53,15 @@ private val INK = Color.parseColor("#2B2B2B")
  * Draws each photo with a label strip under it (name, code, color) and saves it as a JPEG in the cache
  * folder. The original photos are never touched. Call from a background thread.
  */
-fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, fields: CardFields = CardFields.SAREE, folder: String = "label_cards"): List<File> = synchronized(labelCardLock) {
+fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, fields: CardFields = CardFields.SAREE, folder: String = "label_cards", logo: LogoChoice = LogoChoice()): List<File> = synchronized(labelCardLock) {
+    val stamper = LogoStamp(context)
+    val type = CardType(context)
     val dir = File(context.cacheDir, folder).also { it.mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val stamp = System.currentTimeMillis()
     specs.mapIndexedNotNull { index, spec ->
         val photo = BitmapFactory.decodeFile(spec.photo.path) ?: return@mapIndexedNotNull null
-        val card = drawCard(photo, spec, style, fields)
+        val card = drawCard(photo, spec, style, fields, type) { canvas, picture -> stamper.draw(canvas, picture, logo, spec.photo.path) }
         photo.recycle()
         val out = File(dir, "card_${stamp}_${index + 1}.jpg")
         FileOutputStream(out).use { card.compress(Bitmap.CompressFormat.JPEG, 90, it) }
@@ -65,35 +70,46 @@ fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, f
     }
 }
 
-private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle, fields: CardFields): Bitmap {
+/**
+ * Pictures shared as they are: the originals themselves, or, for those that get the logo, stamped copies in
+ * the cache folder [folder], which is emptied first. Call from a background thread.
+ */
+fun withLogo(context: Context, files: List<File>, logo: LogoChoice, folder: String, parcel: Boolean = false): List<File> = synchronized(labelCardLock) {
+    if (files.none { logo.has(it.path) }) return@synchronized files
+    val dir = File(context.cacheDir, folder).also { it.mkdirs() }
+    dir.listFiles()?.forEach { it.delete() }
+    val stamper = LogoStamp(context)
+    val stamp = System.currentTimeMillis()
+    files.mapIndexed { i, file -> stamper.copy(file, logo, file.path, dir, "photo_${stamp}_${i + 1}", parcel) }
+}
+
+private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle, fields: CardFields, type: CardType, stamp: (Canvas, RectF) -> Unit): Bitmap {
     val w = photo.width
     val u = w / 1080f
     val pad = 48f * u
     val maxText = w - 2 * pad
     val lines = labelLines(spec, style, fields)
-    if (lines.isEmpty()) return photo.copy(Bitmap.Config.ARGB_8888, false)
+    val whole = RectF(0f, 0f, photo.width.toFloat(), photo.height.toFloat())
+    if (lines.isEmpty()) return photo.copy(Bitmap.Config.ARGB_8888, true).also { stamp(Canvas(it), whole) }
 
     fun paint(sizeUnits: Float, bold: Boolean, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         textSize = sizeUnits * u
-        typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        typeface = if (bold) type.bold else type.regular
     }
 
     // Each row to draw: its text, its paint and whether it starts with a color dot.
-    class Row(val text: String, val paint: Paint, val dot: Boolean, val topGap: Float)
+    class Row(val text: String, val paint: Paint, val dot: Boolean, val topGap: Float, val indent: Float = 0f)
 
     val rows = mutableListOf<Row>()
     lines.forEachIndexed { i, line ->
         val p = paint(line.size, i == 0 || line.bold, line.color)
-        val dotSpace = if (line.dot) p.textSize * 0.6f else 0f
-        if (i == 0) {
-            // The headline shrinks until it fits on one line.
-            while (p.measureText(line.text) + dotSpace > maxText && p.textSize > 30f * u) p.textSize -= 1f
-            rows += Row(line.text, p, line.dot, 0f)
-        } else if (line.wrap) {
-            wrapText(line.text, p, maxText).forEachIndexed { j, part -> rows += Row(part, p, false, if (j == 0) line.gapBefore * u else 0f) }
-        } else {
-            rows += Row(line.text, p, line.dot, line.gapBefore * u)
+        val dotSpace = if (line.dot) p.textSize * 0.9f else 0f
+        // The headline shrinks a little to stay on one line; anything still too long wraps, never leaving the card.
+        if (i == 0) while (p.measureText(line.text) + dotSpace > maxText && p.textSize > 44f * u) p.textSize -= 1f
+        val indent = if (line.dot) p.textSize * 0.9f else 0f
+        wrapToWidth(line.text, p, maxText - indent).forEachIndexed { j, part ->
+            rows += Row(part, p, line.dot && j == 0, if (j == 0 && i > 0) line.gapBefore * u else 0f, if (j == 0) 0f else indent)
         }
     }
 
@@ -106,12 +122,14 @@ private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle, fields: Ca
     val canvas = Canvas(bitmap)
     canvas.drawColor(if (style == CardStyle.CUSTOMER) CREAM else Color.WHITE)
     canvas.drawBitmap(photo, 0f, 0f, null)
+    // The logo lies on the photo only, never on the label strip under it.
+    stamp(canvas, whole)
 
     val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = parseHex(spec.colorHex) }
     var y = photo.height + pad * 0.8f
     rows.forEachIndexed { i, r ->
         y += (if (i == 0) 0f else gap + r.topGap) + r.paint.textSize * (if (i == 0) 0.85f else 1f)
-        var x = pad
+        var x = pad + r.indent
         if (r.dot) {
             val radius = r.paint.textSize * 0.3f
             canvas.drawCircle(x + radius, y - r.paint.textSize * 0.3f, radius, dotPaint)
@@ -123,27 +141,12 @@ private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle, fields: Ca
     return bitmap
 }
 
-/** Breaks [text] into lines no wider than [maxWidth], at spaces (new lines in the text are kept). */
-private fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {
-    val out = mutableListOf<String>()
-    for (paragraph in text.split("\n")) {
-        var line = ""
-        for (word in paragraph.split(" ").filter { it.isNotEmpty() }) {
-            val next = if (line.isEmpty()) word else "$line $word"
-            if (paint.measureText(next) <= maxWidth || line.isEmpty()) line = next else { out += line; line = word }
-        }
-        if (line.isNotEmpty()) out += line
-    }
-    return out
-}
-
 private class Line(
     val text: String,
     val size: Float,
     val color: Int,
     val dot: Boolean = false,
     val bold: Boolean = false,
-    val wrap: Boolean = false,
     val gapBefore: Float = 0f,
 )
 
@@ -176,7 +179,7 @@ private fun labelLines(spec: CardSpec, style: CardStyle, f: CardFields): List<Li
         priceLine?.let { add(it) }
         if (deliver.isNotEmpty()) {
             add(Line("Deliver to", 38f, PLUM, bold = true, gapBefore = if (base.isEmpty()) 0f else 22f))
-            deliver.forEach { add(Line(it, 38f, INK, wrap = true)) }
+            deliver.forEach { add(Line(it, 38f, INK)) }
         }
     }
     return base + tail

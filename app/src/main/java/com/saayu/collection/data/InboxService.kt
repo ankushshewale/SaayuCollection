@@ -98,41 +98,48 @@ class InboxService(
 
     private fun InboxDraft.withNewContent() = if (state == InboxState.READY) copy(state = InboxState.COLLECTING) else this
 
-    /** Takes ownership of a video already copied into the app. */
-    suspend fun addVideo(draftId: Long, v: VideoStore.Saved) {
-        val added = db.withTransaction {
-            val d = inbox.draft(draftId) ?: return@withTransaction false
+    /**
+     * Takes ownership of a video already copied into the app; one that is not kept is deleted. [fromShare]
+     * is as for [addPhoto].
+     */
+    suspend fun addVideo(draftId: Long, v: VideoStore.Saved, fromShare: Boolean = true): AddOutcome {
+        val outcome = db.withTransaction {
+            val d = inbox.draft(draftId)
+            if (d == null || d.state == InboxState.ADDED) return@withTransaction AddOutcome.REFUSED
+            val counted = if (fromShare) d.copy(missingCount = (d.missingCount - 1).coerceAtLeast(0)) else d
+            val items = inbox.items(draftId)
+            if (v.hash.isNotEmpty() && items.any { it.hash == v.hash }) {
+                if (fromShare) touch(counted)
+                return@withTransaction AddOutcome.REPEAT
+            }
             inbox.insert(
-                InboxItem(draftId = draftId, type = InboxItemType.VIDEO, filePath = v.path, thumbPath = v.thumbPath, durationMs = v.durationMs, sizeBytes = v.sizeBytes, sortOrder = inbox.items(draftId).nextOrder()),
+                InboxItem(
+                    draftId = draftId, type = InboxItemType.VIDEO, filePath = v.path, thumbPath = v.thumbPath,
+                    durationMs = v.durationMs, sizeBytes = v.sizeBytes, hash = v.hash, sortOrder = items.nextOrder(),
+                ),
             )
-            touch(d.copy(missingCount = (d.missingCount - 1).coerceAtLeast(0)))
-            true
+            touch(counted.withNewContent())
+            AddOutcome.ADDED
         }
-        if (!added) videos.delete(v.path, v.thumbPath)
+        if (outcome != AddOutcome.ADDED) videos.delete(v.path, v.thumbPath)
+        return outcome
     }
+
+    /** The videos of the saree an added draft became. */
+    suspend fun sareeVideos(sareeId: Long): List<SareeVideo> = db.sareeVideoDao().get(sareeId)
 
     // ----- choosing where a share goes -----
 
-    /** Makes the saved share a draft of its own. The inbox keeps no videos, so those are removed. */
-    suspend fun keepAsNewDraft(stagedId: Long): InboxResult {
-        var dropped: List<InboxItem> = emptyList()
-        val result = db.withTransaction {
-            val d = inbox.draft(stagedId) ?: return@withTransaction InboxResult.Gone
-            if (d.state != InboxState.UNSORTED) return@withTransaction InboxResult.Ok(d.id)
-            dropped = inbox.items(d.id).filter { it.type == InboxItemType.VIDEO }
-            if (inbox.items(d.id).size == dropped.size) {
-                dropped = emptyList()
-                return@withTransaction InboxResult.Invalid("There is nothing to keep in the inbox. Use Add saree now for a video.")
-            }
-            dropped.forEach { inbox.deleteItem(it.id) }
-            touch(d.copy(state = InboxState.COLLECTING))
-            InboxResult.Ok(d.id)
-        }
-        dropped.forEach { videos.delete(it.filePath, it.thumbPath) }
-        return result
+    /** Makes the saved share a draft of its own. */
+    suspend fun keepAsNewDraft(stagedId: Long): InboxResult = db.withTransaction {
+        val d = inbox.draft(stagedId) ?: return@withTransaction InboxResult.Gone
+        if (d.state != InboxState.UNSORTED) return@withTransaction InboxResult.Ok(d.id)
+        if (inbox.items(d.id).isEmpty()) return@withTransaction InboxResult.Invalid("There is nothing to keep in the inbox.")
+        touch(d.copy(state = InboxState.COLLECTING))
+        InboxResult.Ok(d.id)
     }
 
-    /** Moves the saved share's messages and photos into a draft, leaving out ones the draft already has. */
+    /** Moves the saved share's messages, photos and videos into a draft, leaving out ones the draft already has. */
     suspend fun addToDraft(stagedId: Long, targetId: Long): InboxResult {
         val dropped = mutableListOf<InboxItem>()
         val result = db.withTransaction {
@@ -147,7 +154,7 @@ class InboxService(
             var order = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
             var added = 0
             inbox.items(stagedId).forEach { item ->
-                if (item.type == InboxItemType.VIDEO || (item.hash.isNotEmpty() && !hashes.add(item.hash))) dropped += item
+                if (item.hash.isNotEmpty() && !hashes.add(item.hash)) dropped += item
                 else {
                     inbox.update(item.copy(draftId = targetId, sortOrder = order++))
                     added++
@@ -271,7 +278,7 @@ class InboxService(
     // ----- adding to the catalogue -----
 
     /**
-     * Turns a Ready draft into one saree, all or nothing: the saree takes the photo files and the draft is
+     * Turns a Ready draft into one saree, all or nothing: the saree takes the photo and video files and the draft is
      * marked Added. Asking again for an added draft returns the same saree.
      */
     suspend fun convert(id: Long, expectedRev: Int): InboxResult {
@@ -295,12 +302,15 @@ class InboxService(
                 val pictures = inbox.items(id).filter { it.type == InboxItemType.PHOTO }
                 if (pictures.isEmpty()) refuse("Add at least one photo first")
                 val colors = colorsFor(pictures, detected)
+                val clips = inbox.items(id).filter { it.type == InboxItemType.VIDEO && it.filePath.isNotEmpty() }
                 // Release first, then save: if the save is refused, the whole transaction is undone.
                 pictures.forEach { inbox.update(it.copy(filePath = "")) }
+                clips.forEach { inbox.update(it.copy(filePath = "", thumbPath = "")) }
                 val saved = sareeService.save(
                     SareeDraft(
                         wholesalerId = d.wholesalerId, name = d.name, code = d.code, price = price, margin = margin,
                         status = SareeStatus.NOT_POSTED, notes = d.notes, photoPaths = pictures.map { it.filePath }, colors = colors,
+                        videos = clips.map { VideoDraft(it.filePath, it.thumbPath, it.durationMs, it.sizeBytes) },
                     ),
                 )
                 val sareeId = when (saved) {

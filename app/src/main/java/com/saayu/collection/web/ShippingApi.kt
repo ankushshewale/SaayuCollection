@@ -22,6 +22,7 @@ class ShippingApi(
     private val service: ShippingService,
     private val dao: ShippingDao,
     private val inbox: InboxDao,
+    private val logo: com.saayu.collection.data.LogoStamp? = null,
 ) : ApiHandler {
 
     override suspend fun handle(request: HttpRequest): HttpResponse? {
@@ -183,6 +184,13 @@ class ShippingApi(
         val photo = dao.photo(id) ?: throw ApiError(404, "Photo not found")
         // A smaller copy for looking at; the original, byte for byte, when it is downloaded.
         val max = request.query["max"]?.toIntOrNull()?.coerceIn(100, 3000)
+        // A download may carry the logo, in a strip under the label unless asked onto it.
+        val mark = com.saayu.collection.domain.LogoChoice.fromJson(request.query["logo"])
+        if (max == null && request.query["download"] == "1" && mark.has("parcel-$id")) {
+            val source = service.store.file(photo.filePath).takeIf { it.isFile } ?: throw ApiError(404, "Photo not found")
+            val stamped = logo?.bytes(source, mark, "parcel-$id", parcel = true) ?: throw ApiError(500, "The logo could not be added")
+            return HttpResponse(200, "image/jpeg", stamped, mapOf("Content-Disposition" to "attachment; filename=\"parcel-$id.jpg\""))
+        }
         val bytes = if (max != null) service.store.jpeg(photo.filePath, max) else service.store.file(photo.filePath).takeIf { it.isFile }?.readBytes()
         bytes ?: throw ApiError(404, "Photo not found")
         val extension = if (max != null) "jpg" else photo.filePath.substringAfterLast('.')

@@ -85,20 +85,24 @@ class AddToCartViewModel(private val c: AppContainer, private val sareeId: Long,
         _quantity.value = CartRules.clampQuantity(q)
     }
 
-    fun add(onAdded: () -> Unit) {
+    fun add(onAdded: () -> Unit, onArchived: () -> Unit) {
         val s = _saree.value ?: return
         viewModelScope.launch {
-            if (c.cart.add(s, _color.value, _quantity.value) == AddResult.ADDED) onAdded() else _conflict.value = true
+            when (c.cart.add(s, _color.value, _quantity.value)) {
+                AddResult.ADDED -> onAdded()
+                AddResult.OTHER_WHOLESALER -> _conflict.value = true
+                AddResult.ARCHIVED -> onArchived()
+            }
         }
     }
 
-    fun startNewCart(onAdded: () -> Unit) {
+    fun startNewCart(onAdded: () -> Unit, onArchived: () -> Unit) {
         val s = _saree.value ?: return
         viewModelScope.launch {
             c.cartCustomerId = 0L
-            c.cart.startNew(s, _color.value, _quantity.value)
+            val result = c.cart.startNew(s, _color.value, _quantity.value)
             _conflict.value = false
-            onAdded()
+            if (result == AddResult.ADDED) onAdded() else onArchived()
         }
     }
 
@@ -112,6 +116,12 @@ class CartViewModel(private val c: AppContainer) : ViewModel() {
     val wholesalerName: StateFlow<String> = lines.map { it.firstOrNull()?.saree?.wholesalerId }
         .map { id -> id?.let { c.wholesalers.get(it)?.name }.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    /** True when a saree in the cart belongs to an archived wholesaler: it cannot be ordered. */
+    val archived: StateFlow<Boolean> = combine(lines, c.wholesalers.observeAll()) { l, all ->
+        val gone = all.filter { it.isArchived }.map { it.id }.toSet()
+        l.any { it.saree?.wholesalerId in gone }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun setQuantity(id: Long, q: Int) {
         viewModelScope.launch { c.cart.setQuantity(id, q) }

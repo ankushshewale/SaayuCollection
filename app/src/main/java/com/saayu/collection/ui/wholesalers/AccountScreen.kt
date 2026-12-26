@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -63,7 +64,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 
 /** Reloads when a wholesaler, order or payment changes. */
-private fun AppContainer.moneyChanges() = combine(wholesalers.observeActive(), orders.observeAll(), payments.observeAll()) { _, _, _ -> }
+private fun AppContainer.moneyChanges() = combine(wholesalers.observeAll(), orders.observeAll(), payments.observeAll()) { _, _, _ -> }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountViewModel(c: AppContainer, id: Long) : ViewModel() {
@@ -71,7 +72,7 @@ class AccountViewModel(c: AppContainer, id: Long) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 }
 
-private fun day(time: Long?, pattern: String) = time?.let { SimpleDateFormat(pattern, Locale.ENGLISH).format(Date(it)) }
+private fun day(time: Long?) = time?.let { com.saayu.collection.domain.DisplayDate.day(it) }
 
 private fun methodName(m: PayMethod?) = when (m) {
     PayMethod.UPI -> "UPI"
@@ -96,6 +97,9 @@ fun WholesalerAccountScreen(
     val a = account
     val removed = a?.wholesaler?.isArchived == true
 
+    var reactivate by rememberSaveable { mutableStateOf(false) }
+    if (reactivate && a != null && removed) ReactivateSheet(a.wholesaler.id, a.wholesaler.name, onDismiss = { reactivate = false })
+
     Scaffold(
         topBar = {
             BackTopBar(a?.wholesaler?.name ?: "", onBack) {
@@ -103,6 +107,11 @@ fun WholesalerAccountScreen(
             }
         },
         bottomBar = {
+            if (removed) {
+                Button(onClick = { reactivate = true }, modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Reactivate", fontWeight = FontWeight.SemiBold)
+                }
+            }
             if (a != null && !removed && a.owed > 0) {
                 Button(onClick = onPay, modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("Pay ${Pricing.rupees(a.owed)}", fontWeight = FontWeight.SemiBold)
@@ -119,7 +128,7 @@ fun WholesalerAccountScreen(
             item { Totals(a) }
             item {
                 Text(
-                    if (removed) "Removed wholesaler. It stays listed while it holds your money."
+                    if (removed) "Archived. Its sarees are hidden from the Catalogue and new orders. Orders, payments and credit are unchanged."
                     else "Shown separately. Credit is taken off a payment only when you choose it.",
                     color = Muted, fontSize = 12.sp,
                 )
@@ -214,7 +223,7 @@ private fun SourceCard(row: CreditRow, onOpenOrder: (Long) -> Unit) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Order #${o.id} \u203A", color = Plum, fontWeight = FontWeight.Bold)
-                Text(day(o.cancelledAt, "d MMM yyyy") ?: "Date not recorded", color = Muted, fontSize = 12.sp)
+                Text(day(o.cancelledAt) ?: "Date not recorded", color = Muted, fontSize = 12.sp)
             }
             Text(
                 listOfNotNull(
@@ -273,7 +282,7 @@ private fun HistoryRow(e: CreditEvent, lines: List<OrderPic>, onOpenOrder: (Long
             Column(Modifier.weight(1f)) {
                 Text("$title \u203A", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(sub, color = Muted, fontSize = 12.sp)
-                Text(day(e.date, "d MMM yyyy") ?: "Date not recorded", color = Muted, fontSize = 12.sp)
+                Text(day(e.date) ?: "Date not recorded", color = Muted, fontSize = 12.sp)
             }
             Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
                 Text((if (e.change > 0) "+" else "") + Pricing.rupees(e.change), fontWeight = FontWeight.Bold)

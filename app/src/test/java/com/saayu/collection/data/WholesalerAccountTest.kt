@@ -150,13 +150,16 @@ class WholesalerAccountTest {
         agrees()
     }
 
-    @Test fun aRemovedWholesalerStaysListedOnlyWhileHoldingMoney() = runBlocking {
+    @Test fun anArchivedWholesalerStaysListedWithAndWithoutMoney() = runBlocking {
         val id = order(paithani to 1); sendAndPay(id); money.cancel(id, Money.OUT_OF_STOCK)
         wholesalers.archive(w)
         assertEquals(1000, wholesalers.manageList().single { it.wholesaler.id == w }.credit)
         assertTrue(wholesalers.overview().none { it.wholesaler.id == w })
         money.refundCredit(id, 1000, 1000, PayMethod.UPI)
-        assertTrue(wholesalers.manageList().none { it.wholesaler.id == w })
+        val after = wholesalers.manageList().single { it.wholesaler.id == w }
+        assertTrue(after.wholesaler.isArchived)
+        assertEquals(0, after.credit)
+        assertTrue(wholesalers.overview().none { it.wholesaler.id == w })
     }
 
     @Test fun anotherWholesalersCreditIsNotShown() = runBlocking {

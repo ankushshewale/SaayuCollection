@@ -13,7 +13,7 @@ data class CartLineData(val item: CartItem, val saree: Saree?, val photo: String
     val total: Int get() = item.unitPrice * item.quantity
 }
 
-data class CartData(val lines: List<CartLineData>, val wholesalerId: Long?, val wholesalerName: String) {
+data class CartData(val lines: List<CartLineData>, val wholesalerId: Long?, val wholesalerName: String, val archived: Boolean = false) {
     val total: Int get() = lines.sumOf { it.total }
     val count: Int get() = lines.sumOf { it.item.quantity }
 }
@@ -90,7 +90,7 @@ class OrderService(
         val payments = db.paymentDao().getAll()
         val sarees = db.sareeDao().getAll(0).associateBy { it.id }
         val customers = db.customerDao().getAll().associateBy { it.id }
-        val wholesalers = db.wholesalerDao().getActive().associateBy { it.id }
+        val wholesalers = db.wholesalerDao().getAll().associateBy { it.id }
         val wholesalerOf = sarees.mapValues { it.value.wholesalerId }
         val m = com.saayu.collection.domain.Money.toSettle(db.orderDao().getAll(), payments, wholesalerOf, wholesalerId)
         fun row(o: SareeOrder) = MoneyListRow(
@@ -116,7 +116,8 @@ class OrderService(
             CartLineData(item, byId[item.sareeId], colorPhoto ?: covers[item.sareeId], com.saayu.collection.domain.ItemPic.of(item.colorName, colorPhoto, covers[item.sareeId]).mainOnly)
         }
         val wid = data.firstOrNull()?.saree?.wholesalerId
-        return CartData(data, wid, wid?.let { db.wholesalerDao().get(it)?.name }.orEmpty())
+        val wholesaler = wid?.let { db.wholesalerDao().get(it) }
+        return CartData(data, wid, wholesaler?.name.orEmpty(), wholesaler?.isArchived == true)
     }
 
     /** The colors of a saree with the photo that shows each (its own photo, else the cover). */
@@ -127,7 +128,7 @@ class OrderService(
 
     suspend fun addToCart(sareeId: Long, color: String, quantity: Int, startNew: Boolean = false): AddResult? {
         val s = sarees.get(sareeId) ?: return null
-        if (startNew) { cart.startNew(s, color, quantity); return AddResult.ADDED }
+        if (startNew) return cart.startNew(s, color, quantity)
         return cart.add(s, color, quantity)
     }
 
@@ -155,6 +156,7 @@ class OrderService(
             addressOf.values.any { it !in addresses } -> "Choose the delivery address"
             cartItems.any { it.unitPrice <= 0 } -> "Enter the selling price of every saree"
             sareeMap.values.any { it == null } -> "A saree in your cart was deleted. Remove it and try again."
+            cartItems.any { !sarees.isListed(it.sareeId) } -> "A saree in your cart is from an archived wholesaler. Remove it, or reactivate the wholesaler."
             r.advance.keys.any { it !in dueNow } || dueNow.values.any { it < 0 } -> "The advance is more than the order total. Choose it again."
             r.advance.values.any { use -> use.values.any { it <= 0 } } -> "Enter the advance to use"
             !r.paidConfirmed && dueNow.values.any { it > 0 } -> "Confirm that you received the full payment"

@@ -210,6 +210,21 @@ class SareesApiTest {
         assertEquals(400, call("GET", "/api/status-zip").status)
     }
 
+    @Test fun statusZipKeepsOnlyTheTickedColors() {
+        val a = photoFile(); val b = photoFile()
+        val colors = """[{"name":"Red","hex":"#AA0000","source":"MANUAL","photoPath":"$a"},{"name":"Blue","hex":"#0000AA","source":"MANUAL","photoPath":"$b"}]"""
+        val id = create(code = "C1", photos = listOf(a, b), colors = colors)
+        fun names(query: Map<String, String>): List<String> {
+            val r = call("GET", "/api/status-zip", query = query)
+            val out = mutableListOf<String>()
+            ZipInputStream(ByteArrayInputStream(r.body)).use { z -> generateSequence { z.nextEntry }.forEach { out += it.name } }
+            return out
+        }
+        assertEquals(listOf("C1-2.jpg", "captions.txt"), names(mapOf("ids" to "$id", "colors" to "[\"Blue\"]")))
+        assertEquals(listOf("C1-1.jpg", "C1-2.jpg", "captions.txt"), names(mapOf("ids" to "$id")))
+        assertEquals(400, call("GET", "/api/status-zip", query = mapOf("ids" to "$id", "colors" to "not json")).status)
+    }
+
     @Test fun everyChangeNeedsOurHeaderAndAHomeHost() = runBlocking {
         val noHeader = app.signedIn(HttpRequest("POST", "/api/sarees", emptyMap(), mapOf("host" to "192.168.1.5"), "{}".toByteArray(), "192.168.1.8"))
         assertEquals(403, noHeader.status)

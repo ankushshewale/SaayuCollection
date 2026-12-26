@@ -56,7 +56,7 @@ data class MoneyLists(
 class MoneyViewModel(private val c: AppContainer) : ViewModel() {
     val lists = combine(
         c.orders.observeAll(), c.payments.observeAll(), c.sarees.observe(0), c.customers.observeAll(),
-        combine(c.wholesalers.observeActive(), c.settings.currentWholesalerId) { w, id -> w to id },
+        combine(c.wholesalers.observeAll(), c.settings.currentWholesalerId) { w, id -> w to id },
     ) { orders, payments, sarees, customers, (wholesalers, current) ->
         val byId = sarees.associateBy { it.id }
         val wholesalerOf = sarees.associate { it.id to it.wholesalerId }
