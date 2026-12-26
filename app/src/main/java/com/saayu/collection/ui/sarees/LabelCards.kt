@@ -16,7 +16,8 @@ import java.io.FileOutputStream
 
 /** One photo to turn into a label card. `color` is empty for a photo that has no color. */
 data class CardSpec(
-    val photo: File,
+    /** Null draws a "Photo not available" box: another color's picture is never put in its place. */
+    val photo: File?,
     val name: String,
     val code: String,
     val color: String,
@@ -60,8 +61,9 @@ fun buildLabelCards(context: Context, specs: List<CardSpec>, style: CardStyle, f
     dir.listFiles()?.forEach { it.delete() }
     val stamp = System.currentTimeMillis()
     specs.mapIndexedNotNull { index, spec ->
-        val photo = BitmapFactory.decodeFile(spec.photo.path) ?: return@mapIndexedNotNull null
-        val card = drawCard(photo, spec, style, fields, type) { canvas, picture -> stamper.draw(canvas, picture, logo, spec.photo.path) }
+        val own = spec.photo?.let { BitmapFactory.decodeFile(it.path) }
+        val photo = own ?: noPhoto(type)
+        val card = drawCard(photo, spec, style, fields, type) { canvas, picture -> if (own != null) stamper.draw(canvas, picture, logo, spec.photo!!.path) }
         photo.recycle()
         val out = File(dir, "card_${stamp}_${index + 1}.jpg")
         FileOutputStream(out).use { card.compress(Bitmap.CompressFormat.JPEG, 90, it) }
@@ -81,6 +83,15 @@ fun withLogo(context: Context, files: List<File>, logo: LogoChoice, folder: Stri
     val stamper = LogoStamp(context)
     val stamp = System.currentTimeMillis()
     files.mapIndexed { i, file -> stamper.copy(file, logo, file.path, dir, "photo_${stamp}_${i + 1}", parcel) }
+}
+
+private fun noPhoto(type: CardType): Bitmap {
+    val box = Bitmap.createBitmap(1080, 1080, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(box)
+    canvas.drawColor(CREAM)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GRAY; textSize = 56f; typeface = type.regular; textAlign = Paint.Align.CENTER }
+    canvas.drawText("Photo not available", 540f, 560f, p)
+    return box
 }
 
 private fun drawCard(photo: Bitmap, spec: CardSpec, style: CardStyle, fields: CardFields, type: CardType, stamp: (Canvas, RectF) -> Unit): Bitmap {

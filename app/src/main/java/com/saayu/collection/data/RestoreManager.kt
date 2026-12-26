@@ -60,6 +60,8 @@ class RestoreManager(
     private val context: Context,
     private val db: AppDatabase,
     private val freeBytes: () -> Long = { context.filesDir.usableSpace },
+    /** Told of each safety copy once it has been made and proved, so it is listed (and never counted as a backup). */
+    private val onSafetyCopy: (BackupRecord) -> Unit = {},
 ) {
     private val dbFile: File get() = context.getDatabasePath(BackupManager.DB_NAME)
     private val filesDir: File get() = context.filesDir
@@ -254,6 +256,7 @@ class RestoreManager(
                 val lost = RestoreData.references(::current).keys.filter { it !in missing && it !in written.files }
                 if (lost.isNotEmpty()) throw Stop("The safety backup is not complete.")
                 if (fingerprint() != before) throw Stop("The data changed while it was being saved. Try again.")
+                runCatching { listSafety(destination, written.files, preview) }
                 target = destination
                 safetyFiles = written.files
                 fingerprintAtSafety = before
@@ -267,6 +270,19 @@ class RestoreManager(
     }
 
     private var fingerprintAtSafety = ""
+
+    private fun listSafety(destination: SafetyTarget, files: Map<String, Digest>, preview: RestorePreview) {
+        val sha = BackupVerifier.fingerprint(destination.read())
+        val c = preview.phone
+        fun under(dir: String) = files.keys.count { it.startsWith("$dir/") }
+        onSafetyCopy(
+            BackupRecord(
+                System.currentTimeMillis(), destination.name, destination.id, destination.size(),
+                c.sarees, c.photos, c.suppliers, c.customers, c.orders, c.payments, under(BackupZip.VIDEOS_DIR), under(BackupZip.PARCELS_DIR),
+                verifiedAt = System.currentTimeMillis(), sha256 = sha, media = files.filterKeys { '/' in it }, safety = true,
+            ),
+        )
+    }
 
     private fun verify(destination: SafetyTarget, expected: Map<String, Digest>) {
         val dbCopy = File(swap.work, "readback.db")
@@ -331,7 +347,7 @@ class RestoreManager(
             }
         }
         // Taken from this phone: what the restored data needs and the backup lacks, and what nothing here uses.
-        val named = RestoreData.open(dbNew).use { sql -> RestoreData.references { sql.rawQuery(it, null) } }
+        val named = RestoreData.open(dbNew).use { sql -> RestoreData.references({ sql.rawQuery(it, null) }) }
         val usedNow = RestoreData.references(::current).keys
         val keep = named.filter { (path, size) -> path !in files && usable(path, size) }.keys +
             safetyFiles.keys.filter { '/' in it && it !in files && it !in usedNow && it !in named }

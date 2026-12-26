@@ -363,6 +363,9 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
             return
         }
         _photos.value = _photos.value.toMutableList().also { it[at] = PhotoItem(0, r.path) }
+        // A second swap in the same edit still starts from the saved photo.
+        val from = replaced.entries.firstOrNull { it.value == r.old.path }?.key ?: r.old.path
+        replaced[from] = r.path
         _colors.value = _colors.value.map { if (it.photoPath == r.old.path) it.copy(photoPath = r.path) else it }
         _detected.value = _detected.value.filter { it.photoPath != r.old.path }
         _error.value = null
@@ -374,6 +377,8 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                 found.map { ColorItem(it.color.name, SareeColors.hexString(it.color.hex), ColorSource.SUGGESTED, r.path) }
         }
     }
+
+    private val replaced = mutableMapOf<String, String>()
 
     fun removePhoto(item: PhotoItem) {
         _photos.value = _photos.value - item
@@ -409,6 +414,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
                 notes = f.notes,
                 photoPaths = _photos.value.map { it.path },
                 colors = _colors.value.map { com.saayu.collection.data.ColorDraft(it.name, it.hex, it.source, it.photoPath) },
+                replaced = replaced.toMap(),
                 videos = _videos.value.map { com.saayu.collection.data.VideoDraft(it.path, it.thumbPath, it.durationMs, it.sizeBytes) },
             )
             when (val r = c.sareeService.save(draft)) {
@@ -451,10 +457,11 @@ class SareeDetailViewModel(private val c: AppContainer, private val sareeId: Lon
         combine(
             c.sareeColors.observe(s.id),
             c.appTexts.observe(AppText.TEMPLATE),
-        ) { colors, template ->
+            c.appTexts.observe(AppText.TERMS),
+        ) { colors, template, terms ->
             CustomerMessage.render(
                 CustomerMessage.normalize(template?.value),
-                s.name, s.code, s.sellingPrice, colors.map { it.colorName }.distinct(), "", CustomerMessage.detailsOf(s.notes),
+                s.name, s.code, s.sellingPrice, colors.map { it.colorName }.distinct(), terms?.value.orEmpty(), CustomerMessage.detailsOf(s.notes),
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
@@ -522,7 +529,8 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
                 ?: Saree(wholesalerId = 0, name = "Soft Georgette saree", code = "AB1234", wholesalePrice = 800, margin = 150)
             saree = s
             colors = if (s.id != 0L) c.sareeColors.get(s.id).map { it.colorName }.distinct() else listOf("Navy Blue")
-            _value.value = TextFieldValue(CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value))
+            savedText = CustomerMessage.normalize(c.appTexts.get(AppText.TEMPLATE)?.value)
+            _value.value = TextFieldValue(savedText)
             // Pick up terms edited on the Terms screen while this screen stays open.
             launch {
                 c.appTexts.observe(AppText.TERMS).collect {
@@ -537,17 +545,22 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     private fun refresh() {
         val s = saree ?: return
-        _preview.value = CustomerMessage.render(_value.value.text, s.name, s.code, s.sellingPrice, colors, "", CustomerMessage.detailsOf(s.notes))
+        _preview.value = CustomerMessage.render(_value.value.text, s.name, s.code, s.sellingPrice, colors, terms, CustomerMessage.detailsOf(s.notes))
     }
 
     fun change(v: TextFieldValue) {
         _value.value = v
+        unsaved.value = v.text != savedText
         refresh()
     }
 
     val termsLines = MutableStateFlow(0)
 
     fun termsCount(): Int = terms.lines().count { it.isNotBlank() }
+
+    /** Whether the words differ from what is saved. */
+    val unsaved = MutableStateFlow(false)
+    private var savedText = CustomerMessage.DEFAULT_TEMPLATE
 
     /** Why the last save was refused. */
     val problem = MutableStateFlow<String?>(null)
@@ -559,8 +572,13 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
-            problem.value = c.settingsService.saveTemplate(_value.value.text)
-            if (problem.value == null) onDone()
+            val words = _value.value.text
+            problem.value = c.settingsService.saveTemplate(words)
+            if (problem.value == null) {
+                savedText = words
+                unsaved.value = _value.value.text != words
+                onDone()
+            }
         }
     }
 }

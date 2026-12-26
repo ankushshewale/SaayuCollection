@@ -356,6 +356,7 @@ private fun ImageStrip(images: ComposerImages, fields: CardFields, logo: LogoCho
         }
     }
     if (images.note.isNotEmpty()) Text(images.note, color = Muted, fontSize = 12.sp)
+    if (images.warning.isNotEmpty()) com.saayu.collection.ui.shipping.Message("warn", images.warning)
     big?.let { b ->
         androidx.compose.ui.window.Dialog(onDismissRequest = { big = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black).clickable { big = null }, contentAlignment = Alignment.Center) {

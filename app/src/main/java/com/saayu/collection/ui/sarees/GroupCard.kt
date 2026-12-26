@@ -122,7 +122,7 @@ private fun CardType.drawPhoto(canvas: Canvas, file: File?, box: RectF): RectF? 
     val photo = file?.takeIf { bounds.outWidth > 0 }?.let { BitmapFactory.decodeFile(it.path, BitmapFactory.Options().apply { inSampleSize = sample }) }
     if (photo == null) {
         val p = text(40f, GRAY).apply { textAlign = Paint.Align.CENTER }
-        canvas.drawText("No photo", box.centerX(), box.centerY(), p)
+        canvas.drawText("Photo not available", box.centerX(), box.centerY(), p)
         return null
     }
     val scale = minOf(box.width() / photo.width, box.height() / photo.height)

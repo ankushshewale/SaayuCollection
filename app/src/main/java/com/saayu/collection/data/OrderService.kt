@@ -70,11 +70,10 @@ data class MoneyListData(val advances: List<MoneyListRow>, val credits: List<Mon
 
 /** The lines of one order as pictures: the ordered colour's photo, else the saree's main photo, marked as such. */
 suspend fun AppDatabase.orderPics(orderId: Long): List<OrderPic> = orderItemDao().getForOrder(orderId).map { i ->
-    val colorPhoto = sareeColorDao().get(i.sareeId).firstOrNull { it.colorName == i.colorName && it.photoPath.isNotBlank() }?.photoPath
     val saree = sareeDao().get(i.sareeId)
     OrderPic(
         saree?.name ?: "Saree removed", i.colorName, i.quantity,
-        com.saayu.collection.domain.ItemPic.of(i.colorName, colorPhoto, sareePhotoDao().get(i.sareeId).firstOrNull()?.filePath),
+        com.saayu.collection.domain.ItemPic.of(i.colorName, i.photoPath, sareePhotoDao().get(i.sareeId).firstOrNull()?.filePath),
         saree?.code.orEmpty(),
     )
 }
@@ -118,12 +117,11 @@ class OrderService(
 
     suspend fun cartData(): CartData {
         val lines = cart.items()
-        val colors = db.sareeColorDao().getAll()
         val covers = db.sareePhotoDao().getAll().groupBy { it.sareeId }.mapValues { e -> e.value.minWith(compareBy({ it.sortOrder }, { it.id })).filePath }
         val byId = sarees.getAll(0).associateBy { it.id }
         val data = lines.map { item ->
-            val colorPhoto = colors.firstOrNull { it.sareeId == item.sareeId && it.colorName == item.colorName && it.photoPath.isNotBlank() }?.photoPath
-            CartLineData(item, byId[item.sareeId], colorPhoto ?: covers[item.sareeId], com.saayu.collection.domain.ItemPic.of(item.colorName, colorPhoto, covers[item.sareeId]).mainOnly)
+            val pic = com.saayu.collection.domain.ItemPic.of(item.colorName, item.photoPath, covers[item.sareeId])
+            CartLineData(item, byId[item.sareeId], pic.path, pic.mainOnly)
         }
         val wid = data.firstOrNull()?.saree?.wholesalerId
         val wholesaler = wid?.let { db.wholesalerDao().get(it) }
@@ -205,7 +203,7 @@ class OrderService(
             ).shippedTo(addresses.getValue(addressId), customer)
             val id = orders.insert(order)
             group.forEachIndexed { n, i ->
-                items.insert(OrderItem(orderId = id, sareeId = i.sareeId, colorName = i.colorName, quantity = i.quantity, unitPrice = i.unitPrice, unitWholesalePrice = sareeMap[i.sareeId]?.wholesalePrice ?: 0, discount = shares[n]))
+                items.insert(OrderItem(orderId = id, sareeId = i.sareeId, colorName = i.colorName, quantity = i.quantity, photoPath = i.photoPath, unitPrice = i.unitPrice, unitWholesalePrice = sareeMap[i.sareeId]?.wholesalePrice ?: 0, discount = shares[n]))
             }
             r.advance[addressId].orEmpty().forEach { (source, amount) -> money.useAdvance(source, id, amount) }
             val cash = dueNow.getValue(addressId)
@@ -229,11 +227,10 @@ class OrderService(
         val sareeMap = sarees.getAll(0).associateBy { it.id }
         val covers = db.sareePhotoDao().getAll().groupBy { it.sareeId }.mapValues { e -> e.value.minWith(compareBy({ it.sortOrder }, { it.id })).filePath }
         val lines = db.orderItemDao().getAll().groupBy { it.orderId }
-        val colors = db.sareeColorDao().getAll()
         return orders.getAll().sortedWith(compareByDescending<SareeOrder> { it.orderedAt }.thenByDescending { it.id }).map { o ->
             val r = (received[o.id] ?: 0) - if (o.status == OrderStatus.CANCELLED) 0 else com.saayu.collection.domain.Money.heldAside(o.id, holds)
             val s = sareeMap[o.sareeId]
-            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, lines[o.id].orEmpty(), colors, covers[o.sareeId])
+            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, lines[o.id].orEmpty(), covers[o.sareeId])
             OrderListRow(o, customers[o.customerId]?.name.orEmpty(), s?.name ?: "Saree removed", ((lines[o.id]?.size ?: 1) - 1).coerceAtLeast(0), pic.path, r, OrderRules.state(o, r, now, paidOut[o.id] ?: 0), s?.wholesalerId ?: 0,
                 com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN, holds),
                 com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.OUT, holds),
@@ -249,37 +246,31 @@ class OrderService(
         val paidOut = OrderRules.paidToWholesaler(o, pays)
         val firstSaree = sarees.get(o.sareeId)
         val itemRows = items.getForOrder(id).map { i ->
-            val colorPhoto = db.sareeColorDao().get(i.sareeId).firstOrNull { it.colorName == i.colorName && it.photoPath.isNotBlank() }?.photoPath
-            val pic = com.saayu.collection.domain.ItemPic.of(i.colorName, colorPhoto, db.sareePhotoDao().get(i.sareeId).firstOrNull()?.filePath)
+            val pic = com.saayu.collection.domain.ItemPic.of(i.colorName, i.photoPath, db.sareePhotoDao().get(i.sareeId).firstOrNull()?.filePath)
             OrderItemFull(i, sarees.get(i.sareeId), pic.path, pic.mainOnly)
         }
         return OrderFull(o, db.customerDao().get(o.customerId), firstSaree?.let { db.wholesalerDao().get(it.wholesalerId) }, pays, itemRows, received, paidOut, OrderRules.state(o, received, System.currentTimeMillis(), paidOut),
             if (o.status == OrderStatus.CANCELLED) 0 else com.saayu.collection.domain.Money.heldAside(id, holds))
     }
 
-    // ------------------------------------------------------------------ messages
-
-    /** The message of each saree in the order, then the delivery details, then the terms once, for a customer who decided to order. */
-    suspend fun customerMessage(d: OrderFull, fields: CardFields = CardFields.ORDER_CUSTOMER): String {
-        val template = CustomerMessage.normalize(db.appTextDao().get(AppText.TEMPLATE)?.value)
-        val parts = d.items.mapNotNull { r ->
-            val s = r.saree ?: return@mapNotNull null
-            val colors = db.sareeColorDao().get(s.id).map { it.colorName }.distinct()
-            CustomerMessage.render(template, s.name, s.code, r.item.unitPrice, colors, "", CustomerMessage.detailsOf(s.notes))
-        }
-        if (parts.isEmpty()) return ""
-        val deliver = OrderRules.deliveryLines(d.order.delivery(d.customer), fields)
-        val body = parts.joinToString("\n\n") + if (deliver.isEmpty()) "" else "\n\n*Deliver to*\n" + deliver.joinToString("\n")
-        return CustomerMessage.withTerms(body, db.appTextDao().get(AppText.TERMS)?.value.orEmpty())
+    /** Picks the photo one line shows. Only that link changes, on an order in any state. */
+    suspend fun setItemPhoto(id: Long, itemId: Long, path: String): OrderResult = step(id) { o ->
+        val line = items.getForOrder(o.id).firstOrNull { it.id == itemId } ?: return@step changed
+        if (db.sareePhotoDao().get(line.sareeId).none { it.filePath == path }) return@step OrderResult.Invalid("That photo is not on this saree")
+        items.update(line.copy(photoPath = path))
+        OrderResult.Ok()
     }
 
+    /** What may be paid to the supplier for [order] now. */
+    suspend fun supplierState(order: SareeOrder, paidOut: Int): com.saayu.collection.domain.PayState =
+        com.saayu.collection.domain.SupplierPay.of(
+            order, paidOut, money.applied(order.id),
+            com.saayu.collection.domain.SupplierPay.legacy(db.appTextDao().get(com.saayu.collection.domain.SupplierPay.LEGACY_KEY)?.value),
+        )
+
+    // ------------------------------------------------------------------ messages
+
     private fun lines(d: OrderFull) = d.items.map { OrderRules.Line(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitWholesalePrice) }
-
-    fun wholesalerMessage(d: OrderFull, fields: CardFields = CardFields.ORDER_WHOLESALER): String =
-        OrderRules.wholesalerMessage(lines(d), d.order.delivery(d.customer), fields, ownerMobile())
-
-    fun wholesalerReminder(d: OrderFull, fields: CardFields = CardFields.ORDER_WHOLESALER, sentOn: String? = null): String =
-        OrderRules.wholesalerReminder(lines(d), d.order.delivery(d.customer), fields, ownerMobile(), sentOn)
 
     fun paymentReminder(d: OrderFull): String = OrderRules.reminderMessage(
         d.customer?.name.orEmpty(), d.itemsPhrase, OrderRules.remaining(d.order.sellingPrice, d.received), OrderRules.nextStep(d.order, d.received, d.paidOut),
@@ -287,9 +278,6 @@ class OrderService(
 
     fun shippedMessage(d: OrderFull, courier: String, tracking: String, expected: String): String =
         OrderRules.shippedMessage(d.customer?.name.orEmpty(), d.messageItems, courier, tracking, expected)
-
-    fun claimMessage(d: OrderFull): String =
-        "Hi, there is a problem with an order.\nOrder #${d.order.id}: ${d.itemsShort}\nCustomer: ${d.customer?.name.orEmpty()}\nIssue: ${d.order.issueNote}\nI will share the unboxing video."
 
     // ------------------------------------------------------------------ steps
 
@@ -357,11 +345,14 @@ class OrderService(
 
     suspend fun resolveIssue(id: Long): OrderResult = step(id) { o -> orders.update(o.copy(issueNote = "")); OrderResult.Ok() }
 
-    suspend fun ship(id: Long, courier: String, tracking: String): OrderResult = step(id) { o ->
+    /** [dueSeen] is the unpaid balance the person was shown and chose to ship with; 0 when there was none. */
+    suspend fun ship(id: Long, courier: String, tracking: String, dueSeen: Int = 0): OrderResult = step(id) { o ->
         val c = courier.trim()
         val t = tracking.trim()
         OrderRules.shippingError(c, t)?.let { return@step OrderResult.Invalid(it) }
         if (!OrderRules.canShip(o, payments.totalPaidOut(id))) return@step changed
+        val owing = OrderRules.due(o, money.applied(id))
+        if (owing > 0 && owing != dueSeen) return@step OrderResult.Invalid("${com.saayu.collection.domain.Pricing.rupees(owing)} is still due from the customer. Check and confirm again.")
         val days = sarees.get(o.sareeId)?.let { db.wholesalerDao().get(it.wholesalerId) }?.deliveryDays ?: 6
         val now = System.currentTimeMillis()
         orders.update(o.copy(status = OrderStatus.SHIPPED, courier = c, trackingNumber = t, shippedAt = now, expectedAt = OrderRules.expectedAt(now, days)))
@@ -371,8 +362,9 @@ class OrderService(
     /** Pays the wholesaler what is due on one order: any credit the person chose, and cash for the rest. */
     suspend fun payWholesaler(id: Long, method: PayMethod, note: String, credit: Map<Long, Int> = emptyMap()): OrderResult = step(id) { o ->
         val paidOut = payments.totalPaidOut(id)
-        val due = OrderRules.wholesalerDue(o, paidOut)
-        if (!OrderRules.canPayWholesaler(o, paidOut, money.applied(id)) || due <= 0) return@step changed
+        val state = supplierState(o, paidOut)
+        val due = state.payable
+        if (due <= 0) return@step state.block?.let { OrderResult.Invalid("${it.reason}. Nothing was saved.") } ?: changed
         val used = credit.values.sum()
         if (used > due) return@step OrderResult.Invalid("The credit is more than what is due")
         if (credit.isNotEmpty()) money.checkCredit(money.wholesalerOf(o), credit)?.let { return@step OrderResult.Invalid(it) }

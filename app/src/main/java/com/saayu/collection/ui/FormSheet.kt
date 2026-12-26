@@ -99,7 +99,7 @@ fun ConfirmSheet(title: String, text: String, onDismiss: () -> Unit, confirm: St
             Button(onClick = { if (confirm != null) onConfirm() else onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Text(confirm ?: "OK", fontWeight = FontWeight.SemiBold)
             }
-            if (confirm != null) TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(dismiss) }
+            if (confirm != null && dismiss.isNotEmpty()) TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(dismiss) }
         }
     }
 }

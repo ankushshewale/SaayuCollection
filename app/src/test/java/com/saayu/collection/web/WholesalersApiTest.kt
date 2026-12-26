@@ -51,6 +51,27 @@ class WholesalersApiTest {
         o
     }
 
+    /** Confirmed by the supplier and paid for by the customer, so it may be paid. */
+    private fun ready(order: Long) = order.also {
+        runBlocking {
+            val o = db.orderDao().get(it)!!
+            db.orderDao().update(o.copy(status = OrderStatus.CONFIRMED))
+            db.paymentDao().insert(Payment(orderId = it, direction = PaymentDirection.IN, amount = o.sellingPrice))
+        }
+    }
+
+    @Test fun anOrderThatMayNotBePaidRefusesTheWholeSave() {
+        val w = create()
+        val good = ready(sentOrder(w, 500)); val unconfirmed = sentOrder(w, 300)
+        assertEquals(409, call("POST", "/api/wholesalers/$w/pay", """{"orderIds":[$good,$unconfirmed],"method":"UPI"}""").status)
+        assertEquals(409, call("POST", "/api/wholesalers/$w/pay", """{"orderIds":[$unconfirmed],"method":"UPI"}""").status)
+        val l = obj(call("GET", "/api/wholesalers/$w"))
+        assertEquals(800, l.getInt("totalOwed"))
+        assertEquals(0, l.getJSONArray("history").length())
+        assertEquals(500, l.getJSONObject("totals").getInt("payable"))
+        assertEquals(300, l.getJSONObject("totals").getInt("confirmation"))
+    }
+
     @Test fun createEditAndValidate() {
         assertEquals(400, call("POST", "/api/wholesalers", """{"name":" "}""").status)
         assertEquals(400, call("POST", "/api/wholesalers", """{"name":"A","deliveryDays":0}""").status)
@@ -98,7 +119,7 @@ class WholesalersApiTest {
 
     @Test fun payingSettlesWhatIsOwedOnTheChosenOrdersOnly() {
         val w = create()
-        val a = sentOrder(w, 500); val b = sentOrder(w, 300, paidOut = 100)
+        val a = ready(sentOrder(w, 500)); val b = ready(sentOrder(w, 300, paidOut = 100))
         assertEquals(409, call("POST", "/api/wholesalers/$w/pay", """{"orderIds":[],"method":"UPI"}""").status)
         val r = obj(call("POST", "/api/wholesalers/$w/pay", """{"orderIds":[$a],"method":"CASH"}"""))
         assertEquals(500, r.getInt("paid"))

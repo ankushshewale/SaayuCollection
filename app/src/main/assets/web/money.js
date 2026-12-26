@@ -5,7 +5,7 @@ const REASONS = ['Out of stock', 'Customer cancelled', 'Other'];
 
 /** A saree's thumbnail, a neutral block without a photo, and the number of sarees when more than one. */
 const sareeThumb = (photo, count) => `<span class="sthumbx">${photo ? `<img loading="lazy" src="${photoUrl(photo, 160)}" alt="">` : '<span class="nophoto">No photo</span>'}${count > 1 ? `<b>&times;${count}</b>` : ''}</span>`;
-const mainOnlyNote = i => i.mainOnly ? '<div class="mut" style="font-size:11px">Main photo: none for this color</div>' : '';
+const mainOnlyNote = i => i.mainOnly ? '<div class="mut" style="font-size:11px">Ordered color photo not available. Main photo shown.</div>' : '';
 const sareeLine = i => `<div class="sline">${sareeThumb(i.photo)}<span><b>${esc(i.name)}</b><div class="mut" style="font-size:13px">${i.color ? esc(i.color) + ' ' : ''}&times; ${i.quantity}</div>${mainOnlyNote(i)}</span></div>`;
 
 /**

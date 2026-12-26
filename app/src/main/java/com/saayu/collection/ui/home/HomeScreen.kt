@@ -320,7 +320,7 @@ private fun BackupReminderCard(c: AppContainer, onBackUp: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Back up your data", fontWeight = FontWeight.Bold)
             Text(
-                (if (last == 0L) "Not backed up yet." else "Last backup ${com.saayu.collection.domain.BackupReminder.daysSince(now, last)} days ago.") +
+                (if (last == 0L) "No verified backup yet." else "Last backup ${com.saayu.collection.domain.BackupReminder.daysSince(now, last)} days ago.") +
                     " A file kept only on this phone is lost with the phone.",
                 color = Muted, fontSize = 13.sp,
             )

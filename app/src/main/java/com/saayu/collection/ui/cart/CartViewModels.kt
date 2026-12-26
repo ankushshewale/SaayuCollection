@@ -34,12 +34,12 @@ data class CartLine(val item: CartItem, val saree: Saree?, val cover: String?, v
 
 /** Each line shows the photo of its chosen color, or the saree's cover photo when that color has none. */
 private fun cartLines(c: AppContainer): Flow<List<CartLine>> =
-    combine(c.cart.observe(), c.sarees.observe(0), c.sareePhotos.observeAll(), c.sareeColors.observeAll()) { items, sarees, photos, colors ->
+    combine(c.cart.observe(), c.sarees.observe(0), c.sareePhotos.observeAll()) { items, sarees, photos ->
         val byId = sarees.associateBy { it.id }
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
         items.map { item ->
-            val colorPhoto = colors.firstOrNull { it.sareeId == item.sareeId && it.colorName == item.colorName && it.photoPath.isNotBlank() }?.photoPath
-            CartLine(item, byId[item.sareeId], colorPhoto ?: covers[item.sareeId], com.saayu.collection.domain.ItemPic.of(item.colorName, colorPhoto, covers[item.sareeId]).mainOnly)
+            val pic = com.saayu.collection.domain.ItemPic.of(item.colorName, item.photoPath, covers[item.sareeId])
+            CartLine(item, byId[item.sareeId], pic.path, pic.mainOnly)
         }
     }
 

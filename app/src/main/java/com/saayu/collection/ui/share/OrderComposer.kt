@@ -64,9 +64,17 @@ fun orderCardImages(context: Context, detail: OrderDetail, data: ComposeData, st
             named + if (d == null) emptyList() else deliveryText(f, d.name, d.mobile, d.street, d.taluka, d.district, d.state, d.pincode)
         },
         note = if (group) "Group card: up to $GROUP_CARD_LINES sarees on each, numbered as in the message." else "",
+        warning = missingPhotos(detail).takeIf { it.isNotEmpty() }?.let {
+            "Photo not available for: ${it.joinToString(", ")}. The card shows an empty box. " +
+                "Use \u201CChoose photo\u201D on the order to fix it, or send without it."
+        }.orEmpty(),
         count = if (group) (detail.items.size + GROUP_CARD_LINES - 1) / GROUP_CARD_LINES else detail.items.size,
     )
 }
+
+/** The lines whose ordered color has no photo of its own. */
+private fun missingPhotos(d: OrderDetail) = d.items.filter { it.item.photoPath.isBlank() && (it.item.colorName.isNotBlank() || it.cover == null) }
+    .map { r -> listOfNotNull(r.saree?.name, r.item.colorName.ifBlank { null }?.let { "($it)" }).joinToString(" ") }
 
 private fun to(name: String, number: String) =
     if (number.isBlank()) "No WhatsApp number saved. You choose the chat." else "To $name \u00B7 $number"

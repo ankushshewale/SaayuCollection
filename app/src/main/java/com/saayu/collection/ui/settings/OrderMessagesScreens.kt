@@ -2,7 +2,6 @@ package com.saayu.collection.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -35,13 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saayu.collection.SaayuApp
+import com.saayu.collection.domain.CustomerMessage
+import com.saayu.collection.domain.share.MessageFields
 import com.saayu.collection.domain.share.MessageKind
 import com.saayu.collection.domain.share.Templates
 import com.saayu.collection.ui.BackTopBar
@@ -60,19 +59,22 @@ fun OrderMessagesScreen(onBack: () -> Unit, onOpen: (MessageKind) -> Unit, onPri
     var tab by rememberSaveable { mutableStateOf(0) }
     // Read again each time this page is shown, so "Edited" is current after coming back.
     val edited by produceState(emptySet<MessageKind>()) { value = MessageKind.entries.filter { container.settingsService.message(it).second }.toSet() }
-    Scaffold(topBar = { BackTopBar("Order messages", onBack) }) { padding ->
+    val priceEdited by produceState<Boolean?>(null) { value = container.settingsService.template() != CustomerMessage.DEFAULT_TEMPLATE }
+    val termsEdited by produceState<Boolean?>(null) { value = container.settingsService.terms().isNotBlank() }
+    fun state(changed: Boolean?) = when (changed) { null -> ""; true -> "Edited"; false -> "Default" }
+    Scaffold(topBar = { BackTopBar("Message Templates", onBack) }) { padding ->
         Column(Modifier.padding(padding)) {
             TabRow(selectedTabIndex = tab) {
                 listOf("Customer", "Supplier").forEachIndexed { i, label -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) }) }
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("The app writes these for you. Change one only if you want your own words. Nothing is sent by itself.", color = Muted, fontSize = 13.sp)
-                MessageKind.entries.filter { it.supplier == (tab == 1) }.forEach { kind ->
-                    MessageRow(kind.title, if (kind in edited) "Edited" else "Default") { onOpen(kind) }
-                }
                 if (tab == 0) {
-                    MessageRow("Customer price message", "", onPriceMessage)
-                    MessageRow("Terms and conditions", "", onTerms)
+                    MessageRow("Customer price message", state(priceEdited), onPriceMessage)
+                    MessageRow("Terms and conditions", state(termsEdited), onTerms)
+                }
+                MessageKind.entries.filter { it.supplier == (tab == 1) }.forEach { kind ->
+                    MessageRow(kind.title, state(kind in edited)) { onOpen(kind) }
                 }
             }
         }
@@ -122,14 +124,7 @@ fun OrderMessageScreen(key: String, onBack: () -> Unit) {
         title = kind.title, initial = value, source = value.text,
         onChange = { value = it; error = null }, onDone = { writing = false },
         notice = { current, _ -> Templates.problem(kind, current)?.let { Text(it, color = Red, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) } },
-        extras = { insert ->
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                if (LocalDensity.current.fontScale <= 1.3f) Text("Tap to add at the cursor", color = Muted, fontSize = 12.sp)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    kind.placeholders.forEach { AssistChip(onClick = { insert("{$it}") }, label = { Text("{$it}", color = Plum) }) }
-                }
-            }
-        },
+        extras = { insert -> com.saayu.collection.ui.sarees.FieldChips(MessageFields.list(kind), insert) },
     )
 
     Scaffold(
@@ -163,7 +158,8 @@ fun OrderMessageScreen(key: String, onBack: () -> Unit) {
                 OutlinedButton(onClick = { writing = true }) { Text("Edit words") }
                 TextButton(onClick = { reset = true }, enabled = value.text != kind.default) { Text("Reset to default") }
             }
-            Text("A line is left out when its detail is missing.", color = Muted, fontSize = 13.sp)
+            Templates.notes(kind, value.text).forEach { Text(it, color = Muted, fontSize = 13.sp) }
+            Text("A line is left out when its detail is missing. ${MessageFields.TICKS}", color = Muted, fontSize = 13.sp)
             Text("Preview with a made-up order", color = Muted, fontWeight = FontWeight.SemiBold)
             Surface(
                 shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
@@ -181,11 +177,16 @@ fun OrderMessageScreen(key: String, onBack: () -> Unit) {
             error = null
         }
     }
-    if (leaving) AlertDialog(
-        onDismissRequest = { leaving = false },
+    if (leaving) LeaveDialog(onKeep = { leaving = false }) { leaving = false; onBack() }
+}
+
+@Composable
+fun LeaveDialog(onKeep: () -> Unit, onLeave: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
         title = { Text("Leave without saving?") },
-        confirmButton = { TextButton(onClick = { leaving = false; onBack() }) { Text("Leave") } },
-        dismissButton = { TextButton(onClick = { leaving = false }) { Text("Keep editing") } },
+        confirmButton = { TextButton(onClick = onLeave) { Text("Discard") } },
+        dismissButton = { TextButton(onClick = onKeep) { Text("Keep editing") } },
     )
 }
 

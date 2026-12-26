@@ -39,9 +39,18 @@ class CustomerMessageTest {
         assertEquals("Hello", CustomerMessage.withTerms("Hello", ""))
     }
 
-    @Test fun oldDefaultTemplateIsReplacedButEditedOnesAreKept() {
-        assertEquals(CustomerMessage.DEFAULT_TEMPLATE, CustomerMessage.normalize("Hi! {name} ({code}) is available for {price}.\n\n{terms}"))
+    @Test fun savedWordsAreNeverSwapped() {
+        // The old default is cleared once by the upgrade to database 18, not substituted while reading.
+        assertEquals(CustomerMessage.OLD_DEFAULT_TEMPLATE, CustomerMessage.normalize(CustomerMessage.OLD_DEFAULT_TEMPLATE))
+        assertEquals(CustomerMessage.DEFAULT_TEMPLATE, CustomerMessage.normalize(null))
         assertEquals("My own {name}", CustomerMessage.normalize("My own {name}"))
+    }
+
+    @Test fun termsShowOnceWhereTyped() {
+        fun render(template: String, terms: String) = CustomerMessage.render(template, "Silk", "S1", 600, emptyList(), terms)
+        assertEquals("Silk\nNo returns.\nBye", render("{name}\n{terms}\nBye{terms}", "No returns."))
+        assertEquals("Silk\nBye", render("{name}\n{TERMS}\nBye", ""))
+        assertEquals("Silk", render("{name}", "No returns."))
     }
 
     @Test fun detailsLeaveOutPriceLines() {

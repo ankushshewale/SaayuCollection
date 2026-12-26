@@ -41,7 +41,7 @@ class OrdersApiTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = InMemoryDatabaseTest.newDb()
         val service = OrderService(db, CartStore(db.cartDao(), db.sareeDao())) { "9000000000" }
-        app = WebApp({ null }, handlers = listOf(OrdersApi(service, PhotoStore(context))))
+        app = WebApp({ null }, handlers = listOf(OrdersApi(service, PhotoStore(context)), ComposeApi(com.saayu.collection.data.ComposeService(db, service) { "9000000000" })))
         w1 = db.wholesalerDao().insert(Wholesaler(name = "Mauli", whatsappNumber = "9811111111", deliveryDays = 5))
         w2 = db.wholesalerDao().insert(Wholesaler(name = "Rani"))
         s1 = db.sareeDao().insert(Saree(wholesalerId = w1, name = "Silk", code = "S1", wholesalePrice = 500, margin = 100))
@@ -73,6 +73,9 @@ class OrdersApiTest {
         assertEquals(String(r.body), 200, r.status)
         return obj(r).getJSONArray("ids").getLong(0)
     }
+
+    /** A message as the laptop's composer writes it, the only way the page gets one. */
+    private fun composed(kind: String, id: Long) = obj(call("POST", "/api/compose", """{"kind":"$kind","order":$id}"""))
 
     private fun post(id: Long, action: String, body: String = "{}") = call("POST", "/api/orders/$id/$action", body)
 
@@ -137,11 +140,12 @@ class OrdersApiTest {
         assertEquals(1200, d.getInt("price"))
         assertEquals(1000, d.getInt("wholesalePrice"))
         assertEquals(1200, d.getInt("received"))
-        assertTrue(d.getString("wholesalerMessage").contains("Silk"))
-        assertTrue(d.getString("wholesalerMessage").contains("Color: Red"))
-        assertTrue(d.getString("wholesalerMessage").contains("Qty: 2"))
-        assertTrue(d.getString("wholesalerLink").startsWith("https://wa.me/919811111111"))
-        assertTrue(d.getString("customerMessage").contains("Silk"))
+        val toSupplier = composed("wholesalerOrder", id)
+        assertTrue(toSupplier.getString("text").contains("Silk"))
+        assertTrue(toSupplier.getString("text").contains("Color: Red"))
+        assertTrue(toSupplier.getString("text").contains("Qty: 2"))
+        assertEquals("919811111111", toSupplier.getString("wa"))
+        assertTrue(composed("orderDetails", id).getString("text").contains("Silk"))
         assertTrue(d.getBoolean("canSend"))
         // too early
         assertEquals(409, post(id, "delivered").status)
@@ -169,6 +173,9 @@ class OrdersApiTest {
         assertEquals(400, post(id, "ship", """{"courier":"","tracking":"X1"}""").status)
         assertEquals(400, post(id, "ship", """{"courier":"DTDC","tracking":" "}""").status)
         assertEquals(200, post(id, "ship", """{"courier":"DTDC","tracking":"X1"}""").status)
+        val shipped = composed("shipped", id).getString("text")
+        assertTrue(shipped.contains("DTDC"))
+        assertTrue(shipped.contains("X1"))
         d = obj(call("GET", "/api/orders/$id"))
         assertEquals("SHIPPED", d.getString("state"))
         assertFalse(d.isNull("expectedAt"))
@@ -182,7 +189,7 @@ class OrdersApiTest {
         assertEquals(200, post(id, "issue", """{"note":"Torn border"}""").status)
         d = obj(call("GET", "/api/orders/$id"))
         assertEquals("ISSUE", d.getString("state"))
-        assertTrue(d.getString("claimMessage").contains("Torn border"))
+        assertTrue(composed("claim", id).getString("text").contains("Torn border"))
         assertEquals(200, post(id, "resolve").status)
         assertEquals("DELIVERED", obj(call("GET", "/api/orders/$id")).getString("state"))
     }
@@ -196,7 +203,7 @@ class OrdersApiTest {
         assertEquals(200, d.getInt("remaining"))
         assertFalse(d.getBoolean("canSend"))
         assertEquals(409, post(id, "sent").status)
-        assertTrue(!d.isNull("reminderLink"))
+        assertTrue(composed("paymentReminder", id).getString("wa").isNotEmpty())
         assertEquals(400, post(id, "payment", """{"amount":0}""").status)
         assertEquals(400, post(id, "payment", """{"amount":500}""").status)
         assertEquals(200, post(id, "payment", """{"amount":200,"method":"CASH","note":"hand"}""").status)
@@ -223,11 +230,8 @@ class OrdersApiTest {
         assertEquals("Asha Patil", row.getString("customerName"))
     }
 
-    @Test fun shippedMessageAndPhotoZip() {
+    @Test fun photoZip() {
         val id = placeOne()
-        val m = obj(call("GET", "/api/orders/$id/shipped-message", query = mapOf("courier" to "DTDC", "tracking" to "T9")))
-        assertTrue(m.getString("text").contains("DTDC"))
-        assertTrue(m.getString("text").contains("T9"))
         val z = call("GET", "/api/orders/$id/photos-zip")
         assertEquals(200, z.status)
         assertEquals("application/zip", z.contentType)

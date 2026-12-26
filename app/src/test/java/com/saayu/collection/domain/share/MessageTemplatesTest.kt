@@ -32,9 +32,11 @@ class MessageTemplatesTest {
         val kind = MessageKind.PAYMENT_REMINDER
         assertEquals("{nmae} is not a placeholder. Did you mean {name}?", Templates.problem("Hi {nmae}", listOf("name", "price")))
         assertTrue(Templates.problem(kind, "Hi {cost}: {balance}")!!.startsWith("{cost} is not a placeholder."))
-        assertEquals("This message must include {balance}.", Templates.problem(kind, "Please pay."))
+        assertNull(Templates.problem(kind, "Please pay."))
         assertTrue(Templates.problem(kind, "  ") != null)
-        assertTrue(Templates.problem(MessageKind.ADVANCE_HELD, "Refund of {advance}") != null)
+        // A remark, never a refusal.
+        assertNull(Templates.problem(MessageKind.ADVANCE_HELD, "Refund of {advance}"))
+        assertEquals(1, Templates.notes(MessageKind.ADVANCE_HELD, "Refund of {advance}").size)
     }
 
     @Test fun aPlaceholderWithOneBracketIsRefused() {
@@ -59,6 +61,36 @@ class MessageTemplatesTest {
             else listOf("items_with_cost", "credit_sentence", "my_mobile", "supplier", "cost")
             assertEquals(k.name, emptyList<String>(), k.placeholders.filter { it in barred })
         }
+    }
+
+    @Test fun nothingIsCompulsory() = MessageKind.entries.forEach {
+        assertNull(it.name, Templates.problem(it, "Hello."))
+        assertEquals(it.name, "Hello.", write(it, "Hello.").trim())
+    }
+
+    /** The picker offers what the app can fill: every detail saves alone and renders from sample data. */
+    @Test fun everyOfferedDetailSavesAndIsFilled() = MessageKind.entries.forEach { k ->
+        assertEquals(k.name, k.placeholders, MessageFields.list(k).map { it.token })
+        k.placeholders.forEach { token ->
+            assertNull("${k.name} $token", Templates.problem(k, "{$token}"))
+            val out = write(k, "Here {$token}")
+            assertFalse("${k.name} $token: $out", out.contains("{"))
+        }
+    }
+
+    @Test fun theMissingDetailsAreNowOffered() {
+        MessageKind.entries.filter { !it.supplier }.forEach { k ->
+            assertEquals(k.name, emptyList<String>(), listOf("customer", "order_no").filter { it !in k.placeholders })
+            if (k != MessageKind.ORDER_CARDS) assertTrue(k.name, "greeting" in k.placeholders)
+        }
+        assertTrue("greeting" in MessageKind.ORDER_CARDS.placeholders)
+        assertTrue("terms" in MessageFields.price().map { it.token })
+    }
+
+    @Test fun aTickWithNoPlaceInTheWordsIsSwitchedOff() {
+        val input = MessageSamples.input(MessageKind.PAYMENT_REMINDER, "Please pay {balance}.", terms, priceTemplate)
+        val ticks = ComposeText.ticks(ComposeKind.PAYMENT_REMINDER, Audience.CUSTOMER, input)
+        assertEquals(ComposeText.NOT_IN_WORDS, ticks.first { it.key == "totals" }.disabled)
     }
 
     @Test fun aReceiptNeedsItsPaymentAndARefundConfirmationARefund() {

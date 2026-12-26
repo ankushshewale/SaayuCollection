@@ -54,6 +54,7 @@ class ShippingApiTest {
             ),
         )
         db.paymentDao().insert(Payment(orderId = order, direction = PaymentDirection.OUT, amount = 500))
+        db.paymentDao().insert(Payment(orderId = order, direction = PaymentDirection.IN, amount = 600))
         Unit
     }
 

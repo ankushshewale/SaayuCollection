@@ -67,6 +67,21 @@ interface SareeDao {
     @Query("SELECT saree.* FROM saree JOIN wholesaler ON wholesaler.id = saree.wholesalerId WHERE wholesaler.isArchived = 0 AND (:wholesalerId = 0 OR saree.wholesalerId = :wholesalerId) ORDER BY saree.createdAt DESC")
     suspend fun getListed(wholesalerId: Long): List<Saree>
 
+    /** The photo of a color as it is named now. */
+    @Query("SELECT photoPath FROM saree_color WHERE sareeId = :sareeId AND colorName = :color AND photoPath != '' ORDER BY id LIMIT 1")
+    suspend fun colorPhoto(sareeId: Long, color: String): String?
+
+    /** Whether an order or cart line shows this file, so it must stay even when the saree drops it. */
+    @Query("SELECT EXISTS(SELECT 1 FROM order_item WHERE photoPath = :path) OR EXISTS(SELECT 1 FROM cart_item WHERE photoPath = :path)")
+    suspend fun linesShow(path: String): Boolean
+
+    /** A replaced photo: the lines follow the new file. */
+    @Query("UPDATE order_item SET photoPath = :toPath WHERE sareeId = :sareeId AND photoPath = :fromPath")
+    suspend fun moveOrderPhoto(sareeId: Long, fromPath: String, toPath: String)
+
+    @Query("UPDATE cart_item SET photoPath = :toPath WHERE sareeId = :sareeId AND photoPath = :fromPath")
+    suspend fun moveCartPhoto(sareeId: Long, fromPath: String, toPath: String)
+
     /** False also for a saree that is gone. */
     @Query("SELECT EXISTS(SELECT 1 FROM saree JOIN wholesaler ON wholesaler.id = saree.wholesalerId WHERE saree.id = :id AND wholesaler.isArchived = 0)")
     suspend fun isListed(id: Long): Boolean

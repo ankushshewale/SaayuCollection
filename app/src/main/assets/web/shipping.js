@@ -175,16 +175,20 @@ page('parcels', {
     const confirmParcel = p => {
       // What was on screen is what is sent: a change since then is refused by the phone.
       const picks = picksOf(p).map(ready), rev = p.rev, check = b.check;
+      const owing = picks.filter(o => o.price > o.received);
       const m = modal(`<h2 class="h3">Mark ${picks.length > 1 ? 'orders ' + picks.map(o => '#' + o.id).join(' and ') : 'order #' + picks[0].id} as shipped?</h2>
         <div class="sflex">${p.photos.map(i => `<img class="sthumb" src="${shipUrl(i, 160)}" alt="Parcel photo">`).join('')}<span class="mut">The original photo is saved with the order.</span></div>
         ${check.warnings.map(w => shipMsg(w.level, w.text)).join('') || shipMsg('ok', 'No warnings')}${picks.map(o => facts(p, o)).join('')}
-        <p class="mut">No message is sent to the customer.</p><div class="row-end"><button class="btnq" data-x>Back</button><button class="btn" data-ok>Confirm and mark shipped</button></div>`, { width: 520 });
+        ${owing.map(o => shipMsg('warn', `Order #${o.id}: ${rupees(o.price - o.received)} still due from the customer (total ${rupees(o.price)}, received ${rupees(o.received)})`)).join('')}
+        <p class="mut">No message is sent to the customer.</p><div class="row-end">${owing.length
+          ? '<button class="btnq" data-ok>Ship anyway</button><button class="btn" data-x>Don\'t ship</button>'
+          : '<button class="btnq" data-x>Back</button><button class="btn" data-ok>Confirm and mark shipped</button>'}</div>`, { width: 520 });
       m.el.querySelector('[data-x]').onclick = m.close;
       const ok = m.el.querySelector('[data-ok]');
       ok.onclick = async () => {
         ok.disabled = true;
         try {
-          await shipPost(`parcel/${p.id}/confirm`, { rev, picks: picks.map(o => ({ id: o.id, key: o.key })) });
+          await shipPost(`parcel/${p.id}/confirm`, { rev, picks: picks.map(o => ({ id: o.id, key: o.key, due: Math.max(0, o.price - o.received) })) });
         } catch (e) {
           m.el.innerHTML = `${shipMsg('bad', `Not saved. ${e.message} The photo is still in the Shipping Inbox and nothing was changed.`)}<div class="row-end"><button class="btn" data-x>OK</button></div>`;
           m.el.querySelector('[data-x]').onclick = m.close;

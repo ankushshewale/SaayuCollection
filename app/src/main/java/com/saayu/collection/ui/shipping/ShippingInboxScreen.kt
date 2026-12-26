@@ -327,17 +327,24 @@ private fun ReviewPage(vm: ParcelsViewModel, board: ShippingBoard, p: PendingPar
     if (reviewing != null && reviewing.parcelId == p.parcel.id) {
         val ids = reviewing.picks.map { it.orderId }
         val warnings = board.warnings(p, ids).joinToString("\n") { "\u26A0 ${it.second}" }
+        val unpaid = reviewing.picks.filter { it.due > 0 }.mapNotNull { pick -> board.order(pick.orderId)?.let { o ->
+            "#${o.id} ${o.name}: ${com.saayu.collection.domain.Pricing.rupees(pick.due)} still due from the customer (total ${com.saayu.collection.domain.Pricing.rupees(o.price)}, received ${com.saayu.collection.domain.Pricing.rupees(o.received)})"
+        } }.joinToString("\n")
         ConfirmSheet(
             title = "Mark ${ids.joinToString(" and ") { "order #$it" }} as shipped?",
-            text = listOf(
+            text = listOfNotNull(
+                unpaid.ifEmpty { null },
                 "${p.parcel.courier} \u00B7 ${p.parcel.docket}",
                 ids.mapNotNull { board.order(it) }.joinToString("\n") { "#${it.id} ${it.name}: ${it.items}" },
                 warnings.ifEmpty { "No warnings." },
                 "The original photo is saved with the order. No message is sent to the customer.",
             ).joinToString("\n\n"),
-            confirm = "Confirm and mark shipped",
-            onConfirm = vm::confirm,
+            // With money still due the safe choice is the big button.
+            confirm = if (unpaid.isEmpty()) "Confirm and mark shipped" else "Don't ship",
+            onConfirm = if (unpaid.isEmpty()) vm::confirm else vm::cancelConfirm,
             onDismiss = vm::cancelConfirm,
+            dismiss = if (unpaid.isEmpty()) "Cancel" else "",
+            extra = { if (unpaid.isNotEmpty()) androidx.compose.material3.OutlinedButton(onClick = vm::confirm, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Ship anyway") } },
         )
     }
 }

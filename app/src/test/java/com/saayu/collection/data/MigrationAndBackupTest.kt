@@ -293,4 +293,75 @@ class MigrationAndBackupTest {
         db.close()
         assertEquals(before, counts(file).filterKeys { it != "advance_hold" })
     }
+
+    private fun row(sql: SQLiteDatabase, table: String, vararg given: Pair<String, Any>) {
+        val values = android.content.ContentValues()
+        sql.rawQuery("PRAGMA table_info(`$table`)", null).use { c ->
+            while (c.moveToNext()) if (c.getInt(3) == 1 && c.getInt(5) == 0 && c.isNull(4)) {
+                if (c.getString(2) == "INTEGER") values.put(c.getString(1), 0) else values.put(c.getString(1), "")
+            }
+        }
+        given.forEach { (k, v) -> if (v is Int) values.put(k, v) else values.put(k, v.toString()) }
+        sql.insertOrThrow(table, null, values)
+    }
+
+    /** Every value of every table, so an upgrade can be shown to change nothing but what it says. */
+    @Test fun ordersAlreadyShippedWithMoneyOwedAreListedOnce() = runBlocking {
+        val file = context.getDatabasePath(BackupManager.DB_NAME)
+        createVersion(17, file)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            fun order(id: Int, status: String, sent: Long?) = row(sql, "orders", "id" to id, "status" to status, "paymentMode" to "FULL", "wholesalePrice" to 500, *listOfNotNull(sent?.let { "sentToWholesalerAt" to it }).toTypedArray())
+            order(1, "SHIPPED", 5); order(2, "DELIVERED", 5); order(3, "SHIPPED", 5); order(4, "CONFIRMED", 5); order(5, "SHIPPED", null)
+            row(sql, "payment", "id" to 1, "orderId" to 2, "direction" to "OUT", "amount" to 200)
+            row(sql, "payment", "id" to 2, "orderId" to 3, "direction" to "OUT", "amount" to 500)
+        }
+        val before = contents(file, emptySet())
+        openApp().let { it.openHelper.writableDatabase; it.close() }
+        val db = openApp()
+        assertEquals(mapOf(1L to 500, 2L to 300), com.saayu.collection.domain.SupplierPay.legacy(db.appTextDao().get("supplier_legacy")?.value))
+        db.close()
+        assertEquals(before["payment"]!!.size, contents(file, emptySet())["payment"]!!.size)
+    }
+
+    private fun contents(file: File, without: Set<String>): Map<String, List<String>> = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { sql ->
+        val tables = sql.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('android_metadata', 'room_master_table')", null)
+            .use { c -> generateSequence { if (c.moveToNext()) c.getString(0) else null }.toList() }
+        tables.associateWith { t ->
+            sql.rawQuery("SELECT * FROM `$t` ORDER BY rowid", null).use { c ->
+                generateSequence { if (c.moveToNext()) c.columnNames.indices.filter { c.columnNames[it] !in without }.joinToString("|") { "${c.columnNames[it]}=${c.getString(it)}" } else null }.toList()
+            }
+        }
+    }
+
+    @Test fun version17LinesKeepThePhotoOfAnUnambiguousColorOnly() = runBlocking {
+        val file = context.getDatabasePath(BackupManager.DB_NAME)
+        createVersion(17, file)
+        val oldDefault = com.saayu.collection.domain.CustomerMessage.OLD_DEFAULT_TEMPLATE
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            row(sql, "customer", "id" to 1, "name" to "Demo Customer")
+            row(sql, "orders", "id" to 3, "customerId" to 1, "sareeId" to 7, "status" to "CONFIRMED", "paymentMode" to "FULL")
+            fun color(name: String, photo: String) = row(sql, "saree_color", "sareeId" to 7, "colorName" to name, "photoPath" to photo, "source" to "MANUAL")
+            color("Maroon", "photos/a.jpg")
+            color("Green", "photos/b.jpg")
+            color("Green", "photos/c.jpg")
+            color("Blue", "")
+            color("Teal", "photos/d.jpg")
+            color("Teal", "photos/d.jpg")
+            listOf("Maroon", "Green", "Blue", "maroon", "", "Gone", "Teal").forEachIndexed { i, c ->
+                row(sql, "order_item", "id" to i + 1, "orderId" to 3, "sareeId" to 7, "colorName" to c, "quantity" to 1, "unitPrice" to 999)
+            }
+            row(sql, "cart_item", "id" to 1, "sareeId" to 7, "colorName" to "Maroon", "quantity" to 2, "unitPrice" to 999)
+            sql.execSQL("INSERT INTO app_text (key, value) VALUES ('template', ?)", arrayOf<Any>(oldDefault))
+            sql.execSQL("INSERT INTO app_text (key, value) VALUES ('terms', 'No returns')")
+        }
+        val before = contents(file, setOf("photoPath"))
+        val db = openApp()
+        assertEquals(listOf("photos/a.jpg", "", "", "", "", "", "photos/d.jpg"), db.orderItemDao().getForOrder(3).map { it.photoPath })
+        assertEquals("photos/a.jpg", db.cartDao().getAll().single().photoPath)
+        db.close()
+        val after = contents(file, setOf("photoPath"))
+        // Only the old built-in message is cleared; it was already read as the app's own.
+        assertEquals(before - "app_text", after - "app_text")
+        assertEquals(listOf("key=supplier_legacy|value=", "key=template|value=", "key=terms|value=No returns").sorted(), after.getValue("app_text").sorted())
+    }
 }

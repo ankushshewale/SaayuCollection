@@ -205,8 +205,14 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
     var editing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(onboarding) }
     var writing by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
+    var leaving by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val unsaved by vm.unsaved.collectAsStateWithLifecycle()
+    fun back() { if (unsaved) leaving = true else onBack() }
+    androidx.activity.compose.BackHandler(enabled = unsaved && !onboarding) { leaving = true }
+    if (leaving) com.saayu.collection.ui.settings.LeaveDialog(onKeep = { leaving = false }) { leaving = false; onBack() }
+
     Scaffold(
-        topBar = { BackTopBar("Terms and conditions", if (onboarding) null else onBack) },
+        topBar = { BackTopBar("Terms and conditions", if (onboarding) null else ::back) },
         bottomBar = {
             Column(
                 Modifier

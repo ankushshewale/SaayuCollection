@@ -65,10 +65,9 @@ class CustomerService(private val db: AppDatabase) {
         val sareeMap = db.sareeDao().getAll(0).associateBy { it.id }
         val covers = db.sareePhotoDao().getAll().groupBy { it.sareeId }.mapValues { e -> e.value.minWith(compareBy({ it.sortOrder }, { it.id })).filePath }
         val lines = db.orderItemDao().getAll()
-        val colors = db.sareeColorDao().getAll()
         val rows = orders.getAll().filter { it.customerId == id }.sortedWith(compareByDescending<SareeOrder> { it.orderedAt }.thenByDescending { it.id }).map { o ->
             val r = OrderRules.received(o, pays, holds)
-            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, lines, colors, covers[o.sareeId])
+            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, lines, covers[o.sareeId])
             CustomerOrderRow(o, sareeMap[o.sareeId]?.name ?: "Saree removed", pic.path, r, OrderRules.state(o, r, now),
                 com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN, holds), pic.mainOnly)
         }

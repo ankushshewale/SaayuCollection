@@ -94,3 +94,33 @@ Remaining limitations:
 - Restore abort cases checked by unit tests only (`RestoreSafetyTest`), not by hand: killed mid-swap, full storage, data changed after the safety backup.
 - The restore preview's loss warning names orders, payments and sarees; a customer added after the backup shows only in the counts table.
 - Unchanged by decision: the pre-restore safety copy has no password.
+
+## Phone install (2026-12-26 18:57)
+Installed on Saayu's phone in place as 0.3.0 (database 15 to 17). Starts without a crash. Not yet tried there by hand.
+
+## Backup, suppliers, templates and order photos (2026-12-26, on the phone since 21:49, not committed)
+`BACKUP_SUPPLIERS_MESSAGES_PLAN.md`, all phases. Database 18: `photoPath` on order and cart lines, and a one-time list of orders already shipped with supplier money owed (`supplier_legacy` in `app_text`). A 17 build cannot open upgraded data.
+
+Checked on the `SaayuDemo` emulator (demo data only):
+- In-place upgrade from the previous demo build (database 17): integrity ok, no foreign key errors, orders, payments, lines (old columns), sarees, photos, colors, customers and suppliers byte-identical; the ambiguous line stayed without a photo; the old shipped debt was listed.
+- Choose photo, Suppliers totals, shipping with money due, backup written and read back, card warning for a missing color photo.
+- 320 dp with large text and three-button navigation: Suppliers, mobile number sheet with keyboard, Backup and reminder sheet, templates, editor with keyboard, field picker, unsaved-changes prompt, Unused photos and Trash footer (three made-up files moved to Trash).
+- Laptop pages against a temporary plain-HTTP server on 127.0.0.1 with demo data (removed afterwards): Home, Suppliers, pay page, order photo choice, ship warning, Message Templates, settings backup card text.
+
+Found and fixed during the checks: a backup changed by another app still showed Verified (the phone listing was stale; files on the phone are now asked directly); the Trash footer buttons touched.
+
+Not done or not tried:
+- A cloud (Drive) backup file not tried.
+- "Not now" for the backup folder is forgotten when the app restarts.
+- With large text the message editor's title is cut to "Message te…".
+- Backups made before this show "Not checked" until checked, so Last verified backup is empty at first.
+- Real phone, real WhatsApp, HTTPS laptop view and Safari not tried. A real install needs a fresh verified backup with videos and separate approval.
+
+### Acceptance checks closed afterwards (2026-12-26, demo data)
+- `UnusedFooterTest` (3 cases, 48dp navigation bar, narrow with large text and normal): buttons above the bar, not touching, big enough. All three fail with the inset padding removed. The footer is now its own composable (`UnusedFooter`), unchanged in behaviour; `ui-test-junit4` added for tests only.
+- Emulator: chose a disposable folder (`Download/saayu-demo-disposable`), backup saved into it; deleting the only verified copy refused; a file outside the folder offers only Remove from list; Keep the file keeps it; Delete file removed exactly that one file.
+- Laptop page (temporary 127.0.0.1 server): Download a backup clicked, all parts fetched, completion accepted; "Last laptop download ... Not verified by the phone" set while "Last verified backup on the phone" (made-up 20 Dec 2026) stayed. The browser's save dialog was completed by the user, who reports the saved ZIP intact (145,729 bytes).
+- Final run after these checks: 576 tests in each of debug, demo, phone and release, none failed or skipped; debug, demo and phone builds succeed.
+
+### Phone install (2026-12-26 21:49)
+OnePlus CPH2401, in place with the same signing key. Backup taken just before (708,287,871 bytes, SHA-256 9e3892d5db683d0b2000281b89265d0d48f9bb9dd7bc7811f4760198edcb538b): manifest and every file hash match, database 17 integrity ok, 75 of 75 videos. Installed APK SHA-256 starts 406b9807. Starts without a crash. Not tried by hand; earlier backups show "Not checked" until checked.

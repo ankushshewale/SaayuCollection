@@ -162,6 +162,7 @@ class SareesApi(
             status = runCatching { SareeStatus.valueOf(b.optString("status", "NOT_POSTED")) }.getOrDefault(SareeStatus.NOT_POSTED),
             notes = b.optString("notes", ""),
             photoPaths = (0 until paths.length()).map { paths.getString(it) },
+            replaced = b.optJSONObject("replaced")?.let { r -> r.keys().asSequence().associateWith { r.getString(it) } }.orEmpty(),
             colors = (0 until colors.length()).map {
                 val c = colors.getJSONObject(it)
                 val typed = c.getString("name").trim()

@@ -138,17 +138,27 @@ class TermsViewModel(private val c: AppContainer, @Suppress("unused") private va
     private val _text = MutableStateFlow("")
     val text: StateFlow<String> = _text.asStateFlow()
 
+    /** Whether the words differ from what is saved. */
+    val unsaved = MutableStateFlow(false)
+    private var savedText = ""
+
     init {
-        viewModelScope.launch { _text.value = c.appTexts.get(com.saayu.collection.data.AppText.TERMS)?.value.orEmpty() }
+        viewModelScope.launch {
+            savedText = c.appTexts.get(com.saayu.collection.data.AppText.TERMS)?.value.orEmpty()
+            _text.value = savedText
+        }
     }
 
     fun change(value: String) {
         _text.value = value
+        unsaved.value = value.trim() != savedText.trim()
     }
 
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
             c.settingsService.saveTerms(_text.value)
+            savedText = _text.value
+            unsaved.value = false
             onDone()
         }
     }

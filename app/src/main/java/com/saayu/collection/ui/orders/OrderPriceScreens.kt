@@ -166,14 +166,14 @@ fun PayWholesalerOrderScreen(orderId: Long, onBack: () -> Unit) {
     val credit by vm.credit.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val detail = d
-    val due = detail?.let { OrderRules.wholesalerDue(it.order, it.paidToWholesaler) } ?: 0
+    val due = detail?.supplier?.payable ?: 0
     val cash = (due - credit.values.sum()).coerceAtLeast(0)
 
     Scaffold(
         topBar = { BackTopBar("Pay supplier", onBack) },
         bottomBar = {
             BottomActions {
-                Button(onClick = { vm.save(onBack) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Button(onClick = { vm.save(onBack) }, enabled = due > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(if (cash == 0 && due > 0) "Use credit of ${Pricing.rupees(due)}" else "Save payment of ${Pricing.rupees(cash)}", fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -195,6 +195,7 @@ fun PayWholesalerOrderScreen(orderId: Long, onBack: () -> Unit) {
                     Text(Pricing.rupees(due), fontWeight = FontWeight.Bold, fontSize = 26.sp, color = PlumDark)
                 }
             }
+            detail.supplier.block?.let { Text(it.reason, fontWeight = FontWeight.Bold) }
             Text("The amount is the price the supplier confirmed. Use Edit prices on the order if it has changed.", color = Muted, fontSize = 13.sp)
             com.saayu.collection.ui.money.UseBalanceCard("credit", sources, credit, due, vm::setCredit)
             if (credit.isNotEmpty()) Text("Cash to pay: ${Pricing.rupees(cash)}", fontWeight = FontWeight.Bold)

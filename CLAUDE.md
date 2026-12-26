@@ -165,8 +165,17 @@ Marathi (checked 2026-12-26 in real Android exports: PNG, PDF, separate and grou
 ## Install of 2026-12-26 11:59 (Saayu's phone)
 The combined `phone` build, in place (no schema change, same signing key): wholesaler name in the Catalogue, one date format, Replace Photo, Saree Inbox videos, card and invoice lettering and wrapping. It starts without a crash; not yet tried by hand there. The app before it is `~/SaayuBackups/rollback-2026-12-26/app-before.apk`.
 
-## Corrections plan (built 2026-12-26, NOT on the phone)
-Safe restore with a mandatory safety backup, Supplier wording and Delete supplier, editable order messages, order discount, part payment, password-protected `.saayu` backups. Read `docs/CORRECTIONS_PROGRESS.md` first. Database is 17 (16 discount and held advance, 17 part payment): a version 15 build cannot open upgraded data, so take a backup before any phone install.
+## Corrections plan (built 2026-12-26, on the phone since 2026-12-26 18:57)
+Safe restore with a mandatory safety backup, Supplier wording and Delete supplier, editable order messages, order discount, part payment, password-protected `.saayu` backups. Read `docs/CORRECTIONS_PROGRESS.md` first. Database is 17 (16 discount and held advance, 17 part payment): a version 15 build cannot open upgraded data.
+
+## Install of 2026-12-26 18:57 (Saayu's phone)
+Version 0.3.0 (versionCode 3), in place, database 15 to 17. Starts without a crash; suppliers and photo count match the backup taken just before; not yet tried by hand. The old app and that backup are in `~/SaayuBackups/rollback-2026-12-26-b/`. The backup has no videos ("include videos" is off), so going back would need an uninstall and would lose the 75 videos on the phone: fix forward instead.
+
+## Backup, suppliers, templates, order photos (built 2026-12-26, on the phone since 2026-12-26 21:49)
+Plan `docs/BACKUP_SUPPLIERS_MESSAGES_PLAN.md`, results at the end of `docs/CORRECTIONS_PROGRESS.md`. Database 18. Rules that must stay: a backup counts as Last verified only after it was read back and while unchanged (a laptop download never counts); an order line keeps its own photo and cards never substitute another color; a supplier is payable only after confirmation and full customer payment (older shipped debts excepted); shipping with money due warns with the amount; no template placeholder is compulsory.
+
+## Install of 2026-12-26 21:49 (Saayu's phone)
+In place, database 17 to 18, after a verified backup with all 75 videos. Starts without a crash; active suppliers and the Mauli saree count match the backup; not yet tried by hand. Backup, the app before it and the installed APK are in `~/SaayuBackups/verified-2026-12-26-2143/`. A 17 build cannot open the data.
 
 ## Left out on purpose (not built)
 - Payment screenshot attach, "Edit format" for the wholesaler message, Track parcel link, Refund customer.

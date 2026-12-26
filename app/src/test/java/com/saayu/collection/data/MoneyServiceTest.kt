@@ -329,7 +329,7 @@ class MoneyServiceTest {
         service.cancel(old, Money.OUT_OF_STOCK)
         val one = order(jari to 1)
         val two = order(paithani to 1)
-        listOf(one, two).forEach { service.markSent(it) }
+        listOf(one, two).forEach { service.markSent(it); service.confirm(it) }
         assertNull(wholesalers.markPaid(w, listOf(one, two), PayMethod.UPI, mapOf(one to mapOf(old to 800))))
         assertEquals(1150, wholesalers.markPaid(w, listOf(one, two), PayMethod.UPI, mapOf(one to mapOf(old to 600))))
         assertEquals(750, paidOut(one))

@@ -628,7 +628,7 @@ async function detailPage(el, id) {
         <div id="postBox" data-saree="${id}" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px">${postBoxHtml(s.posts, askPosted, showHist, s.archived)}</div></section>
       ${s.archived ? '' : `<section class="card"><h2 class="h3">Message for customer</h2><div class="mk" style="background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px;line-height:1.55">${msgHtml}</div>
         <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn2" id="cMsg">Copy message</button><button class="btn2" id="cTerms"${s.terms ? '' : ' disabled'}>Copy terms</button><button class="btn" id="cBoth">Copy message + terms</button></div>
-        ${s.terms ? '' : '<div class="mut" style="font-size:12px;margin-top:8px">No terms saved yet. Add them in Settings.</div>'}</section>`}</div></div>`;
+        ${s.terms ? '' : '<div class="mut" style="font-size:12px;margin-top:8px">No terms saved yet. Add them in Message Templates.</div>'}</section>`}</div></div>`;
     const openZoom = () => {
       if (!s.photos.length) return;
       let i = shot, scale = 1, tx = 0, ty = 0, drag = null;
@@ -771,7 +771,7 @@ async function formPage(el, id) {
   const whs = [...await wholesalers(true)];
   if (!whs.length && !id) { el.innerHTML = '<div class="card"><h2 class="h3">Add a supplier first</h2><p class="mut" style="margin:0">Add one on the phone (or the Suppliers page), then come back.</p></div>'; setTop({ title: 'New saree' }); return; }
   const colorList = (await api('/api/colors')).colors;
-  const f = { id, rev: '', wholesalerId: 0, name: '', code: '', price: '', margin: '', status: 'NOT_POSTED', notes: '', photos: [], videos: [], colors: [], sugg: {}, news: new Set(), newVideos: new Set() };
+  const f = { id, rev: '', wholesalerId: 0, name: '', code: '', price: '', margin: '', status: 'NOT_POSTED', notes: '', photos: [], videos: [], colors: [], sugg: {}, replaced: {}, news: new Set(), newVideos: new Set() };
   let supplierLocked = false;
   let inOrders = false, marginTouched = false, dirty = false, shot = 0, busy = 0, vidBusy = 0, uploading = [], saving = false, saveError = '', fromMessage = false;
   if (id) {
@@ -900,6 +900,9 @@ async function formPage(el, id) {
     const at = f.photos.indexOf(old);
     if (!yes || at < 0 || !document.getElementById('cPhotos')) { discard(r.path); return; }
     f.photos[at] = r.path; f.news.add(r.path);
+    // Order and cart lines follow from the saved photo, also after a second swap.
+    const from = Object.keys(f.replaced).find(k => f.replaced[k] === old) || old;
+    f.replaced[from] = r.path;
     f.colors = f.colors.map(c => c.photoPath === old ? { ...c, photoPath: r.path } : c);
     delete f.sugg[old];
     f.sugg[r.path] = r.colors; // offered only: the labels stay as they were
@@ -990,7 +993,7 @@ async function formPage(el, id) {
     if (saving) return;
     if (busy || vidBusy) { toast('Wait for the uploads to finish', true); return; }
     saving = true; saveError = ''; drawReady();
-    const body = { wholesalerId: f.wholesalerId, name: f.name, code: f.code, price: f.price === '' ? null : parseInt(f.price, 10), margin: parseInt(f.margin, 10) || 0, status: f.status, notes: f.notes, photos: f.photos, videos: f.videos.map(v => ({ path: v.path, thumbPath: v.thumbPath, durationMs: v.durationMs, sizeBytes: v.sizeBytes })), colors: f.colors };
+    const body = { wholesalerId: f.wholesalerId, name: f.name, code: f.code, price: f.price === '' ? null : parseInt(f.price, 10), margin: parseInt(f.margin, 10) || 0, status: f.status, notes: f.notes, photos: f.photos, videos: f.videos.map(v => ({ path: v.path, thumbPath: v.thumbPath, durationMs: v.durationMs, sizeBytes: v.sizeBytes })), colors: f.colors, replaced: f.replaced };
     if (id) body.rev = f.rev;
     try {
       const r = await api(id ? '/api/sarees/' + id : '/api/sarees', { method: id ? 'PUT' : 'POST', json: body });

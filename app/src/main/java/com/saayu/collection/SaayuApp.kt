@@ -44,7 +44,18 @@ class AppContainer(context: Context) {
     val photos = PhotoStore(context)
     val videos = VideoStore(context)
     val backup = BackupManager(context, database, settings)
-    val restore = com.saayu.collection.data.RestoreManager(context, database)
+    val restore: com.saayu.collection.data.RestoreManager =
+        com.saayu.collection.data.RestoreManager(context, database, onSafetyCopy = { backupLibrary.add(it) })
+    val backupFiles = com.saayu.collection.data.DocumentBackupFiles(context.applicationContext)
+    val backupLibrary: com.saayu.collection.data.BackupLibrary by lazy {
+        val app = context.applicationContext
+        com.saayu.collection.data.BackupLibrary(
+            backupFiles, { settings.backupHistory.value }, settings::setBackups, settings::setLastBackup, { settings.backupFolder.value },
+            app.filesDir, java.io.File(app.cacheDir, "verify"),
+            restoreBusy = { restore.frozen || com.saayu.collection.data.RestoreStartup.swap(app).journal() != null },
+            safetyNeeded = { java.io.File(app.filesDir, com.saayu.collection.data.RestoreStartup.KEPT).listFiles()?.isNotEmpty() == true },
+        )
+    }
     private val resolver = context.applicationContext.contentResolver
     fun restoreSource(uri: android.net.Uri) = resolver.openInputStream(uri)
     /** The one place that saves and deletes sarees; the phone screens and the laptop view both use it. */

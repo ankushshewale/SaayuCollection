@@ -178,7 +178,7 @@ class ParcelsViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun askToConfirm(p: PendingParcel, board: ShippingBoard) {
-        val picks = picks(p).mapNotNull { id -> board.order(id)?.let { Pick(it.id, it.key) } }
+        val picks = picks(p).mapNotNull { id -> board.order(id)?.let { Pick(it.id, it.key, (it.price - it.received).coerceAtLeast(0)) } }
         reviewing = Reviewing(p.parcel.id, p.parcel.rev, picks)
     }
 

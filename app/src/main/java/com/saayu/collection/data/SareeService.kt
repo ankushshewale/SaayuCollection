@@ -25,6 +25,8 @@ data class SareeDraft(
     val photoPaths: List<String>,
     val colors: List<ColorDraft>,
     val videos: List<VideoDraft>? = null,
+    /** Photos swapped for new ones in this edit, old file to new, so order and cart lines follow. */
+    val replaced: Map<String, String> = emptyMap(),
 )
 
 sealed interface SaveResult {
@@ -175,6 +177,12 @@ class SareeService(
                     else sareeVideos.setOrder(row.id, index)
                 }
             }
+            d.replaced.filter { (old, new) -> old in removedFiles && new in d.photoPaths }.forEach { (old, new) ->
+                sarees.moveOrderPhoto(sid, old, new)
+                sarees.moveCartPhoto(sid, old, new)
+            }
+            // A photo an order or cart still shows leaves the saree, but its file stays.
+            removedFiles = removedFiles.filterNot { sarees.linesShow(it) }
             sareeColors.deleteForSaree(sid)
             d.colors.forEach { sareeColors.insert(SareeColor(sareeId = sid, colorName = it.name, colorHex = it.hex, source = it.source, photoPath = it.photoPath)) }
             sid
@@ -294,7 +302,7 @@ class SareeService(
     /** The message Saayu sends a customer who asks about this saree (the global template filled in). */
     suspend fun customerMessage(f: SareeFull): String = com.saayu.collection.domain.CustomerMessage.render(
         com.saayu.collection.domain.CustomerMessage.normalize(texts.get(AppText.TEMPLATE)?.value),
-        f.saree.name, f.saree.code, f.saree.sellingPrice, f.colors.map { it.colorName }.distinct(), "",
+        f.saree.name, f.saree.code, f.saree.sellingPrice, f.colors.map { it.colorName }.distinct(), terms(),
         com.saayu.collection.domain.CustomerMessage.detailsOf(f.saree.notes),
     )
 

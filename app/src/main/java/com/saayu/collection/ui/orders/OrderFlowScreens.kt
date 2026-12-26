@@ -311,6 +311,23 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit, onOpen
     val result = com.saayu.collection.ui.share.composerResult(state, spec)
     val held = tell && result.blocked
 
+    val shipped: (String, String) -> Unit = { _, _ ->
+        val message = result.text
+        if (tell && message.isNotBlank()) openWhatsApp(context, detail?.customer?.mobile.orEmpty(), message)
+        onDone()
+    }
+    val balance by vm.balance.collectAsStateWithLifecycle()
+    balance?.let { (due, total, received) ->
+        // The safe choice is the big button.
+        com.saayu.collection.ui.ConfirmSheet(
+            title = "${Pricing.rupees(due)} still due from the customer",
+            text = "Order total ${Pricing.rupees(total)} \u00B7 received ${Pricing.rupees(received)}",
+            onDismiss = { vm.balance.value = null },
+            confirm = "Don't ship", onConfirm = { vm.balance.value = null }, dismiss = "",
+            extra = { androidx.compose.material3.OutlinedButton(onClick = { vm.save(shipped, due) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Ship anyway") } },
+        )
+    }
+
     Scaffold(
         topBar = { BackTopBar("Shipping details", leave) },
         bottomBar = {
@@ -319,11 +336,7 @@ fun ShippingScreen(orderId: Long, onBack: () -> Unit, onDone: () -> Unit, onOpen
                 Button(
                     enabled = !held,
                     onClick = {
-                        val message = result.text
-                        vm.save { _, _ ->
-                            if (tell && message.isNotBlank()) openWhatsApp(context, detail?.customer?.mobile.orEmpty(), message)
-                            onDone()
-                        }
+                        vm.save(shipped)
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Save and mark as shipped", fontWeight = FontWeight.SemiBold) }

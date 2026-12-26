@@ -2,6 +2,9 @@ package com.saayu.collection.ui.settings
 
 import com.saayu.collection.ui.theme.PlumFill
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,6 +130,41 @@ class UnusedPhotosViewModel(private val c: AppContainer) : ViewModel() {
     }
 }
 
+/** The buttons under the photos. The app draws edge to edge, so this keeps itself above the navigation bar. */
+@Composable
+internal fun UnusedFooter(
+    inTrash: Boolean, listed: Int, picked: Int, pickedBytes: Long, busy: Boolean,
+    onPickAll: () -> Unit, onMove: () -> Unit, onRestore: () -> Unit, onEmpty: () -> Unit,
+) {
+    Column(Modifier.background(MaterialTheme.colorScheme.background).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(onClick = onPickAll, modifier = Modifier.fillMaxWidth()) { Text(if (picked == listed) "Clear selection" else "Select all $listed") }
+        if (inTrash) {
+            val empty: @Composable (Modifier) -> Unit = { m ->
+                OutlinedButton(onClick = onEmpty, enabled = !busy, modifier = m.heightIn(min = 48.dp)) { Text("Empty Trash") }
+            }
+            val restore: @Composable (Modifier) -> Unit = { m ->
+                Button(onClick = onRestore, enabled = !busy && picked > 0, modifier = m.heightIn(min = 48.dp)) {
+                    Text(if (picked == 0) "Restore" else "Restore $picked")
+                }
+            }
+            // Side by side only when both labels fit on a line.
+            if (LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 320f) {
+                restore(Modifier.fillMaxWidth())
+                empty(Modifier.fillMaxWidth())
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    empty(Modifier.weight(1f))
+                    restore(Modifier.weight(1f))
+                }
+            }
+        } else {
+            Button(onClick = onMove, enabled = !busy && picked > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(if (picked == 0) "Move to Trash" else "Move $picked to Trash · ${formatSize(pickedBytes)}", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
 @Composable
 fun UnusedPhotosScreen(onBack: () -> Unit) {
     val vm = appViewModel { UnusedPhotosViewModel(it) }
@@ -143,24 +181,11 @@ fun UnusedPhotosScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = { BackTopBar("Unused photos", onBack) },
         bottomBar = {
-            if (list.isNotEmpty()) Column(Modifier.background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
-                TextButton(
-                    onClick = { vm.pick(if (s.picked.size == list.size) emptySet() else list.mapTo(mutableSetOf()) { it.path }) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (s.picked.size == list.size) "Clear selection" else "Select all ${list.size}") }
-                if (inTrash) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { askEmpty = true }, enabled = !s.loading, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Empty Trash") }
-                        Button(onClick = vm::restore, enabled = !s.loading && s.picked.isNotEmpty(), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                            Text(if (s.picked.isEmpty()) "Restore" else "Restore ${s.picked.size}")
-                        }
-                    }
-                } else {
-                    Button(onClick = { askMove = true }, enabled = !s.loading && s.picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(if (s.picked.isEmpty()) "Move to Trash" else "Move ${s.picked.size} to Trash · ${formatSize(pickedBytes)}", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
+            if (list.isNotEmpty()) UnusedFooter(
+                inTrash = inTrash, listed = list.size, picked = s.picked.size, pickedBytes = pickedBytes, busy = s.loading,
+                onPickAll = { vm.pick(if (s.picked.size == list.size) emptySet() else list.mapTo(mutableSetOf()) { it.path }) },
+                onMove = { askMove = true }, onRestore = vm::restore, onEmpty = { askEmpty = true },
+            )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

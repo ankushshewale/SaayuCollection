@@ -13,7 +13,13 @@ data class WholesalerOverview(
     val credit: Int = 0,
     /** Old cancelled orders with money you paid that are not reviewed. */
     val toReview: Int = 0,
-)
+    val totals: com.saayu.collection.domain.PayTotals = com.saayu.collection.domain.PayTotals(),
+    /** Orders that cannot be paid until someone looks at them. */
+    val needsReview: Int = 0,
+) {
+    /** Worth listing even when the supplier is archived. */
+    val hasMoney: Boolean get() = owed > 0 || credit > 0 || toReview > 0
+}
 
 /** One source of credit with what is needed to show it. */
 data class CreditRow(val source: com.saayu.collection.domain.CreditSource, val customerName: String, val lines: List<OrderPic>)
@@ -23,11 +29,14 @@ data class WholesalerAccount(
     val wholesaler: Wholesaler, val owed: Int, val owingCount: Int,
     val outstanding: List<CreditRow>, val settled: List<CreditRow>,
     val history: List<com.saayu.collection.domain.CreditEvent>, val toReview: List<Long>,
+    val totals: com.saayu.collection.domain.PayTotals = com.saayu.collection.domain.PayTotals(),
 ) {
     val credit: Int get() = outstanding.sumOf { it.source.remaining }
 }
 
-data class OwedOrder(val order: SareeOrder, val customerName: String, val sareeName: String, val owed: Int)
+data class OwedOrder(val order: SareeOrder, val customerName: String, val sareeName: String, val owed: Int, val state: com.saayu.collection.domain.PayState) {
+    val payable: Int get() = state.payable
+}
 data class PaidRow(val payment: Payment, val sareeName: String, val customerName: String)
 
 data class WholesalerLedger(
@@ -36,6 +45,7 @@ data class WholesalerLedger(
     val credit: Int = 0,
 ) {
     val totalOwed: Int get() = owing.sumOf { it.owed }
+    val totals: com.saayu.collection.domain.PayTotals get() = com.saayu.collection.domain.PayTotals.of(owing.map { it.state })
 }
 
 sealed interface WholesalerResult {
@@ -81,6 +91,11 @@ class WholesalerService(private val db: AppDatabase) {
 
     private fun paidOutByOrder(all: List<Payment>) = all.filter { it.direction == PaymentDirection.OUT }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
 
+    private fun payState(o: SareeOrder, paidOut: Int, all: List<Payment>, holds: List<AdvanceHold>, legacy: Map<Long, Int>) =
+        com.saayu.collection.domain.SupplierPay.of(
+            o, paidOut, com.saayu.collection.domain.OrderRules.received(o, all.filter { it.orderId == o.id }, holds.filter { it.orderId == o.id }), legacy,
+        )
+
     /** The wholesalers in use. */
     suspend fun overview(): List<WholesalerOverview> = manageList().filter { !it.wholesaler.isArchived }
 
@@ -91,10 +106,14 @@ class WholesalerService(private val db: AppDatabase) {
         val paid = paidOutByOrder(all)
         val orders = db.orderDao().getAll()
         val bySaree = sarees.associate { it.id to it.wholesalerId }
+        val legacy = com.saayu.collection.domain.SupplierPay.legacy(db.appTextDao().get(com.saayu.collection.domain.SupplierPay.LEGACY_KEY)?.value)
+        val holds = db.holdDao().getAll()
         return wholesalers.getAll().map { w ->
             val ids = sarees.filter { it.wholesalerId == w.id }.map { it.id }.toSet()
             val account = com.saayu.collection.domain.CreditAccounts.of(orders, all, bySaree, w.id)
-            WholesalerOverview(w, ids.size, orders.filter { it.sareeId in ids }.sumOf { Ledger.owed(it, paid[it.id] ?: 0) }, account.total, account.toReview.size)
+            val states = orders.filter { it.sareeId in ids }.map { payState(it, paid[it.id] ?: 0, all, holds, legacy) }.filter { it.due > 0 }
+            val totals = com.saayu.collection.domain.PayTotals.of(states)
+            WholesalerOverview(w, ids.size, totals.owed, account.total, account.toReview.size, totals, states.count { it.block == com.saayu.collection.domain.PayBlock.NEEDS_REVIEW })
         }
     }
 
@@ -105,7 +124,7 @@ class WholesalerService(private val db: AppDatabase) {
         )
         suspend fun row(s: com.saayu.collection.domain.CreditSource) =
             CreditRow(s, db.customerDao().get(s.order.customerId)?.name.orEmpty(), db.orderPics(s.order.id))
-        WholesalerAccount(l.wholesaler, l.totalOwed, l.owing.size, a.outstanding.map { row(it) }, a.settled.map { row(it) }, a.history, a.toReview.map { it.id })
+        WholesalerAccount(l.wholesaler, l.totalOwed, l.owing.size, a.outstanding.map { row(it) }, a.settled.map { row(it) }, a.history, a.toReview.map { it.id }, l.totals)
     }
 
     suspend fun ledger(id: Long): WholesalerLedger? {
@@ -115,9 +134,13 @@ class WholesalerService(private val db: AppDatabase) {
         val allPayments = payments.getAll()
         val paid = paidOutByOrder(allPayments)
         val mine = db.orderDao().getAll().filter { it.sareeId in sarees }
+        val legacy = com.saayu.collection.domain.SupplierPay.legacy(db.appTextDao().get(com.saayu.collection.domain.SupplierPay.LEGACY_KEY)?.value)
+        val holds = db.holdDao().getAll()
         val owing = mine.mapNotNull { o ->
             val owed = Ledger.owed(o, paid[o.id] ?: 0)
-            if (owed > 0) OwedOrder(o, customers[o.customerId]?.name.orEmpty(), sarees.getValue(o.sareeId).name, owed) else null
+            if (owed > 0) {
+                OwedOrder(o, customers[o.customerId]?.name.orEmpty(), sarees.getValue(o.sareeId).name, owed, payState(o, paid[o.id] ?: 0, allPayments, holds, legacy))
+            } else null
         }.sortedBy { it.order.sentToWholesalerAt }
         val byId = mine.associateBy { it.id }
         // Money moving between orders is listed only when a credit was spent; splits and undos are not payments.
@@ -252,13 +275,14 @@ class WholesalerService(private val db: AppDatabase) {
     suspend fun markPaid(wholesalerId: Long, orderIds: Collection<Long>, method: PayMethod, credit: Map<Long, Map<Long, Int>> = emptyMap()): Int? = db.withTransaction {
         val l = ledger(wholesalerId) ?: return@withTransaction null
         val rows = l.owing.filter { it.order.id in orderIds }
-        if (rows.isEmpty()) return@withTransaction null
+        // All or nothing: one order that may no longer be paid refuses the whole save.
+        if (rows.size != orderIds.toSet().size || rows.isEmpty() || rows.any { it.payable <= 0 }) return@withTransaction null
         if (creditError(l, rows, credit) != null) return@withTransaction null
         val now = System.currentTimeMillis()
         rows.sumOf { row ->
             val use = credit[row.order.id].orEmpty()
             use.forEach { (source, amount) -> money.transfer(source, row.order.id, PaymentDirection.OUT, amount, now) }
-            val cash = row.owed - use.values.sum()
+            val cash = row.payable - use.values.sum()
             if (cash > 0) payments.insert(Payment(orderId = row.order.id, direction = PaymentDirection.OUT, amount = cash, method = method, paidAt = now))
             cash
         }
@@ -268,9 +292,19 @@ class WholesalerService(private val db: AppDatabase) {
 
     private suspend fun creditError(l: WholesalerLedger, rows: List<OwedOrder>, credit: Map<Long, Map<Long, Int>>): String? {
         if (credit.keys.any { id -> rows.none { it.order.id == id } }) return "That order is no longer owed"
-        if (rows.any { credit[it.order.id].orEmpty().values.sum() > it.owed }) return "The credit is more than what is due"
+        if (rows.any { credit[it.order.id].orEmpty().values.sum() > it.payable }) return "The credit is more than what is due"
         val perSource = credit.values.flatMap { it.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
         return money.checkCredit(l.wholesaler.id, perSource)
+    }
+
+    /** Why these orders cannot all be paid now, or null. */
+    suspend fun payRefusal(wholesalerId: Long, orderIds: Collection<Long>): String? {
+        val rows = ledger(wholesalerId)?.owing.orEmpty()
+        return orderIds.firstNotNullOfOrNull { id ->
+            val row = rows.firstOrNull { it.order.id == id }
+            if (row == null) "Order #$id is no longer owed. Reload the page."
+            else if (row.payable <= 0) "Order #$id: ${row.state.block?.reason ?: "not payable"}. Nothing was saved." else null
+        }
     }
 
     /** Why [credit] cannot be used on these orders, or null. */

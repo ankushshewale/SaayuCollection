@@ -82,7 +82,8 @@ data class PendingParcel(
 }
 
 /** What one confirm sends: the chosen orders with the [ReadyOrder.key] each had when it was shown. */
-data class Pick(val orderId: Long, val key: String)
+/** [due] is the unpaid balance shown when the person confirmed. */
+data class Pick(val orderId: Long, val key: String, val due: Int = 0)
 
 /** An order shipped from the inbox, as the list under the pending parcels shows it. */
 data class ShippedRow(
@@ -467,7 +468,7 @@ class ShippingService(
         }
         board.blocker(p, ids)?.let { refuse("$it.") }
         ids.forEach { orderId ->
-            ship(orderId, p.parcel.courier, p.parcel.docket)
+            ship(orderId, p.parcel.courier, p.parcel.docket, picks.first { it.orderId == orderId }.due)
             dao.insert(ParcelOrder(orderId, parcelId))
             record(orderId, actor, "Marked shipped from the Shipping Inbox", new = "${p.parcel.courier} ${p.parcel.docket}")
         }
@@ -483,11 +484,11 @@ class ShippingService(
     }
 
     /** The Shipping page, with the optional parcel photo: ships the order and keeps the photo with it, or neither. */
-    suspend fun shipManually(orderId: Long, courier: String, tracking: String, photo: ByteArray?, actor: String): ShippingResult {
+    suspend fun shipManually(orderId: Long, courier: String, tracking: String, photo: ByteArray?, actor: String, dueSeen: Int = 0): ShippingResult {
         var path: String? = null
         if (photo != null) path = store.save(photo) ?: return ShippingResult.Refused("That file is not a picture")
         val result = atomically {
-            ship(orderId, courier, tracking)
+            ship(orderId, courier, tracking, dueSeen)
             val stored = path
             if (stored != null) {
                 val id = dao.insert(Parcel(state = ParcelState.ATTACHED, courier = courier.trim(), docket = tracking.trim(), typed = true, isRead = true, createdAt = now(), updatedAt = now()))
@@ -501,8 +502,8 @@ class ShippingService(
         return result
     }
 
-    private suspend fun ship(orderId: Long, courier: String, tracking: String) {
-        val r = orderService.ship(orderId, courier, tracking)
+    private suspend fun ship(orderId: Long, courier: String, tracking: String, dueSeen: Int) {
+        val r = orderService.ship(orderId, courier, tracking, dueSeen)
         if (r is OrderResult.Invalid) refuse(if (r.message.startsWith("This order has changed")) whyNotReady(orderId) else r.message)
     }
 

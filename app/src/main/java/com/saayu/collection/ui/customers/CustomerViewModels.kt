@@ -100,7 +100,7 @@ class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
         val rows = orders.filter { it.customerId == id }.map { o ->
             val r = OrderRules.received(o, payments, holds)
-            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, items, colors, covers[o.sareeId])
+            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, items, covers[o.sareeId])
             OrderRow(o, customer, sarees.firstOrNull { it.id == o.sareeId }, pic.path, r, OrderRules.state(o, r, now), mainOnly = pic.mainOnly,
                 advance = com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, com.saayu.collection.data.PaymentDirection.IN, holds))
         }

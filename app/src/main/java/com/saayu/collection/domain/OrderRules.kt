@@ -40,9 +40,9 @@ object OrderRules {
     fun due(order: SareeOrder, received: Int): Int =
         if (order.status == OrderStatus.CANCELLED) 0 else remaining(order.sellingPrice, received)
 
-    /** A part payment order whose balance has to come in before the supplier is paid. */
+    /** The customer still owes on it, so the supplier is not paid yet. */
     fun waitsForBalance(order: SareeOrder, received: Int): Boolean =
-        order.paymentMode == com.saayu.collection.data.PaymentMode.PART && due(order, received) > 0
+        due(order, received) > 0
 
     /** The wholesaler message is blocked until the customer has paid in full, or the agreed advance. */
     fun canSendToWholesaler(order: SareeOrder, received: Int): Boolean =

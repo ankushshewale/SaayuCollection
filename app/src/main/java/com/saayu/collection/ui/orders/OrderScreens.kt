@@ -548,7 +548,7 @@ private fun KeepSheet(d: OrderDetail, most: Int, error: String?, onDismiss: () -
 }
 
 @Composable
-private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit, history: List<com.saayu.collection.data.Payment>) {
+private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit, history: List<com.saayu.collection.data.Payment>, onChoosePhoto: (Long) -> Unit) {
     val o = d.order
     val paidFull = OrderRules.isPaidInFull(o.sellingPrice, d.received)
     val wsDue = OrderRules.wholesalerDue(o, d.paidToWholesaler)
@@ -570,6 +570,10 @@ private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit, history: Li
                                 color = Muted, fontSize = 13.sp,
                             )
                             com.saayu.collection.ui.MainPhotoNote(r.mainOnly)
+                            if (r.saree != null && (r.item.colorName.isNotBlank() || r.item.photoPath.isNotBlank())) Text(
+                                if (r.mainOnly) "Choose photo" else "Change photo", color = Plum, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                                modifier = Modifier.clickable { onChoosePhoto(r.item.id) }.padding(vertical = 6.dp),
+                            )
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(Pricing.rupees(r.item.unitPrice * r.item.quantity), fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -702,6 +706,7 @@ fun OrderDetailScreen(
     var fromHeld by remember { mutableStateOf(false) }
     var keeping by remember { mutableStateOf(false) }
     var confirmUndo by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(0L) }
     val money by vm.money.collectAsStateWithLifecycle()
     var reportIssue by remember { mutableStateOf(false) }
     var composing by remember { mutableStateOf<Pair<com.saayu.collection.domain.share.ComposeKind, Boolean>?>(null) }
@@ -791,7 +796,7 @@ fun OrderDetailScreen(
             if (d.order.status == OrderStatus.SHIPPED || d.order.status == OrderStatus.DELIVERED) {
                 com.saayu.collection.ui.shipping.ShipmentCard(orderId, d.order, d.customer?.mobile.orEmpty())
             }
-            SummaryCard(d, onOpenSaree, money.history)
+            SummaryCard(d, onOpenSaree, money.history) { choosing = it }
             if (money.overpaid > 0 && d.order.status != OrderStatus.CANCELLED) {
                 OutlinedButton(onClick = { vm.moneyError = null; fromHeld = false; refunding = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Record refund of up to ${Pricing.rupees(money.overpaid)}")
@@ -878,6 +883,12 @@ fun OrderDetailScreen(
     }
     if (keeping && d != null) {
         KeepSheet(d, money.overpaid, vm.moneyError, onDismiss = { keeping = false }) { amount -> vm.keep(amount, money.overpaid) { keeping = false } }
+    }
+    d?.items?.firstOrNull { it.item.id == choosing }?.let { r ->
+        LinePhotoSheet(
+            r.item.sareeId, r.item.colorName, r.item.photoPath,
+            onSave = { path -> choosing = 0L; vm.setLinePhoto(r.item.id, path) }, onDismiss = { choosing = 0L },
+        )
     }
     if (confirmUndo) {
         com.saayu.collection.ui.ConfirmSheet(
@@ -995,8 +1006,12 @@ private fun OrderActions(
         } else {
             primary("Mark as delivered", onDelivered)
             secondary("Copy tracking number", onCopyTracking)
+            if (d.supplier.payable > 0) quiet("Pay supplier ${Pricing.rupees(d.supplier.payable)}", onPayWholesaler)
         }
-        OrderState.DELIVERED -> quiet("Report a problem", onReportIssue)
+        OrderState.DELIVERED -> {
+            if (d.supplier.payable > 0) secondary("Pay supplier ${Pricing.rupees(d.supplier.payable)}", onPayWholesaler)
+            quiet("Report a problem", onReportIssue)
+        }
         OrderState.ISSUE -> {
             primary("Send claim to supplier", onClaim)
             secondary("Mark issue resolved", onResolve)

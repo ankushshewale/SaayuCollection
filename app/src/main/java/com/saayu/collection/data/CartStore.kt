@@ -17,9 +17,10 @@ class CartStore(private val dao: CartDao, private val sarees: SareeDao) {
         val items = dao.getAll()
         val cartWholesaler = items.firstOrNull()?.let { sarees.get(it.sareeId)?.wholesalerId }
         if (!CartRules.sameWholesaler(cartWholesaler, saree.wholesalerId)) return AddResult.OTHER_WHOLESALER
-        val existing = items.firstOrNull { it.sareeId == saree.id && it.colorName == color }
+        val photo = if (color.isBlank()) "" else sarees.colorPhoto(saree.id, color).orEmpty()
+        val existing = items.firstOrNull { it.sareeId == saree.id && it.colorName == color && it.photoPath == photo }
         if (existing != null) dao.setQuantity(existing.id, CartRules.mergedQuantity(existing.quantity, quantity))
-        else dao.insert(CartItem(sareeId = saree.id, colorName = color, quantity = CartRules.clampQuantity(quantity), unitPrice = saree.sellingPrice))
+        else dao.insert(CartItem(sareeId = saree.id, colorName = color, quantity = CartRules.clampQuantity(quantity), unitPrice = saree.sellingPrice, photoPath = photo))
         return AddResult.ADDED
     }
 

@@ -3,11 +3,18 @@ package com.saayu.collection.domain
 /** The message Saayu sends to a customer about a saree, built from an editable template. */
 object CustomerMessage {
     const val DEFAULT_TEMPLATE = "Hi! {name} ({code}) is available for {price}.\n\n{details}"
-    private const val OLD_DEFAULT_TEMPLATE = "Hi! {name} ({code}) is available for {price}.\n\n{terms}"
+    /**
+     * The message as it was before terms were split off. The upgrade to database 18 clears a saved copy of it once,
+     * so that nobody gets terms they did not type; after that, saved words are never swapped.
+     */
+    const val OLD_DEFAULT_TEMPLATE = "Hi! {name} ({code}) is available for {price}.\n\n{terms}"
 
-    /** Templates saved before terms were split off from this message get the new default. */
-    fun normalize(stored: String?): String =
-        if (stored == null || stored == OLD_DEFAULT_TEMPLATE) DEFAULT_TEMPLATE else stored
+    fun normalize(stored: String?): String = if (stored.isNullOrBlank()) DEFAULT_TEMPLATE else stored
+
+    private val termsToken = Regex("\\{terms\\}", RegexOption.IGNORE_CASE)
+
+    /** Whether the words place the terms themselves, so they are not added a second time. */
+    fun placesTerms(template: String): Boolean = termsToken.containsMatchIn(template)
 
     /** The message sent once the customer has decided: the message, then the terms and conditions. */
     fun withTerms(message: String, terms: String): String =
@@ -18,7 +25,7 @@ object CustomerMessage {
         notes.lines().map { it.trim() }.filter { it.isNotEmpty() && !priceLine.containsMatchIn(it) }.joinToString("\n")
 
     /** Placeholder names, in the order the template editor offers them. */
-    val placeholders = listOf("name", "code", "price", "colors", "details")
+    val placeholders = listOf("name", "code", "price", "colors", "details", "terms")
 
     private val priceLine = Regex("""(?i)\u20B9|\b(price|mrp|rs\.?|inr)\b|/-""")
 
@@ -51,7 +58,13 @@ object CustomerMessage {
             "terms" to terms.trim(),
             "details" to details,
         )
-        var out = template
+        // Terms show once, where first typed; with none saved, that line goes like any missing detail.
+        var out = if (terms.isBlank()) template.lines().filterNot { placesTerms(it) }.joinToString("\n") else {
+            val first = termsToken.find(template)
+            if (first == null) template else {
+                template.substring(0, first.range.last + 1) + template.substring(first.range.last + 1).replace(termsToken, "")
+            }
+        }
         for ((key, value) in values) {
             out = Regex("\\{$key\\}", RegexOption.IGNORE_CASE).replace(out, Regex.escapeReplacement(value))
         }

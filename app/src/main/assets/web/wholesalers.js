@@ -6,10 +6,13 @@ const wl = { all: [] };
 async function wlLoad(el) {
   wl.all = (await api('/api/wholesaler-overview')).wholesalers;
   wholesalerCache = null;
-  const total = wl.all.filter(w => !w.removed).reduce((a, w) => a + w.owed, 0);
+  const shown = wl.all.filter(w => !w.removed || w.owed || w.credit || w.toReview);
+  const sum = k => shown.reduce((a, w) => a + w.totals[k], 0);
+  const totals = { confirmation: sum('confirmation'), customer: sum('customer'), review: sum('review'), payable: sum('payable') };
+  const total = sum('owed'), credit = shown.reduce((a, w) => a + w.credit, 0);
   el.innerHTML = !wl.all.length
     ? `<div class="card" style="text-align:center;padding:48px"><h2 class="h3">No suppliers yet</h2><p class="mut" style="margin:0 0 16px">Add the supplier you buy sarees from.</p><a class="btn" href="#/wholesalers/new">${PLUS}Add supplier</a></div>`
-    : `<div class="card" style="display:flex;align-items:center;gap:20px;background:var(--blush);border-color:var(--blush-line)"><div style="flex:1"><div class="mut" style="font-size:13px;font-weight:600">You owe suppliers</div><div style="font-size:32px;font-weight:700;color:var(--plumd)">${rupees(total)}</div></div><div class="mut" style="font-size:13px;max-width:320px;line-height:1.5">Owed once an order is sent to the supplier and not yet paid for.</div></div>
+    : `<div class="card" style="background:var(--blush);border-color:var(--blush-line);max-width:560px"><div class="kv"><span style="font-weight:700">Owed</span><span style="font-size:28px;font-weight:700;color:var(--plumd);white-space:nowrap">${rupees(total)}</span></div>${payBreakdown(totals)}${credit ? `<div class="kv"><span>Credit held (separate)</span><span>${rupees(credit)}</span></div><div class="mut" style="font-size:13px">Credit is never netted against what you owe.</div>` : ''}</div>
       ${wlSection('Active', wl.all.filter(w => !w.removed))}${wlSection(`Archived (${wl.all.filter(w => w.removed).length})`, wl.all.filter(w => w.removed))}`;
   el.querySelectorAll('[data-id]').forEach(c => c.onclick = e => { if (!e.target.closest('a,button')) location.hash = '#/wholesalers/' + c.dataset.id; });
   el.querySelectorAll('[data-back]').forEach(b => b.onclick = () => {
@@ -21,7 +24,10 @@ async function wlLoad(el) {
 function wlSection(title, list) {
   if (!list.length) return '';
   return `<h2 class="h3" style="margin:6px 0 -4px">${title}</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))">${list.map(w => `<div class="card" data-id="${w.id}" style="cursor:pointer"><div style="display:flex;align-items:center;gap:12px"><div class="av">${esc(initials(w.name))}</div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:17px">${esc(w.name)}</div><div class="mut" style="font-size:13px">${w.removed ? `Archived &middot; ${plural(w.sareeCount, 'saree')} hidden` : `${plural(w.sareeCount, 'saree')} &middot; delivery ${w.deliveryDays} days &middot; margin ${rupees(w.margin)}`}</div></div></div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px"><div style="flex:1;display:flex;gap:8px;flex-wrap:wrap">${wlChips(w)}</div>${w.removed ? `<button class="btn2" data-back="${w.id}" style="height:40px;font-size:14px">Reactivate</button>` : w.owed ? `<a class="btn" href="#/wholesalers/${w.id}/pay" data-pay style="height:40px;font-size:14px">Pay supplier</a>` : ''}</div></div>`).join('')}</div>`;
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px"><div style="flex:1;display:flex;gap:8px;flex-wrap:wrap">${wlChips(w)}</div>${w.removed ? `<button class="btn2" data-back="${w.id}" style="height:40px;font-size:14px">Reactivate</button>` : ''}</div>
+        ${!w.removed || w.owed ? `<div style="margin-top:12px">${w.owed ? `<div class="kv"><span>Owed</span><span style="font-weight:700">${rupees(w.owed)}</span></div>` : ''}${w.owed ? payBreakdown(w.totals) : ''}
+          ${w.totals.payable ? `<a class="btn" href="#/wholesalers/${w.id}/pay" data-pay style="width:100%;justify-content:center;margin-top:10px">Pay supplier &middot; ${rupees(w.totals.payable)}</a>` : `<button class="btn" disabled style="width:100%;justify-content:center;margin-top:10px">Pay supplier</button><div class="mut" style="font-size:13px;margin-top:4px">${esc(w.reason)}</div>`}
+          ${w.needsReview ? `<div class="mut" style="font-size:13px">${plural(w.needsReview, 'order')} shipped with money owing and not on the older-debt list.</div>` : ''}</div>` : ''}</div>`).join('')}</div>`;
 }
 
 /** Asks, then brings an archived wholesaler back. If an active one has its name, asks for another. */
@@ -61,13 +67,16 @@ page('wholesalers', {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** Where the money owed stands; lines with nothing in them are left out. */
+const payBreakdown = t => [['Waiting for supplier confirmation', t.confirmation], ['Waiting for customer payment', t.customer], ['Needs review', t.review], ['Payable now', t.payable]]
+  .filter(r => r[1] > 0 || r[0] === 'Payable now').map(r => `<div class="kv"><span>${r[0]}</span><span>${rupees(r[1])}</span></div>`).join('');
+
 /** Held and owed, never netted. */
 function wlChips(w) {
   const chips = [];
   if (w.credit) chips.push(`<span class="pill-s ok">Credit ${rupees(w.credit)}</span>`);
-  if (w.owed) chips.push(`<span class="pill-s" style="background:var(--grey-soft)">To pay ${rupees(w.owed)}</span>`);
   if (w.toReview) chips.push(`<span class="pill-s warn">${w.toReview} to review</span>`);
-  return chips.join('') || '<span class="pill-s" style="background:var(--grey-soft);color:var(--mut)">Nothing held or owed</span>';
+  return chips.join('') || (w.owed ? '' : '<span class="pill-s" style="background:var(--grey-soft);color:var(--mut)">Nothing held or owed</span>');
 }
 
 function creditCard(r) {
@@ -132,13 +141,14 @@ async function wholesalerAccount(el, id) {
   }
   const draw = () => {
     setTop({ crumb: `<a href="#/wholesalers" style="text-decoration:none">Suppliers</a> / ${esc(a.name)}`, title: a.name,
-      actions: a.removed ? '<button class="btn" id="wl-back">Reactivate</button>' : `${a.owed ? `<a class="btn" href="#/wholesalers/${id}/pay">Pay ${rupees(a.owed)}</a>` : `<a class="btn2" href="#/wholesalers/${id}/pay">Payments</a>`}<a class="btn2" href="#/wholesalers/${id}/edit">Edit supplier</a><button class="btnq" id="wl-remove" style="color:var(--bad)">Archive</button>` });
+      actions: a.removed ? '<button class="btn" id="wl-back">Reactivate</button>' : `${a.totals.payable ? `<a class="btn" href="#/wholesalers/${id}/pay">Pay ${rupees(a.totals.payable)}</a>` : `<a class="btn2" href="#/wholesalers/${id}/pay">Payments</a>`}<a class="btn2" href="#/wholesalers/${id}/edit">Edit supplier</a><button class="btnq" id="wl-remove" style="color:var(--bad)">Archive</button>` });
     const list = (rows, none) => rows.length ? rows.map(creditCard).join('') : `<div class="card mut">${none}</div>`;
     const tabs = [['outstanding', `Outstanding (${a.outstanding.length})`], ['settled', `Settled (${a.settled.length})`], ['history', 'History']];
     const n = a.toReview.length;
     el.innerHTML = `<div class="stack" style="max-width:860px">
       <div class="ctot"><div class="card held"><div class="mut">Credit held for you</div><b>${rupees(a.credit)}</b><div class="mut">${a.outstanding.length ? plural(a.outstanding.length, 'cancelled order') : '&nbsp;'}</div></div>
         <div class="card"><div class="mut">You owe</div><b>${rupees(a.owed)}</b><div class="mut">${a.owingCount ? plural(a.owingCount, 'sent order') : '&nbsp;'}</div></div></div>
+      ${a.owed ? `<div class="card">${payBreakdown(a.totals)}</div>` : ''}
       <div class="mut" style="font-size:13px">${a.removed ? 'Archived. Its sarees are hidden from the Catalogue and new orders. Orders, payments and credit are unchanged.' : 'Shown separately. Credit is taken off a payment only when you choose it.'}</div>
       <div class="tabs">${tabs.map(t => `<button class="chip${tab === t[0] ? '' : ' off'}" data-tab="${t[0]}" aria-pressed="${tab === t[0]}">${t[1]}</button>`).join('')}</div>
       ${tab === 'outstanding' ? list(a.outstanding, 'No credit is held.') : tab === 'settled' ? list(a.settled, 'Nothing has been settled yet.') : creditHistory(a.history, [...a.outstanding, ...a.settled])}
@@ -172,16 +182,16 @@ async function wholesalerDetail(el, id) {
     el.innerHTML = '<div class="card"><h2 class="h3">Supplier not found</h2><a class="btn2" href="#/wholesalers">Back to suppliers</a></div>'; return;
   }
   const draw = () => {
-    const sel = l.owing.filter(o => !skipped.has(o.orderId));
-    const selTotal = sel.reduce((a, o) => a + o.owed, 0);
+    const sel = l.owing.filter(o => o.payable > 0 && !skipped.has(o.orderId));
+    const selTotal = sel.reduce((a, o) => a + o.payable, 0);
     const used = Object.values(credit).reduce((a, b) => a + b, 0);
     const cash = Math.max(0, selTotal - used);
     setTop({ crumb: `<a href="#/wholesalers" style="text-decoration:none">Suppliers</a> / <a href="#/wholesalers/${id}" style="text-decoration:none">${esc(l.name)}</a>`, title: 'Pay ' + l.name, actions: '' });
     el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 380px"><div class="stack">
-      <section class="card"><h2 class="h3">Orders to pay</h2>${l.owing.length ? l.owing.map(o => `<label class="orow" style="grid-template-columns:28px 48px minmax(0,1fr) 110px;cursor:pointer"><input type="checkbox" data-o="${o.orderId}" ${skipped.has(o.orderId) ? '' : 'checked'} style="accent-color:var(--plum);width:18px;height:18px"><span data-pic="${o.orderId}"></span>
-        <div><div style="font-weight:700">${esc(o.sareeName)}</div><div class="mut" style="font-size:12px">${esc(o.customerName)} &middot; order #${o.orderId} &middot; sent ${o.sentAt ? dateText(o.sentAt) : '-'}</div></div><div style="font-weight:700;text-align:right">${rupees(o.owed)}</div></label>`).join('') : '<p class="mut" style="margin:0">Nothing to pay. All sent orders are paid for.</p>'}</section>
+      <section class="card"><h2 class="h3">Orders to pay</h2>${l.owing.length ? l.owing.map(o => `<label class="orow" style="grid-template-columns:28px 48px minmax(0,1fr) 110px;cursor:pointer"><input type="checkbox" data-o="${o.orderId}" ${o.payable ? (skipped.has(o.orderId) ? '' : 'checked') : 'disabled'} style="accent-color:var(--plum);width:18px;height:18px"><span data-pic="${o.orderId}"></span>
+        <div><div style="font-weight:700">${esc(o.sareeName)}</div><div class="mut" style="font-size:12px">${esc(o.customerName)} &middot; order #${o.orderId} &middot; sent ${o.sentAt ? dateText(o.sentAt) : '-'}</div>${o.block ? `<div style="font-size:12px;font-weight:700">${esc(o.block)}</div>` : o.payable < o.owed ? `<div style="font-size:12px;font-weight:700">Payable now ${rupees(o.payable)}</div>` : ''}</div><div style="font-weight:700;text-align:right">${rupees(o.owed)}</div></label>`).join('') : '<p class="mut" style="margin:0">Nothing to pay. All sent orders are paid for.</p>'}</section>
       <section class="card"><h2 class="h3">Payment history</h2>${l.history.length ? l.history.map(h => `<div class="orow" style="grid-template-columns:48px minmax(0,1fr) 100px 120px;cursor:default"><span data-pic="${h.orderId}"></span><div><div style="font-weight:600">${esc(h.sareeName)}</div><div class="mut" style="font-size:12px">${esc(h.customerName)} &middot; order #${h.orderId}</div></div><div class="mut" style="font-size:13px">${h.kind === 'TRANSFER' ? 'Credit from #' + h.linkedOrderId : h.kind === 'REFUND' ? 'Refunded to you' : esc((METHODS.find(m => m[0] === h.method) || [0, h.method])[1])}<br>${dateText(h.paidAt)}</div><div style="text-align:right;font-weight:700">${rupees(h.amount)}</div></div>`).join('') : '<p class="mut" style="margin:0">No payments yet.</p>'}</section></div>
-      <div class="stack"><section class="card" style="position:sticky;top:0"><div class="kv"><span>Total to pay</span><span style="font-size:20px;color:var(--plum)">${rupees(l.totalOwed)}</span></div><div class="kv"><span>Paid this month</span><span>${rupees(l.paidThisMonth)}</span></div>${l.credit ? `<div class="kv"><span>Your credit here</span><span>${rupees(l.credit)}</span></div>` : ''}
+      <div class="stack"><section class="card" style="position:sticky;top:0"><div class="kv"><span>Total owed</span><span style="font-size:20px;color:var(--plum)">${rupees(l.totalOwed)}</span></div>${l.owing.length ? payBreakdown(l.totals) : ''}<div class="kv"><span>Paid this month</span><span>${rupees(l.paidThisMonth)}</span></div>${l.credit ? `<div class="kv"><span>Your credit here</span><span>${rupees(l.credit)}</span></div>` : ''}
         ${l.owing.length ? `<div style="border-top:1px solid var(--line2);margin-top:10px;padding-top:14px"><div id="cred" style="margin-bottom:12px"></div><label class="lbl">Method</label>${methodSelect()}
           <button class="btn" id="pay" style="width:100%;justify-content:center;margin-top:14px"${sel.length ? '' : ' disabled'}>${used && !cash ? `Use credit for ${sel.length}` : `Mark ${sel.length} as paid`} &middot; ${rupees(used && !cash ? selTotal : cash)}</button>
           <div class="mut" style="font-size:12px;margin-top:8px;line-height:1.5">This records that you paid. Send the money yourself, then click here.</div></div>` : ''}
@@ -217,7 +227,7 @@ async function wholesalerForm(el, id) {
     <label class="lbl" style="margin-top:14px">WhatsApp number</label><input class="inp" id="wa" inputmode="tel" value="${esc(w.whatsapp)}" placeholder="Orders are sent to this number">
     <div class="g2" style="margin-top:14px"><div><label class="lbl">Delivery days</label><input class="inp" id="days" inputmode="numeric" value="${w.deliveryDays}"></div><div><label class="lbl">Usual margin &#8377;</label><input class="inp" id="margin" inputmode="numeric" value="${w.margin}"></div></div>
     <label class="check" style="margin-top:16px;cursor:pointer"><input type="checkbox" id="free" ${w.freeShipping ? 'checked' : ''} style="accent-color:var(--plum)"> The supplier ships free</label><div class="err" id="err"></div></section>
-    <div class="mut" style="font-size:13px">The terms for customers are the same for all suppliers. They are in Settings.</div></div>`;
+    <div class="mut" style="font-size:13px">The terms for customers are the same for all suppliers. They are in Message Templates.</div></div>`;
   el.querySelectorAll('input').forEach(i => i.addEventListener('input', () => { dirty = true; }));
   leaveGuard = () => !dirty || confirm('Leave without saving?');
   window.onbeforeunload = () => (dirty ? 'Leave without saving?' : undefined);

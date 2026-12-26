@@ -95,10 +95,25 @@ class SettingsStore(context: Context) {
     /** The last backups written by this app, newest first. Kept here, not in the database, so a restore does not undo it. */
     val backupHistory: StateFlow<List<BackupRecord>> = _history.asStateFlow()
 
-    fun addBackup(record: BackupRecord) {
-        val list = BackupRecord.addTo(_history.value, record)
+    fun setBackups(list: List<BackupRecord>) {
         prefs.edit().putString(KEY_BACKUPS, BackupRecord.listToJson(list)).apply()
         _history.value = list
+    }
+
+    /** The folder the person chose for backups; blank when none. It never travels in a backup. */
+    private val _backupFolder = MutableStateFlow(prefs.getString("backup_folder", "").orEmpty())
+    val backupFolder: StateFlow<String> = _backupFolder.asStateFlow()
+    fun setBackupFolder(uri: String) {
+        prefs.edit().putString("backup_folder", uri).apply()
+        _backupFolder.value = uri
+    }
+
+    /** When the laptop last received a whole backup. The phone cannot verify that copy, so it counts for nothing else. */
+    private val _laptopDownload = MutableStateFlow(prefs.getLong("last_laptop_download", 0L))
+    val lastLaptopDownload: StateFlow<Long> = _laptopDownload.asStateFlow()
+    fun setLaptopDownload(time: Long) {
+        prefs.edit().putLong("last_laptop_download", time).apply()
+        _laptopDownload.value = time
     }
 
     /** Ids of orders already notified as delayed. */

@@ -65,6 +65,8 @@ class DelayedOrderWorker(private val context: Context, params: WorkerParameters)
     /** A notification only: nothing is backed up or sent by itself. */
     private suspend fun remindBackup(c: AppContainer) {
         val now = System.currentTimeMillis()
+        // A file that has gone or changed stops counting before the reminder is judged.
+        runCatching { c.backupLibrary.refresh() }
         val last = c.settings.lastBackupAt.value
         val days = c.settings.backupReminderDays.value
         val hasData = c.sarees.getAll(0).isNotEmpty() || c.orders.getAll().isNotEmpty()
@@ -73,7 +75,7 @@ class DelayedOrderWorker(private val context: Context, params: WorkerParameters)
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("backup", "Backup reminders", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 7000, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, "backup").setSmallIcon(R.drawable.ic_stat_saayu).setContentTitle("Back up your data")
-            .setContentText(if (last == 0L) "Not backed up yet." else "Last backup ${com.saayu.collection.domain.BackupReminder.daysSince(now, last)} days ago.")
+            .setContentText(if (last == 0L) "No verified backup yet." else "Last backup ${com.saayu.collection.domain.BackupReminder.daysSince(now, last)} days ago.")
             .setContentIntent(open).setAutoCancel(true).build()
         NotificationManagerCompat.from(context).notify(7000, n)
         c.settings.reminderNotifiedAt = now

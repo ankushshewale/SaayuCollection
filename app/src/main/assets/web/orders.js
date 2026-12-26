@@ -407,12 +407,13 @@ async function orderDetail(el, id) {
         if (d.status === 'SENT_TO_WHOLESALER') L.push(['Supplier confirmed', () => act('confirm', {}, 'Marked confirmed'), 'primary'], ['Confirmed with new price', () => pricesDialog(true), 'secondary']);
         else if (d.status === 'CONFIRMED') L.push(d.canShip ? ['Add shipping details', shipDialog, 'primary'] : d.waitsForBalance ? ['Record payment', recordPayment, 'primary'] : [`Pay supplier ${wDue}`, payWholesaler, 'primary']);
         else L.push(['Mark as delivered', markDelivered, 'primary'], ['Copy tracking number', async () => toast(await copyText(d.tracking) ? 'Tracking number copied' : 'Could not copy', false), 'secondary']);
+        if (d.status !== 'SENT_TO_WHOLESALER' && d.status !== 'CONFIRMED' && d.payable) L.push([`Pay supplier ${rupees(d.payable)}`, payWholesaler, 'quiet']);
         break;
       case 'CANCELLED':
         if (d.archived) L.push(['Unarchive order', () => act('unarchive', {}, 'Order unarchived'), 'primary']);
         else if (!d.money.archiveBlocker) L.push(['Archive order', () => act('archive', {}, 'Order archived'), 'primary']);
         break;
-      case 'DELIVERED': L.push(['Report a problem', reportDialog, 'quiet-plum']); break;
+      case 'DELIVERED': if (d.payable) L.push([`Pay supplier ${rupees(d.payable)}`, payWholesaler, 'secondary']); L.push(['Report a problem', reportDialog, 'quiet-plum']); break;
       case 'ISSUE': L.push(['Send claim to supplier', claim, 'primary'], ['Mark issue resolved', () => act('resolve', {}, 'Marked resolved'), 'secondary']); break;
     }
     // A balance can be taken and asked for at any stage.
@@ -434,7 +435,7 @@ async function orderDetail(el, id) {
       actions: `<span style="display:flex;align-items:center;gap:8px">${statePill(d.state, d.stateLabel)}${d.status === 'CANCELLED' ? '' : d.remaining ? `<span class="pill-s" style="background:var(--warn-soft);color:var(--warn-ink)">${rupees(d.remaining)} due</span>` : '<span class="pill-s" style="background:var(--ok-soft);color:var(--ok-ink)">Paid</span>'}</span>` });
     el.innerHTML = `<div class="two" style="grid-template-columns:minmax(0,1fr) 400px"><div class="stack">${stateBanner(d)}
       <section class="card"><h2 class="h3">Progress</h2><div style="padding-top:4px">${timelineHtml(d)}</div></section>
-      <section class="card"><h2 class="h3">Items</h2>${d.items.map(i => `<div class="cline" style="grid-template-columns:76px minmax(0,1fr) auto auto">${thumb(i.photo, 160, 96)}<div><div style="font-weight:700">${esc(i.name)}</div><div class="mut" style="font-size:13px">${i.code ? 'Code ' + esc(i.code) : ''}${i.color ? ' &middot; ' + esc(i.color) : ''}</div>${mainOnlyNote(i)}</div><div>&times; ${i.quantity}</div><div style="text-align:right;font-weight:700">${rupees(i.unitPrice * i.quantity)}<div class="mut" style="font-size:12px;font-weight:400">cost ${rupees(i.unitWholesalePrice * i.quantity)}</div></div></div>`).join('')}</section></div>
+      <section class="card"><h2 class="h3">Items</h2>${d.items.map(i => `<div class="cline" style="grid-template-columns:76px minmax(0,1fr) auto auto">${thumb(i.photo, 160, 96)}<div><div style="font-weight:700">${esc(i.name)}</div><div class="mut" style="font-size:13px">${i.code ? 'Code ' + esc(i.code) : ''}${i.color ? ' &middot; ' + esc(i.color) : ''}</div>${mainOnlyNote(i)}${i.color || i.mainOnly ? `<button type="button" class="btnq" data-photo="${i.id}" style="padding-left:0">${i.mainOnly ? 'Choose photo' : 'Change photo'}</button>` : ''}</div><div>&times; ${i.quantity}</div><div style="text-align:right;font-weight:700">${rupees(i.unitPrice * i.quantity)}<div class="mut" style="font-size:12px;font-weight:400">cost ${rupees(i.unitWholesalePrice * i.quantity)}</div></div></div>`).join('')}</section></div>
       <div class="stack"><section class="card acts">${btns.map(([label, , kind], i) => kind === 'primary' ? `<button class="btn" data-a="${i}">${esc(label)}</button>` : kind === 'secondary' ? `<button class="btn2" data-a="${i}">${esc(label)}</button>` : `<button class="btnq" data-a="${i}" style="${kind === 'quiet' ? 'color:var(--bad)' : ''}">${esc(label)}</button>`).join('') || `<div class="mut">${d.money.archiveBlocker ? 'Archive: ' + esc(d.money.archiveBlocker) : 'Nothing more to do on this order.'}</div>`}
         ${d.status !== 'CANCELLED' ? '<hr style="border:0;border-top:1px solid var(--line2);width:100%;margin:4px 0"><button class="btn2" id="custMsg">Send details + terms to customer</button>' : ''}</section>
       <section class="card" id="shipCard" hidden></section>
@@ -447,6 +448,7 @@ async function orderDetail(el, id) {
         <div style="font-size:14px;line-height:1.6;margin-top:6px">${d.delivery.label ? '<b>' + esc(d.delivery.label) + '</b><br>' : ''}${esc(d.delivery.name)}${d.delivery.mobile ? ' &middot; ' + esc(d.delivery.mobile) : ''}<br>${esc(d.delivery.address) || '<span class="mut">No address</span>'}</div>
         ${d.canChangeAddress ? '<button class="btn2" id="chAddr" style="height:36px;font-size:14px;margin-top:12px">Change address</button>' : ''}<div class="mut" style="font-size:13px;margin-top:12px">Supplier: ${esc(d.wholesalerName)}</div></section></div></div>`;
     el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => handlers[Number(b.dataset.a)]());
+    el.querySelectorAll('[data-photo]').forEach(b => b.onclick = () => choosePhoto(d.items.find(i => i.id === Number(b.dataset.photo))));
     const cm = document.getElementById('custMsg'); if (cm) cm.onclick = () => openComposer({ ask: { kind: 'orderDetails', order: id }, title: 'Details and terms for the customer', intro: 'Send this once the customer has decided to order.' });
     el.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => paymentMessage(d.payments.find(p => p.id === Number(b.dataset.pay))));
     const th = document.getElementById('thanks'); if (th) th.onclick = thankYou;
@@ -504,15 +506,35 @@ async function orderDetail(el, id) {
   }
   function paymentReminder() { openComposer({ ask: { kind: 'paymentReminder', order: id }, title: 'Payment reminder', intro: 'A gentle message asking the customer to pay the rest.' }); }
 
+  // Picks which of the saree's photos one line shows. Nothing else about the order changes.
+  async function choosePhoto(item) {
+    let saree;
+    try { saree = await api('/api/sarees/' + item.sareeId); } catch (e) { toast(e.message, true); return; }
+    let picked = item.mainOnly ? '' : item.photo;
+    const names = p => [...new Set(saree.colors.filter(c => c.photoPath === p).map(c => c.name))].join(', ') || 'No color name';
+    const m = modal(`<h2 class="h3">Photo for this item</h2><p class="mut" style="margin:0 0 12px;font-size:13px">${item.color ? 'Ordered color: ' + esc(item.color) + '. ' : ''}Only the photo on this order line changes.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;max-height:50vh;overflow:auto">${saree.photos.map(p => `<button type="button" data-ph="${esc(p)}" aria-pressed="${p === picked}" style="padding:3px;border:3px solid ${p === picked ? 'var(--plum)' : 'transparent'};border-radius:12px;background:none;cursor:pointer;font:inherit;color:inherit"><img src="${photoUrl(p, 400)}" alt="" style="width:100%;aspect-ratio:4/5;object-fit:contain;background:var(--blush);border-radius:8px"><div class="mut" style="font-size:12px">${esc(names(p))}</div></button>`).join('') || '<p class="mut">This saree has no photo. Add one in the Catalogue first.</p>'}</div>
+      <div class="err" data-perr></div><div class="row-end" style="margin-top:14px"><button class="btnq" data-x>Cancel</button><button class="btn" data-ok disabled>Save</button></div>`, { width: 640 });
+    const ok = m.el.querySelector('[data-ok]');
+    m.el.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => {
+      picked = b.dataset.ph; ok.disabled = !item.mainOnly && picked === item.photo;
+      m.el.querySelectorAll('[data-ph]').forEach(x => { x.setAttribute('aria-pressed', String(x === b)); x.style.borderColor = x === b ? 'var(--plum)' : 'transparent'; });
+    });
+    m.el.querySelector('[data-x]').onclick = m.close;
+    ok.onclick = async () => { try { await post('photo', { itemId: item.id, path: picked }); m.close(); await load(); draw(); } catch (e) { m.el.querySelector('[data-perr]').textContent = e.message; } };
+  }
+
   function sendDialog() {
-    const shots = [...new Set(d.items.map(i => i.photo).filter(Boolean))];
+    // A main photo standing in for a missing color is not downloaded.
+    const shots = [...new Set(d.items.filter(i => !i.mainOnly).map(i => i.photo).filter(Boolean))];
+    const without = d.items.filter(i => i.mainOnly || !i.photo).map(i => i.name + (i.color ? ` (${i.color})` : ''));
     const zip = () => `/api/orders/${id}/photos-zip` + logo.query().replace('&', '?');
     let link = null;
     const logo = logoControl({ items: () => shots.map(p => ({ key: p, src: photoUrl(p), thumb: photoUrl(p, 200) })), changed: () => { if (link) link.href = zip(); } });
     const m = openComposer({
       ask: { kind: 'wholesalerOrder', order: id }, title: 'Send to supplier',
       intro: (d.wholesalerArchived ? `${d.wholesalerName} is archived. Check that they still supply before you send this. ` : '') + 'Download the photos (each saree in its chosen color), then send the message and photos in WhatsApp. Come back and mark it as sent.',
-      extra: `<div class="stack" style="gap:8px;margin-bottom:10px">${d.items.map(sareeLine).join('')}</div><div class="lghost"></div><a class="btn2" data-zip href="/api/orders/${id}/photos-zip" download>Download photos</a><div class="err" data-serr></div>`,
+      extra: `<div class="stack" style="gap:8px;margin-bottom:10px">${d.items.map(sareeLine).join('')}</div><div class="lghost"></div>${without.length ? `<div class="smsg warn">Not in the download, no photo for: ${esc(without.join(', '))}. Use &ldquo;Choose photo&rdquo; on the order to fix it, or send without it.</div>` : ''}<a class="btn2" data-zip href="/api/orders/${id}/photos-zip" download>Download photos</a><div class="err" data-serr></div>`,
       more: '<button class="btn2" data-sent>I sent it, mark as sent</button>',
     });
     link = m.el.querySelector('[data-zip]');
@@ -576,17 +598,29 @@ async function orderDetail(el, id) {
 
   function payWholesaler() {
     let credit = {};
-    const cash = () => d.wholesalerDue - Object.values(credit).reduce((a, b) => a + b, 0);
-    const pm = formDialog('Pay supplier', `<div class="kv"><span>Amount due</span><span style="font-size:20px;color:var(--plum)">${rupees(d.wholesalerDue)}</span></div><div class="mut" style="font-size:12px;margin-bottom:12px">The amount is always the exact amount due.</div>
+    const cash = () => d.payable - Object.values(credit).reduce((a, b) => a + b, 0);
+    const pm = formDialog('Pay supplier', `<div class="kv"><span>Amount due</span><span style="font-size:20px;color:var(--plum)">${rupees(d.payable)}</span></div><div class="mut" style="font-size:12px;margin-bottom:12px">The amount is always the exact amount due.</div>
       <div id="cred" style="margin-bottom:12px"></div><div class="kv" id="cashRow" hidden></div><label class="lbl">Method</label>${methodSelect()}<label class="lbl" style="margin-top:12px">Reference (optional)</label><input class="inp" id="note">`, 'Save payment',
       async m => { await post('pay-wholesaler', { method: m.el.querySelector('#method').value, note: m.el.querySelector('#note').value, credit }); m.close(); toast('Payment saved'); await load(); draw(); }, { sarees: true });
     const show = () => {
       const row = pm.el.querySelector('#cashRow');
       row.hidden = !Object.keys(credit).length;
       row.innerHTML = `<span>Cash to pay</span><span>${rupees(cash())}</span>`;
-      balanceCard(pm.el.querySelector('#cred'), 'credit', d.money.creditSources, credit, d.wholesalerDue, use => { credit = use; show(); });
+      balanceCard(pm.el.querySelector('#cred'), 'credit', d.money.creditSources, credit, d.payable, use => { credit = use; show(); });
     };
     show();
+  }
+
+  /** Resolves true only when the person chooses to ship with money still due. */
+  function shipAnyway(due) {
+    return new Promise(done => {
+      const m = modal(`<h2 class="h3">${rupees(due)} still due from the customer</h2><p>Order total ${rupees(d.price)} &middot; received ${rupees(d.received)}</p>
+        <div class="row-end"><button class="btnq" data-go>Ship anyway</button><button class="btn" data-x>Don't ship</button></div>`, { width: 420, onClose: () => done(false) });
+      // The first answer wins, so choosing is told before the dialog closes.
+      const end = v => { done(v); m.close(); };
+      m.el.querySelector('[data-go]').onclick = () => end(true);
+      m.el.querySelector('[data-x]').onclick = () => end(false);
+    });
   }
 
   function shipDialog() {
@@ -598,8 +632,11 @@ async function orderDetail(el, id) {
       async m => {
         const name = (courier === 'Other' ? m.el.querySelector('#other').value : courier).trim(), tracking = m.el.querySelector('#trk').value.trim();
         const file = m.el.querySelector('#sfile').files[0];
-        if (file) await api(`/api/upload/ship?order=${id}&courier=${encodeURIComponent(name)}&tracking=${encodeURIComponent(tracking)}`, { method: 'POST', body: file });
-        else await post('ship', { courier: name, tracking });
+        await load();
+        const due = Math.max(0, d.price - d.received);
+        if (due && name && tracking && !(await shipAnyway(due))) return;
+        if (file) await api(`/api/upload/ship?order=${id}&courier=${encodeURIComponent(name)}&tracking=${encodeURIComponent(tracking)}&due=${due}`, { method: 'POST', body: file });
+        else await post('ship', { courier: name, tracking, due });
         m.close(); toast('Marked as shipped'); await load(); draw();
         openComposer({ ask: { kind: 'shipped', order: id }, title: 'Tell the customer', intro: 'The order is shipped. You can send this message to the customer.' });
       }, { intro: `Expected delivery in about ${d.deliveryDays} days.` });

@@ -3,6 +3,8 @@ package com.saayu.collection.web
 import com.saayu.collection.data.BackupManager
 import com.saayu.collection.data.RestoreManager
 import com.saayu.collection.data.RestoreState
+import com.saayu.collection.domain.share.MessageField
+import com.saayu.collection.domain.share.MessageFields
 import com.saayu.collection.domain.share.MessageKind
 import com.saayu.collection.domain.share.Templates
 import com.saayu.collection.data.SettingsService
@@ -49,6 +51,7 @@ class SettingsApi(
             m == "POST" && p == "/api/backup/prepare" -> prepare()
             m == "GET" && p == "/api/backup/part" -> part(request)
             m == "DELETE" && p == "/api/backup" -> { backupFile.delete(); ok() }
+            m == "POST" && p == "/api/backup/done" -> downloaded(request)
             m == "POST" && p == "/api/restore/part" -> restorePart(request)
             m == "POST" && p == "/api/restore/inspect" -> inspect(request)
             m == "GET" && p == "/api/restore/status" -> status()
@@ -62,9 +65,13 @@ class SettingsApi(
     private suspend fun view(): HttpResponse {
         val v = service.view()
         val backups = JSONArray()
-        v.backups.forEach { backups.put(JSONObject().put("time", it.time).put("name", it.fileName).put("size", it.sizeBytes).put("sarees", it.sarees).put("photos", it.photos).put("wholesalers", it.wholesalers).put("customers", it.customers).put("orders", it.orders).put("payments", it.payments)) }
+        v.backups.forEach {
+            backups.put(JSONObject().put("time", it.time).put("name", it.fileName).put("size", it.sizeBytes).put("sarees", it.sarees).put("photos", it.photos)
+                .put("wholesalers", it.wholesalers).put("customers", it.customers).put("orders", it.orders).put("payments", it.payments)
+                .put("status", it.status()).put("videos", it.videoLine()).put("safety", it.safety))
+        }
         return json(JSONObject().put("terms", v.terms).put("template", v.template).put("ownerMobile", v.ownerMobile)
-            .put("includeVideos", v.includeVideos).put("lastBackup", v.lastBackup).put("photos", v.photos).put("bytes", v.bytes)
+            .put("includeVideos", v.includeVideos).put("lastBackup", v.lastBackup).put("lastLaptopDownload", v.lastLaptopDownload).put("photos", v.photos).put("bytes", v.bytes)
             .put("backups", backups).put("reminderDays", service.reminderDays))
     }
 
@@ -81,15 +88,26 @@ class SettingsApi(
     }
 
     /** The customer message for a made-up saree, so the editor can show what the customer will see. */
-    private fun preview(request: HttpRequest): HttpResponse {
+    private suspend fun preview(request: HttpRequest): HttpResponse {
         val t = body(request).optString("template", CustomerMessage.DEFAULT_TEMPLATE)
-        return json(JSONObject().put("preview", CustomerMessage.render(t, "Soft Georgette saree", "AB1234", 950, listOf("Navy Blue"), "", "Pure georgette\nWith blouse piece")))
+        if (t.length > MAX_TEXT) throw ApiError(400, "This text is too long")
+        return json(
+            JSONObject().put("preview", CustomerMessage.render(t, "Soft Georgette saree", "AB1234", 950, listOf("Navy Blue"), service.terms(), "Pure georgette\nWith blouse piece"))
+                .put("problem", com.saayu.collection.domain.share.Templates.problem(t, CustomerMessage.placeholders) ?: ""),
+        )
+    }
+
+    /** The laptop says it received every part. It is noted apart: the phone cannot check the laptop's copy. */
+    private fun downloaded(request: HttpRequest): HttpResponse {
+        val size = JSONObject(String(request.body, Charsets.UTF_8).ifBlank { "{}" }).optLong("size", -1)
+        if (!backupFile.isFile || size != backupFile.length()) return err(409, "The download was not complete.")
+        service.laptopDownloaded(System.currentTimeMillis())
+        return ok()
     }
 
     private suspend fun prepare(): HttpResponse {
         backupFile.delete()
         backup.backupToFile(backupFile)?.let { return err(500, it) }
-        service.backedUp(System.currentTimeMillis())
         val size = backupFile.length()
         val parts = ((size + PART - 1) / PART).toInt().coerceAtLeast(1)
         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())
@@ -116,6 +134,10 @@ class SettingsApi(
         return ok()
     }
 
+    private fun fields(list: List<MessageField>) = JSONArray().also { out ->
+        list.forEach { out.put(JSONObject().put("token", it.token).put("name", it.name).put("example", it.example).put("condition", it.condition)) }
+    }
+
     private fun messageKind(key: String) = MessageKind.of(key) ?: throw ApiError(400, "Bad request")
 
     private suspend fun messages(): HttpResponse {
@@ -123,9 +145,12 @@ class SettingsApi(
         MessageKind.entries.forEach { k ->
             val (text, edited) = service.message(k)
             rows.put(JSONObject().put("key", k.compose.key).put("title", k.title).put("supplier", k.supplier).put("text", text)
-                .put("edited", edited).put("default", k.default).put("placeholders", JSONArray(k.placeholders)))
+                .put("edited", edited).put("default", k.default).put("fields", fields(MessageFields.list(k))).put("notes", JSONArray(Templates.notes(k, text))))
         }
-        return json(JSONObject().put("messages", rows))
+        return json(
+            JSONObject().put("messages", rows).put("price", JSONObject().put("fields", fields(MessageFields.price())).put("default", CustomerMessage.DEFAULT_TEMPLATE))
+                .put("help", MessageFields.HELP).put("ticks", MessageFields.TICKS),
+        )
     }
 
     private suspend fun previewMessage(request: HttpRequest): HttpResponse {
@@ -133,7 +158,7 @@ class SettingsApi(
         val kind = messageKind(b.optString("key"))
         val text = b.optString("text")
         if (text.length > 20_000) throw ApiError(400, "This text is too long")
-        return json(JSONObject().put("preview", service.previewMessage(kind, text)).put("problem", Templates.problem(kind, text) ?: ""))
+        return json(JSONObject().put("preview", service.previewMessage(kind, text)).put("problem", Templates.problem(kind, text) ?: "").put("notes", JSONArray(Templates.notes(kind, text))))
     }
 
     private suspend fun inspect(request: HttpRequest): HttpResponse {

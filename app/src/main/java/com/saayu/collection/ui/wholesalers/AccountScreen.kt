@@ -221,8 +221,11 @@ fun WholesalerAccountScreen(
                 }
             }
             if (a != null && !removed && a.owed > 0) {
-                Button(onClick = onPay, modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Pay ${Pricing.rupees(a.owed)}", fontWeight = FontWeight.SemiBold)
+                Column(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.saayu.collection.ui.settings.PayBreakdown(a.totals)
+                    Button(onClick = onPay, enabled = a.totals.payable > 0, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(if (a.totals.payable > 0) "Pay ${Pricing.rupees(a.totals.payable)}" else "Pay supplier", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         },

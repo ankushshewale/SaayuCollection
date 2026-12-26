@@ -79,7 +79,7 @@ object BackupZip {
 
     fun write(
         out: OutputStream, dbFile: File, photosDir: File, thumbsDir: File? = null, videosDir: File? = null, parcelsDir: File? = null,
-        settings: String? = null, missing: List<String> = emptyList(), created: Long = System.currentTimeMillis(),
+        settings: String? = null, missing: List<String> = emptyList(), created: Long = System.currentTimeMillis(), onEntry: (Int) -> Unit = {},
     ): Manifest {
         val files = LinkedHashMap<String, Digest>()
         ZipOutputStream(out).use { zip ->
@@ -87,6 +87,7 @@ object BackupZip {
                 zip.putNextEntry(ZipEntry(name))
                 files[name] = input.use { Digest.copy(it, zip) }
                 zip.closeEntry()
+                onEntry(files.size)
             }
             fun folder(prefix: String, dir: File?) {
                 dir?.listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { add("$prefix/${it.name}", it.inputStream()) }
@@ -121,7 +122,7 @@ object BackupZip {
      * Reads a whole backup, unpacking into [target] (or only checking it when null; the database is still written to
      * [dbCopy] if given). Throws on a name that is not allowed, a repeated name, or more than [maxBytes].
      */
-    fun read(input: InputStream, target: File?, dbCopy: File? = null, maxBytes: Long = Long.MAX_VALUE): Contents {
+    fun read(input: InputStream, target: File?, dbCopy: File? = null, maxBytes: Long = Long.MAX_VALUE, onEntry: (Int) -> Unit = {}): Contents {
         val root = target?.canonicalFile
         val files = LinkedHashMap<String, Digest>()
         var manifest: Manifest? = null
@@ -147,6 +148,7 @@ object BackupZip {
                 }
                 total += digest.size
                 files[entry.name] = digest
+                onEntry(files.size)
             }
             // Read to the very end: a protected file only shows that it was cut or changed once all of it is read.
             val rest = ByteArray(8 * 1024)

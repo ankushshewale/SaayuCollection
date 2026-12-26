@@ -94,9 +94,9 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
         c.customers.observeAll(),
         c.sarees.observe(0),
         c.sareePhotos.observeAll(),
-        combine(combine(c.payments.observeAll(), c.holds.observeAll()) { p, h -> p to h }, c.orderItems.observeAll(), c.sareeColors.observeAll()) { p, i, colors -> Triple(p, i, colors) },
+        combine(combine(c.payments.observeAll(), c.holds.observeAll()) { p, h -> p to h }, c.orderItems.observeAll()) { p, i -> p to i },
     ) { orders, customers, sarees, photos, paymentsAndItems ->
-        val (money, items, colors) = paymentsAndItems
+        val (money, items) = paymentsAndItems
         val (payments, holds) = money
         val now = System.currentTimeMillis()
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
@@ -107,7 +107,7 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
         val lines = items.groupBy { it.orderId }
         orders.map { o ->
             val r = (received[o.id] ?: 0) - if (o.status == OrderStatus.CANCELLED) 0 else com.saayu.collection.domain.Money.heldAside(o.id, holds)
-            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, items, colors, covers[o.sareeId])
+            val pic = com.saayu.collection.domain.ItemPic.forOrder(o, items, covers[o.sareeId])
             OrderRow(
                 o, customers.firstOrNull { it.id == o.customerId }, sarees.firstOrNull { it.id == o.sareeId }, pic.path, r,
                 OrderRules.state(o, r, now, paidOut[o.id] ?: 0), ((lines[o.id]?.size ?: 1) - 1).coerceAtLeast(0),
@@ -148,8 +148,7 @@ suspend fun buildOrderCards(
     if (grouped && style == CardStyle.WHOLESALER && d.items.size >= 2) {
         val photos = orderLinePhotos(c, d)
         val lines = d.items.mapIndexed { i, r ->
-            val colors = r.saree?.let { c.sareeColors.get(it.id) }.orEmpty()
-            val color = colors.firstOrNull { it.colorName == r.item.colorName }
+            val color = lineColor(c, r)
             com.saayu.collection.ui.sarees.GroupLine(
                 photos[i], r.saree?.name.orEmpty(), r.saree?.code.orEmpty(),
                 r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, r.item.unitWholesalePrice,
@@ -161,19 +160,27 @@ suspend fun buildOrderCards(
     val photos = orderLinePhotos(c, d)
     val specs = d.items.mapIndexedNotNull { i, r ->
         val saree = r.saree ?: return@mapIndexedNotNull null
-        val color = c.sareeColors.get(saree.id).firstOrNull { it.colorName == r.item.colorName }
-        val file = photos[i] ?: return@mapIndexedNotNull null
-        CardSpec(file, saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, if (style == CardStyle.WHOLESALER) r.item.unitWholesalePrice else r.item.unitPrice, delivery.name, delivery.mobile, delivery.street, delivery.taluka, delivery.district, delivery.state, delivery.pincode)
+        val color = lineColor(c, r)
+        CardSpec(photos[i], saree.name, saree.code, r.item.colorName, color?.colorHex.orEmpty(), r.item.quantity, if (style == CardStyle.WHOLESALER) r.item.unitWholesalePrice else r.item.unitPrice, delivery.name, delivery.mobile, delivery.street, delivery.taluka, delivery.district, delivery.state, delivery.pincode)
     }
     return withContext(Dispatchers.IO) { buildLabelCards(context, specs, style, fields, folder, logo) }
 }
 
-/** The photo of each order line, in the ordered color where it has one; null where there is none. */
+/**
+ * The photo of each order line: the one kept for it, or the saree's main photo when no color was ordered. Null
+ * when the ordered color's photo is not available; another color's picture is never used instead.
+ */
 suspend fun orderLinePhotos(c: AppContainer, d: OrderDetail): List<java.io.File?> = d.items.map { r ->
-    val color = r.saree?.let { c.sareeColors.get(it.id) }.orEmpty().firstOrNull { it.colorName == r.item.colorName }
-    val path = color?.photoPath?.takeIf { it.isNotBlank() } ?: r.cover
-    path?.let { c.photos.file(it) }?.takeIf { it.exists() }
+    val path = r.item.photoPath.ifBlank { r.cover.takeIf { r.item.colorName.isBlank() }.orEmpty() }
+    path.takeIf { it.isNotBlank() }?.let { c.photos.file(it) }?.takeIf { it.exists() }
 }
+
+/** The color now on the line's own photo, for the color dot. */
+private suspend fun lineColor(c: AppContainer, r: OrderItemRow) =
+    r.item.photoPath.takeIf { it.isNotBlank() }?.let { path ->
+        val here = c.sareeColors.get(r.item.sareeId).filter { it.photoPath == path }
+        here.firstOrNull { it.colorName == r.item.colorName } ?: here.firstOrNull()
+    }
 
 data class OrderItemRow(val item: OrderItem, val saree: Saree?, val cover: String?, val mainOnly: Boolean = false)
 
@@ -189,6 +196,8 @@ data class OrderDetail(
     val items: List<OrderItemRow> = emptyList(),
     /** Paid on this order but kept for a later one; not part of [received]. */
     val held: Int = 0,
+    /** What the supplier is owed and how much of it may be paid now. */
+    val supplier: com.saayu.collection.domain.PayState = com.saayu.collection.domain.PayState(0, 0),
 ) {
     /** What has been paid to the wholesaler for this order. */
     val paidToWholesaler: Int get() = OrderRules.paidToWholesaler(order, payments)
@@ -222,11 +231,11 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
                 photos.firstOrNull()?.filePath, payments, received,
                 OrderRules.state(order, received, System.currentTimeMillis(), OrderRules.paidToWholesaler(order, payments)),
                 items.map { i ->
-                    val colorPhoto = c.sareeColors.get(i.sareeId).firstOrNull { it.colorName == i.colorName && it.photoPath.isNotBlank() }?.photoPath
-                    val pic = com.saayu.collection.domain.ItemPic.of(i.colorName, colorPhoto, c.sareePhotos.get(i.sareeId).firstOrNull()?.filePath)
+                    val pic = com.saayu.collection.domain.ItemPic.of(i.colorName, i.photoPath, c.sareePhotos.get(i.sareeId).firstOrNull()?.filePath)
                     OrderItemRow(i, c.sarees.get(i.sareeId), pic.path, pic.mainOnly)
                 },
                 held = if (order.status == OrderStatus.CANCELLED) 0 else com.saayu.collection.domain.Money.heldAside(order.id, holds),
+                supplier = c.orderService.supplierState(order, OrderRules.paidToWholesaler(order, payments)),
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -283,6 +292,8 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     fun confirm() { viewModelScope.launch { service.confirm(orderId) } }
 
     fun cancel(reason: String) { viewModelScope.launch { service.cancel(orderId, reason) } }
+
+    fun setLinePhoto(itemId: Long, path: String) { viewModelScope.launch { service.setItemPhoto(orderId, itemId, path) } }
 
     fun markDelivered() { viewModelScope.launch { service.markDelivered(orderId) } }
 
@@ -389,11 +400,21 @@ class ShippingViewModel(private val c: AppContainer, private val orderId: Long) 
     val sameNumber = _tracking.mapLatest { c.shipping.docketOnOrder(it, orderId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    fun save(onDone: (courier: String, tracking: String) -> Unit) {
+    /** The customer balance being asked about before shipping: due, order total, received. */
+    val balance = MutableStateFlow<Triple<Int, Int, Int>?>(null)
+
+    fun save(onDone: (courier: String, tracking: String) -> Unit, dueSeen: Int = 0) {
+        balance.value = null
         val courier = _courier.value.trim()
         val tracking = _tracking.value.trim()
         viewModelScope.launch {
-            when (val r = c.shipping.shipManually(orderId, courier, tracking, photo.value, "Phone")) {
+            val full = c.orderService.full(orderId)
+            val owing = full?.let { OrderRules.due(it.order, it.received) } ?: 0
+            if (full != null && owing > 0 && owing != dueSeen && OrderRules.shippingError(courier, tracking) == null) {
+                balance.value = Triple(owing, full.order.sellingPrice, full.received)
+                return@launch
+            }
+            when (val r = c.shipping.shipManually(orderId, courier, tracking, photo.value, "Phone", dueSeen)) {
                 is com.saayu.collection.data.ShippingResult.Refused -> _error.value = r.message
                 is com.saayu.collection.data.ShippingResult.Ok -> onDone(courier, tracking)
             }

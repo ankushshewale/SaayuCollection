@@ -8,6 +8,7 @@ import com.saayu.collection.domain.CustomerMessage
 data class SettingsView(
     val terms: String, val template: String, val ownerMobile: String, val includeVideos: Boolean,
     val lastBackup: Long, val photos: Int, val bytes: Long, val backups: List<BackupRecord>,
+    val lastLaptopDownload: Long = 0,
 )
 
 /** The texts and options in Settings, shared by the phone and the laptop view. */
@@ -23,7 +24,7 @@ class SettingsService(
         val videoBytes = videos.file(VideoStore.DIR).listFiles()?.sumOf { it.length() } ?: 0L
         return SettingsView(
             terms(), template(), settings.ownerMobile.value, settings.backupIncludeVideos.value,
-            settings.lastBackupAt.value, all.size, photoBytes + videoBytes + (photos.file(ParcelStore.DIR).listFiles()?.sumOf { it.length() } ?: 0L), settings.backupHistory.value,
+            settings.lastBackupAt.value, all.size, photoBytes + videoBytes + (photos.file(ParcelStore.DIR).listFiles()?.sumOf { it.length() } ?: 0L), settings.backupHistory.value, settings.lastLaptopDownload.value,
         )
     }
 
@@ -33,7 +34,7 @@ class SettingsService(
     suspend fun template(): String = CustomerMessage.normalize(db.appTextDao().get(AppText.TEMPLATE)?.value)
     /** Saves the customer price message; returns why it was not saved, or null. */
     suspend fun saveTemplate(text: String): String? {
-        com.saayu.collection.domain.share.Templates.problem(text, com.saayu.collection.domain.CustomerMessage.placeholders + "terms")?.let { return it }
+        Templates.problem(text, CustomerMessage.placeholders)?.let { return it }
         db.appTextDao().put(AppText(AppText.TEMPLATE, text))
         return null
     }
@@ -62,7 +63,7 @@ class SettingsService(
 
     fun setOwnerMobile(v: String) = settings.setOwnerMobile(v.filter { it.isDigit() || it == '+' || it == ' ' }.take(16))
     fun setIncludeVideos(on: Boolean) = settings.setBackupIncludeVideos(on)
-    fun backedUp(time: Long) = settings.setLastBackup(time)
+    fun laptopDownloaded(time: Long) = settings.setLaptopDownload(time)
     val reminderDays: Int get() = settings.backupReminderDays.value
     fun setReminderDays(days: Int) {
         if (days in com.saayu.collection.domain.BackupReminder.CHOICES) settings.setBackupReminderDays(days)

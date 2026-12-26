@@ -29,7 +29,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ShipmentEvent::class,
         AdvanceHold::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,9 +53,38 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** Every step from the first version to today's. */
-        val ALL_MIGRATIONS by lazy { arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17) }
+        val ALL_MIGRATIONS by lazy { arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18) }
 
         /** Part payment. Every order there already is was taken as full advance. */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            /**
+             * Order and cart lines keep the photo of their color. A line is filled only when exactly one photo of
+             * that saree carries exactly the saved color name, which is what the app shows today.
+             */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf("order_item", "cart_item").forEach { t ->
+                    db.execSQL("ALTER TABLE $t ADD COLUMN photoPath TEXT NOT NULL DEFAULT ''")
+                    val match = "FROM saree_color c WHERE c.sareeId = $t.sareeId AND c.colorName = $t.colorName AND c.photoPath != ''"
+                    db.execSQL(
+                        "UPDATE $t SET photoPath = (SELECT MIN(c.photoPath) $match) " +
+                            "WHERE colorName != '' AND (SELECT COUNT(DISTINCT c.photoPath) $match) = 1",
+                    )
+                }
+                // Orders already sent out with the supplier still owed stay payable. Written once, never added to.
+                db.execSQL(
+                    "INSERT OR IGNORE INTO app_text (key, value) SELECT '${com.saayu.collection.domain.SupplierPay.LEGACY_KEY}', " +
+                        "IFNULL(GROUP_CONCAT(id || ':' || due), '') FROM (SELECT o.id AS id, o.wholesalePrice - " +
+                        "IFNULL((SELECT SUM(p.amount) FROM payment p WHERE p.orderId = o.id AND p.direction = 'OUT'), 0) AS due " +
+                        "FROM orders o WHERE o.status IN ('SHIPPED', 'DELIVERED') AND o.sentToWholesalerAt IS NOT NULL) WHERE due > 0",
+                )
+                // The price message as it was before terms were split off has read as the app's own ever since.
+                db.execSQL(
+                    "UPDATE app_text SET value = '' WHERE key = 'template' AND value = ?",
+                    arrayOf<Any>(com.saayu.collection.domain.CustomerMessage.OLD_DEFAULT_TEMPLATE),
+                )
+            }
+        }
+
         val MIGRATION_16_17 = object : Migration(16, 17) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE orders ADD COLUMN paymentMode TEXT NOT NULL DEFAULT 'FULL'")

@@ -267,7 +267,7 @@ class MoneyService(private val db: AppDatabase) {
         val mine = items.getForOrder(o.id)
         items.getForOrder(partId).forEach { line ->
             val same = mine.firstOrNull {
-                it.sareeId == line.sareeId && it.colorName == line.colorName && it.unitPrice == line.unitPrice && it.unitWholesalePrice == line.unitWholesalePrice
+                it.sareeId == line.sareeId && it.colorName == line.colorName && it.photoPath == line.photoPath && it.unitPrice == line.unitPrice && it.unitWholesalePrice == line.unitWholesalePrice
             }
             if (same != null) items.update(same.copy(quantity = same.quantity + line.quantity, discount = same.discount + line.discount)) else items.insert(line.copy(id = 0, orderId = o.id))
         }

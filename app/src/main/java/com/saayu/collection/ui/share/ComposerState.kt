@@ -80,6 +80,8 @@ class ComposerImages(
     /** A card with no label at all is not a card; a plain photo is fine. */
     val requireLabel: Boolean = true,
     val note: String = "",
+    /** What the person should know before sending, such as a line without its photo. */
+    val warning: String = "",
     /** Several files lose a typed caption in WhatsApp, so the text is pasted. */
     val count: Int = 0,
     /** The pictures the logo can go on; null when there is nothing to put it on. */

@@ -245,6 +245,8 @@ data class CartItem(
     val colorName: String = "",
     val quantity: Int = 1,
     val unitPrice: Int,
+    /** The chosen color's own photo; empty when it had none. It outlives renames of the color. */
+    @androidx.room.ColumnInfo(defaultValue = "") val photoPath: String = "",
 )
 
 /**
@@ -270,6 +272,8 @@ data class OrderItem(
     val unitWholesalePrice: Int,
     /** This line's share of the order's discount, in rupees, for all its units. */
     @androidx.room.ColumnInfo(defaultValue = "0") val discount: Int = 0,
+    /** The ordered color's photo; empty when not known, never guessed from a name afterwards. */
+    @androidx.room.ColumnInfo(defaultValue = "") val photoPath: String = "",
 )
 
 @Entity(

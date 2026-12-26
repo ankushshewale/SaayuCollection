@@ -491,8 +491,6 @@ fun AppNav(
                 onBack = { nav.popBackStack() },
                 onPay = { nav.navigate(Routes.payWholesaler(it)) },
                 onOpenWholesaler = { nav.navigate(Routes.wholesalerAccount(it)) },
-                onTerms = { nav.navigate(Routes.terms(it, false)) },
-                onTemplate = { nav.navigate(Routes.template(0L)) },
                 onOrderMessages = { nav.navigate(Routes.ORDER_MESSAGES) },
                 onBackup = { nav.navigate(Routes.BACKUP) },
                 onUnusedPhotos = { nav.navigate(Routes.UNUSED_PHOTOS) },

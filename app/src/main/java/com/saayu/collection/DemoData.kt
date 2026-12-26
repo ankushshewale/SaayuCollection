@@ -135,6 +135,7 @@ object DemoData {
                 c.orderItems.insert(
                     OrderItem(
                         orderId = id, sareeId = sareeIds[it.saree], colorName = it.color, quantity = it.qty,
+                        photoPath = c.sareeColors.get(sareeIds[it.saree]).firstOrNull { s -> s.colorName == it.color && s.photoPath.isNotBlank() }?.photoPath.orEmpty(),
                         unitPrice = specs[it.saree].wholesale + specs[it.saree].margin, unitWholesalePrice = specs[it.saree].wholesale,
                     ),
                 )

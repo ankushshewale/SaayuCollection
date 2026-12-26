@@ -31,6 +31,30 @@ object ComposeText {
     private val colorList = Tick("colors", "Color list", false)
 
     fun ticks(kind: ComposeKind, audience: Audience, input: ComposeInput, variant: PriceVariant = PriceVariant.MESSAGE): List<Tick> {
+        val offered = appTicks(kind, audience, input, variant)
+        val words = MessageKind.of(kind)?.let { input.custom[it.key] } ?: return offered
+        // Own words decide what can be said: a tick they have no place for is switched off, never added.
+        return offered.map { t ->
+            val places = placesFor[t.key]
+            if (t.disabled == null && places != null && places.none { Templates.has(words, it) }) t.copy(disabled = NOT_IN_WORDS) else t
+        }
+    }
+
+    const val NOT_IN_WORDS = "Not in your words"
+
+    /** The placeholders that carry each tick's detail. An empty list means the app's own words only. */
+    private val placesFor: Map<String, List<String>> = mapOf(
+        "price" to listOf("sarees"), "details" to listOf("sarees"), "ordered" to listOf("sarees"),
+        "terms" to listOf("terms"), "greet" to emptyList(), "thanks" to emptyList(),
+        "items" to listOf("items"), "total" to listOf("total", "amounts"), "due" to listOf("balance"),
+        "totals" to listOf("total", "received"), "status" to listOf("amounts", "paid_line"),
+        "mine" to listOf("my_mobile"), "code" to listOf("items_with_cost"), "wprice" to listOf("items_with_cost"),
+        "cust" to listOf("customer"), "video" to listOf("video_line"), "held" to listOf("held_sentence"),
+        "credit" to listOf("credit_sentence"), "tracking" to listOf("tracking"), "expected" to listOf("expected"),
+        "link" to listOf("tracking_link"),
+    ) + DeliveryTicks.keys.associateWith { listOf("deliver_to", "delivery_details") }
+
+    private fun appTicks(kind: ComposeKind, audience: Audience, input: ComposeInput, variant: PriceVariant): List<Tick> {
         val order = input.order
         return when (kind) {
             ComposeKind.PRODUCT -> when (audience) {
@@ -291,23 +315,24 @@ object ComposeText {
     }
 
     /** The saved template filled in. With the built-in one, price and details follow their ticks. */
-    private fun templated(input: ComposeInput, name: String, code: String, price: Int, colors: List<String>, notes: String, on: Set<String>): String {
+    private fun templated(input: ComposeInput, name: String, code: String, price: Int, colors: List<String>, notes: String, on: Set<String>, terms: String = ""): String {
         val own = isOwnTemplate(input.template)
         val template = CustomerMessage.normalize(input.template).let {
             if (!own && "price" !in on) it.replace(" for {price}", "") else it
         }
         val details = if ("details" in on) CustomerMessage.detailsOf(notes) else ""
-        return CustomerMessage.render(template, name, code, price, colors, "", details)
+        return CustomerMessage.render(template, name, code, price, colors, terms, details)
     }
 
     private fun priceReply(input: ComposeInput, on: Set<String>, variant: PriceVariant): String {
         if (variant == PriceVariant.TERMS_ONLY) return input.terms.trim()
         val s = input.sarees.firstOrNull() ?: return ""
-        var message = templated(input, s.name, s.code, s.sellingPrice, s.colors, s.notes, on)
+        val template = CustomerMessage.normalize(input.template)
+        var message = templated(input, s.name, s.code, s.sellingPrice, s.colors, s.notes, on, input.terms)
         if ("colors" in on && !templateHas(input.template, "colors") && s.colors.isNotEmpty()) {
             message = blocks(message, "Colors: ${s.colors.joinToString(", ")}")
         }
-        return if (variant == PriceVariant.WITH_TERMS) CustomerMessage.withTerms(message, input.terms) else message
+        return if (variant == PriceVariant.WITH_TERMS && !CustomerMessage.placesTerms(template)) CustomerMessage.withTerms(message, input.terms) else message
     }
 
     private fun orderDetails(input: ComposeInput, o: ShareOrder, on: Set<String>): String {

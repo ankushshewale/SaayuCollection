@@ -120,7 +120,7 @@ class ShippingApi(
             "discard" -> answer(service.discard(id))
             "confirm" -> {
                 val list = b.getJSONArray("picks")
-                val picks = (0 until list.length()).map { i -> list.getJSONObject(i).let { Pick(it.getLong("id"), it.getString("key")) } }
+                val picks = (0 until list.length()).map { i -> list.getJSONObject(i).let { Pick(it.getLong("id"), it.getString("key"), it.optInt("due", 0)) } }
                 answer(service.confirm(id, b.getInt("rev"), picks, ACTOR))
             }
             else -> null
@@ -149,7 +149,7 @@ class ShippingApi(
 
     private suspend fun shipWithPhoto(request: HttpRequest): HttpResponse {
         val order = id(request.query["order"]) ?: throw ApiError(400, "Which order?")
-        return answer(service.shipManually(order, request.query["courier"].orEmpty(), request.query["tracking"].orEmpty(), request.body.takeIf { it.isNotEmpty() }, ACTOR))
+        return answer(service.shipManually(order, request.query["courier"].orEmpty(), request.query["tracking"].orEmpty(), request.body.takeIf { it.isNotEmpty() }, ACTOR, request.query["due"]?.toIntOrNull() ?: 0))
     }
 
     private suspend fun labelCheck(request: HttpRequest): HttpResponse {

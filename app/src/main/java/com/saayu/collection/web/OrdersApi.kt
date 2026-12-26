@@ -220,7 +220,6 @@ class OrdersApi(
         val action = parts[1]
         if (m == "GET") return when (action) {
             "photos-zip" -> photosZip(id, request.query["logo"])
-            "shipped-message" -> shippedMessage(id, request)
             else -> null
         }
         if (m != "POST") return null
@@ -240,6 +239,7 @@ class OrdersApi(
             "keep" -> result(service.money.keep(id, b.optInt("amount", 0), b.optInt("expected", 0)))
             "review" -> result(service.money.review(id, answer(b.optJSONObject("customer")), answer(b.optJSONObject("wholesaler"))))
             "sent" -> result(service.markSent(id))
+            "photo" -> result(service.setItemPhoto(id, b.optLong("itemId"), b.optString("path")))
             "confirm" -> result(service.confirm(id))
             "cancel" -> result(service.cancel(id, b.optString("reason", "").ifBlank { com.saayu.collection.domain.Money.CUSTOMER_CANCELLED }))
             "delivered" -> result(service.markDelivered(id))
@@ -247,7 +247,7 @@ class OrdersApi(
             "unarchive" -> result(service.setArchived(id, false))
             "issue" -> result(service.reportIssue(id, b.optString("note", "")))
             "resolve" -> result(service.resolveIssue(id))
-            "ship" -> ship(id, b.optString("courier", ""), b.optString("tracking", ""))
+            "ship" -> ship(id, b.optString("courier", ""), b.optString("tracking", ""), b.optInt("due", 0))
             "pay-wholesaler" -> result(service.payWholesaler(id, method(), b.optString("note", ""), amounts(b.optJSONObject("credit"))))
             "address" -> result(service.changeAddress(id, b.optLong("addressId")))
             "prices" -> {
@@ -261,9 +261,9 @@ class OrdersApi(
     }
 
     /** Shipping by hand also goes into the shipment history. */
-    private suspend fun ship(id: Long, courier: String, tracking: String): HttpResponse {
-        val s = shipping ?: return result(service.ship(id, courier, tracking))
-        return when (val r = s.shipManually(id, courier, tracking, null, "Laptop")) {
+    private suspend fun ship(id: Long, courier: String, tracking: String, due: Int): HttpResponse {
+        val s = shipping ?: return result(service.ship(id, courier, tracking, due))
+        return when (val r = s.shipManually(id, courier, tracking, null, "Laptop", due)) {
             is com.saayu.collection.data.ShippingResult.Ok -> ok()
             is com.saayu.collection.data.ShippingResult.Refused -> err(if (r.message.startsWith("Order #")) 409 else 400, r.message)
         }
@@ -273,6 +273,7 @@ class OrdersApi(
 
     private suspend fun detail(id: Long): HttpResponse {
         val d = service.full(id) ?: return err(404, "Order not found")
+        val supplier = service.supplierState(d.order, d.paidOut)
         val o = d.order
         val items = JSONArray()
         d.items.forEach {
@@ -290,8 +291,6 @@ class OrdersApi(
         val delivery = o.delivery(cu)
         val wholesalerPhone = d.wholesaler?.whatsappNumber.orEmpty()
         val customerPhone = cu?.mobile.orEmpty()
-        val customerMessage = service.customerMessage(d)
-        val wholesalerMessage = service.wholesalerMessage(d)
         val out = JSONObject().put("id", o.id).put("status", o.status.name).put("state", d.state.name).put("stateLabel", d.state.label)
             .put("customerId", o.customerId).put("customerName", cu?.name.orEmpty()).put("customerMobile", customerPhone)
             .put("wholesalerId", d.wholesaler?.id ?: 0).put("wholesalerName", d.wholesaler?.name.orEmpty()).put("wholesalerPhone", wholesalerPhone)
@@ -309,37 +308,24 @@ class OrdersApi(
             .put("delivery", JSONObject().put("label", delivery.label).put("name", delivery.name).put("mobile", delivery.mobile).put("address", delivery.address))
             .put("canEditPrices", OrderRules.canEditPrices(o)).put("canEditWholesalerPrice", OrderRules.canEditWholesalerPrice(o, d.paidOut))
             .put("canChangeAddress", OrderRules.canChangeAddress(o)).put("canConfirm", OrderRules.canConfirm(o))
-            .put("canShip", OrderRules.canShip(o, d.paidOut)).put("canPayWholesaler", OrderRules.canPayWholesaler(o, d.paidOut, d.received))
+            .put("canShip", OrderRules.canShip(o, d.paidOut)).put("canPayWholesaler", supplier.payable > 0).put("payable", supplier.payable).put("payBlock", supplier.block?.reason.orEmpty())
             .put("partPayment", o.paymentMode == com.saayu.collection.data.PaymentMode.PART).put("waitsForBalance", OrderRules.waitsForBalance(o, d.received)).put("requiredNow", OrderRules.requiredNow(o))
             .put("canSend", OrderRules.canSendToWholesaler(o, d.received))
-            .put("customerMessage", customerMessage).put("wholesalerMessage", wholesalerMessage)
-            .put("wholesalerReminder", service.wholesalerReminder(d, sentOn = o.sentToWholesalerAt?.let { day(it) }))
-            .put("paymentReminder", service.paymentReminder(d)).put("claimMessage", service.claimMessage(d))
+            // Messages are written by the composer only, from the saved words.
             .put("wholesalerWa", OrderRules.whatsappNumber(wholesalerPhone)).put("customerWa", OrderRules.whatsappNumber(customerPhone))
-            .put("wholesalerLink", if (wholesalerPhone.isBlank()) JSONObject.NULL else OrderRules.waLink(wholesalerPhone, wholesalerMessage))
-            .put("reminderLink", if (customerPhone.isBlank()) JSONObject.NULL else OrderRules.waLink(customerPhone, service.paymentReminder(d)))
-            .put("claimLink", if (wholesalerPhone.isBlank()) JSONObject.NULL else OrderRules.waLink(wholesalerPhone, service.claimMessage(d)))
-            .put("customerLink", if (customerPhone.isBlank()) JSONObject.NULL else OrderRules.waLink(customerPhone, customerMessage))
         return json(out)
-    }
-
-    private suspend fun shippedMessage(id: Long, request: HttpRequest): HttpResponse {
-        val d = service.full(id) ?: return err(404, "Order not found")
-        val days = d.wholesaler?.deliveryDays ?: 6
-        val expected = day(d.order.expectedAt ?: OrderRules.expectedAt(System.currentTimeMillis(), days))
-        val text = service.shippedMessage(d, request.query["courier"].orEmpty(), request.query["tracking"].orEmpty(), expected)
-        val phone = d.customer?.mobile.orEmpty()
-        return json(JSONObject().put("text", text).put("expected", expected).put("link", if (phone.isBlank()) JSONObject.NULL else OrderRules.waLink(phone, text)))
     }
 
     /** One photo per saree line, the color's own photo, named in order so the wholesaler's chat shows what to send. */
     private suspend fun photosZip(id: Long, logoJson: String?): HttpResponse {
         val mark = com.saayu.collection.domain.LogoChoice.fromJson(logoJson)
         val d = service.full(id) ?: return err(404, "Order not found")
+        val supplier = service.supplierState(d.order, d.paidOut)
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             d.items.forEachIndexed { i, r ->
-                val path = r.photo ?: return@forEachIndexed
+                // A main photo standing in for a missing color is never sent.
+                val path = r.photo?.takeUnless { r.mainOnly } ?: return@forEachIndexed
                 if (!photos.isStored(path)) return@forEachIndexed
                 val f = photos.file(path).takeIf { it.exists() } ?: return@forEachIndexed
                 val name = "${i + 1}-${(r.saree?.code?.ifBlank { null } ?: r.saree?.name ?: "saree")}-${r.item.colorName.ifBlank { "photo" }}.jpg".replace(Regex("[^A-Za-z0-9._-]"), "_")

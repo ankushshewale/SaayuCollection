@@ -100,7 +100,13 @@ class SettingsApiTest {
         val zip = downloadBackup()
         val names = ZipInputStream(zip.inputStream()).use { z -> generateSequence { z.nextEntry }.map { it.name }.toList() }
         assertTrue(names.contains("saayu.db"))
-        assertTrue(obj(send("GET", "/api/settings")).getLong("lastBackup") > 0)
+        // The laptop's copy is noted apart, and only once all of it has arrived. It is never the verified backup.
+        assertEquals(0, obj(send("GET", "/api/settings")).getLong("lastLaptopDownload"))
+        assertEquals(409, send("POST", "/api/backup/done", """{"size":${zip.size - 1}}""").status)
+        assertEquals(0, obj(send("GET", "/api/settings")).getLong("lastLaptopDownload"))
+        assertEquals(200, send("POST", "/api/backup/done", """{"size":${zip.size}}""").status)
+        assertTrue(obj(send("GET", "/api/settings")).getLong("lastLaptopDownload") > 0)
+        assertEquals(0, obj(send("GET", "/api/settings")).getLong("lastBackup"))
         assertEquals(404, call("GET", "/api/backup/part", query = mapOf("n" to "5")).status)
         send("DELETE", "/api/backup")
         assertEquals(404, call("GET", "/api/backup/part", query = mapOf("n" to "0")).status)

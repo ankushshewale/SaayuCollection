@@ -144,7 +144,7 @@ fun SareeShareComposer(vm: SareeDetailViewModel, saree: Saree, onDismiss: () -> 
             build = { fields, logo, folder ->
                 buildLabelCards(context, specs(), if (audience == Audience.WHOLESALER) CardStyle.WHOLESALER else CardStyle.CUSTOMER, fields, folder, logo)
             },
-            logo = LogoTargets(specs().map { LogoItem(it.photo.path, it.photo) }),
+            logo = LogoTargets(specs().mapNotNull { s -> s.photo?.let { LogoItem(it.path, it) } }),
             labels = true,
             labelStrings = { f -> specs().flatMap { s -> listOfNotNull(s.name.takeIf { f.name }, s.code.takeIf { f.code }, s.color.takeIf { f.color }) }.distinct() },
             count = specs().size,
