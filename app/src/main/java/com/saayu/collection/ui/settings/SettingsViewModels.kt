@@ -99,15 +99,31 @@ class BackupViewModel(private val c: AppContainer) : ViewModel() {
     val lastBackup: StateFlow<Long> = c.settings.lastBackupAt
     val includeVideos: StateFlow<Boolean> = c.settings.backupIncludeVideos
     fun setIncludeVideos(on: Boolean) = c.settings.setBackupIncludeVideos(on)
+    val reminderDays: StateFlow<Int> = c.settings.backupReminderDays
+    fun setReminderDays(days: Int) = c.settings.setBackupReminderDays(days)
+    /** Checks a chosen file; the restore screen shows what comes of it. */
+    fun inspect(source: Uri) {
+        viewModelScope.launch { c.restore.inspect(fromLaptop = false) { c.restoreSource(source) } }
+    }
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
-    fun backup(target: Uri) {
+    /** Held only between choosing the password and choosing where the file goes; never stored. */
+    var pendingPassword: String? = null
+
+    fun backup(target: Uri, protect: Boolean = false) {
+        val password = pendingPassword
+        pendingPassword = null
         viewModelScope.launch {
+            // If the app was rebuilt in between, the password is gone: an unprotected file is never written in its place.
+            if (protect && password == null) {
+                _message.value = "Enter the password again, then choose the file."
+                return@launch
+            }
             _busy.value = true
-            val result = c.backup.backup(target)
+            val result = c.backup.backup(target, if (protect) password else null)
             result.record?.let { c.settings.addBackup(it); c.settings.setLastBackup(it.time) }
             _message.value = result.error ?: "Backup saved"
             _busy.value = false
@@ -119,20 +135,6 @@ class BackupViewModel(private val c: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val uri = Uri.parse(record.uri)
             if (c.backup.canRead(uri)) onFound(uri) else _message.value = "File not found. It may have been moved or deleted."
-        }
-    }
-
-    fun restore(source: Uri, onRestored: () -> Unit) {
-        viewModelScope.launch {
-            _busy.value = true
-            val error = c.backup.restore(source)
-            _busy.value = false
-            if (error == null) {
-                c.settings.setCurrentWholesaler(0L)
-                onRestored()
-            } else {
-                _message.value = error
-            }
         }
     }
 
@@ -185,21 +187,6 @@ class StorageViewModel(private val c: AppContainer) : ViewModel() {
             result.record?.let { c.settings.addBackup(it); c.settings.setLastBackup(it.time) }
             _message.value = result.error ?: "Backup saved"
             _busy.value = false
-        }
-    }
-
-    /** Replaces all data from the backup. Calls [onRestored] when the app must restart. */
-    fun restore(source: Uri, onRestored: () -> Unit) {
-        viewModelScope.launch {
-            _busy.value = true
-            val error = c.backup.restore(source)
-            _busy.value = false
-            if (error == null) {
-                c.settings.setCurrentWholesaler(0L)
-                onRestored()
-            } else {
-                _message.value = error
-            }
         }
     }
 

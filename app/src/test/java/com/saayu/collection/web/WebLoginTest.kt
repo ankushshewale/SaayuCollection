@@ -45,6 +45,7 @@ class WebLoginTest {
         "GET /api/inbox", "GET /api/inbox/1", "POST /api/inbox/1/add",
         "GET /api/settings", "PUT /api/settings", "PUT /api/settings/terms", "PUT /api/settings/template", "POST /api/settings/clean", "POST /api/template-preview",
         "POST /api/backup/prepare", "GET /api/backup/part", "DELETE /api/backup", "POST /api/restore/part", "POST /api/restore/apply",
+        "GET /api/wholesalers/1/delete-check", "POST /api/wholesalers/1/delete-permanently", "POST /api/restore/inspect", "POST /api/restore/safety", "GET /api/restore/status", "POST /api/restore/confirm",
         "GET /api/version", "GET /api/ping", "POST /api/logout", "GET /api/anything-new",
     )
 

@@ -124,7 +124,7 @@ class SareesApiTest {
         val r = call("POST", "/api/sarees", """{"wholesalerId":$w1,"name":"","price":5}""")
         assertEquals(400, r.status)
         assertEquals("Enter the saree name", obj(r).getString("error"))
-        assertEquals("Enter the wholesale price", obj(call("POST", "/api/sarees", """{"wholesalerId":$w1,"name":"A"}""")).getString("error"))
+        assertEquals("Enter the supplier cost", obj(call("POST", "/api/sarees", """{"wholesalerId":$w1,"name":"A"}""")).getString("error"))
         assertEquals(400, call("POST", "/api/sarees", "not json").status)
         assertEquals(0, obj(call("GET", "/api/sarees")).getJSONArray("sarees").length())
     }

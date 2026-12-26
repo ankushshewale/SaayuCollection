@@ -77,7 +77,7 @@ internal fun PriceCard(saree: Saree) {
     SectionCard {
         Column(Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Amount("Wholesale", saree.wholesalePrice, Modifier.weight(1f))
+                Amount("Supplier cost", saree.wholesalePrice, Modifier.weight(1f))
                 Sign("+")
                 Amount("Margin", saree.margin, Modifier.weight(1f))
                 Sign("=")
@@ -186,7 +186,7 @@ internal fun SareeActionsCard(onEdit: () -> Unit, onCopy: () -> Unit, onDelete: 
     SectionCard {
         ActionRow(Icons.Outlined.Edit, "Edit saree", Plum, onEdit)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        ActionRow(Icons.Outlined.ContentCopy, "Copy to another wholesaler", Plum, onCopy)
+        ActionRow(Icons.Outlined.ContentCopy, "Copy to another supplier", Plum, onCopy)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         ActionRow(Icons.Outlined.Delete, "Delete saree", MaterialTheme.colorScheme.error, onDelete)
     }

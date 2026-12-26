@@ -55,16 +55,17 @@ data class MoneyLists(
 
 class MoneyViewModel(private val c: AppContainer) : ViewModel() {
     val lists = combine(
-        c.orders.observeAll(), c.payments.observeAll(), c.sarees.observe(0), c.customers.observeAll(),
+        c.orders.observeAll(), combine(c.payments.observeAll(), c.holds.observeAll()) { p, h -> p to h }, c.sarees.observe(0), c.customers.observeAll(),
         combine(c.wholesalers.observeAll(), c.settings.currentWholesalerId) { w, id -> w to id },
-    ) { orders, payments, sarees, customers, (wholesalers, current) ->
+    ) { orders, (payments, holds), sarees, customers, (wholesalers, current) ->
         val byId = sarees.associateBy { it.id }
         val wholesalerOf = sarees.associate { it.id to it.wholesalerId }
-        val money = Money.toSettle(orders, payments, wholesalerOf, current)
+        val money = Money.toSettle(orders, payments, wholesalerOf, current, holds)
+        val advanceOf = money.advances.associate { it.order.id to it.amount }
         fun row(o: SareeOrder) = MoneyRowData(
             o, customers.firstOrNull { it.id == o.customerId }?.name.orEmpty(), byId[o.sareeId]?.name.orEmpty(),
             wholesalers.firstOrNull { it.id == wholesalerOf[o.sareeId] }?.name.orEmpty(),
-            Money.sum(payments, o.id, com.saayu.collection.data.PaymentDirection.IN),
+            advanceOf[o.id] ?: Money.sum(payments, o.id, com.saayu.collection.data.PaymentDirection.IN),
             Money.sum(payments, o.id, com.saayu.collection.data.PaymentDirection.OUT),
         )
         MoneyLists(
@@ -91,20 +92,28 @@ fun MoneyListScreen(credits: Boolean, onBack: () -> Unit, onOpenOrder: (Long) ->
     val vm = appViewModel(key = "money") { MoneyViewModel(it) }
     val lists by vm.lists.collectAsStateWithLifecycle()
     val rows = if (credits) lists.credits else lists.advances
-    Scaffold(topBar = { BackTopBar(if (credits) "Wholesaler credits" else "Customer advances", onBack) }) { padding ->
+    Scaffold(topBar = { BackTopBar(if (credits) "Supplier credits" else "Customer advances", onBack) }) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             lists.filter?.let { Text("$it only", color = Muted, fontSize = 13.sp) }
             if (rows.isEmpty()) Text("Nothing held.", color = Muted)
+            val (cancelled, live) = rows.partition { it.order.status == com.saayu.collection.data.OrderStatus.CANCELLED }
+            if (!credits && live.isNotEmpty()) {
+                Text(
+                    "${rows.size} order${if (rows.size == 1) "" else "s"}: ${Pricing.rupees(cancelled.sumOf { it.paidIn })} cancelled + ${Pricing.rupees(live.sumOf { it.paidIn })} active = ${Pricing.rupees(rows.sumOf { it.paidIn })}",
+                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                )
+            }
             rows.forEach { r ->
                 MoneyCard(onClick = { onOpenOrder(r.order.id) }) {
                     OrderRow(r.order.id, if (credits) r.wholesaler else r.customer, Pricing.rupees(if (credits) r.paidOut else r.paidIn)) {
                         Text(r.saree, fontSize = 13.sp)
-                        Text("Order #${r.order.id} \u00B7 ${if (credits) r.customer else r.wholesaler}", color = Muted, fontSize = 12.sp)
+                        val kind = if (credits) "" else if (r.order.status == com.saayu.collection.data.OrderStatus.CANCELLED) " \u00B7 cancelled" else " \u00B7 active order"
+                        Text("Order #${r.order.id} \u00B7 ${if (credits) r.customer else r.wholesaler}$kind", color = Muted, fontSize = 12.sp)
                     }
                 }
             }
             Text(
-                if (credits) "A credit can be used when paying the same wholesaler." else "An advance can be used on the same customer's next order.",
+                if (credits) "A credit can be used when paying the same supplier." else "An advance can be used on the same customer's next order.",
                 color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 16.dp),
             )
         }
@@ -179,7 +188,7 @@ private fun ReviewSheet(r: MoneyRowData, error: String?, onDismiss: () -> Unit, 
         orderPics(r.order.id).forEach { p -> SareeLine(p.pic.path, p.pic.mainOnly, p.name, listOfNotNull(p.color.ifBlank { null }, "\u00D7 ${p.quantity}").joinToString(" ")) }
         androidx.compose.material3.TextButton(onClick = onOpenOrder) { Text("Open the order") }
         if (r.paidIn > 0) SideChoice("Customer paid ${Pricing.rupees(r.paidIn)}", customer) { customer = it }
-        if (r.paidOut > 0) SideChoice("You paid the wholesaler ${Pricing.rupees(r.paidOut)}", wholesaler) { wholesaler = it }
+        if (r.paidOut > 0) SideChoice("You paid the supplier ${Pricing.rupees(r.paidOut)}", wholesaler) { wholesaler = it }
         Text("Money already adjusted against something else? Choose Review later.", color = Muted, fontSize = 12.sp)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
     }

@@ -142,7 +142,7 @@ fun AddToCartSheet(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit,
     val conflict by vm.conflict.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val added = { Toast.makeText(context, "Added to cart", Toast.LENGTH_SHORT).show() }
-    val refused = { Toast.makeText(context, "This wholesaler is archived", Toast.LENGTH_SHORT).show() }
+    val refused = { Toast.makeText(context, "This supplier is archived", Toast.LENGTH_SHORT).show() }
     val settings = (context.applicationContext as com.saayu.collection.SaayuApp).container.settings
     var columns by remember { mutableStateOf(settings.colorColumns) }
     var viewing by remember { mutableStateOf<ColorTile?>(null) }
@@ -168,7 +168,7 @@ fun AddToCartSheet(sareeId: Long, onDismiss: () -> Unit, onViewCart: () -> Unit,
             }
             if (conflict) {
                 Text("Start a new cart?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("Your cart has sarees from another wholesaler. One order can only hold one wholesaler's sarees.", color = Muted)
+                Text("Your cart has sarees from another supplier. One order can only hold one supplier's sarees.", color = Muted)
                 Button(onClick = { vm.startNewCart(added, refused) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Start a new cart with this saree") }
                 TextButton(onClick = vm::keepCart, modifier = Modifier.fillMaxWidth()) { Text("Keep my cart") }
             } else {
@@ -256,8 +256,8 @@ fun CartScreen(onBack: () -> Unit, onBrowse: () -> Unit, onCheckout: () -> Unit,
             return@Scaffold
         }
         Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (wholesaler.isNotBlank()) Text("Wholesaler: $wholesaler", color = Muted, fontSize = 13.sp)
-            if (archived) Text("This wholesaler is archived. Clear the cart, or reactivate the wholesaler to order.", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            if (wholesaler.isNotBlank()) Text("Supplier: $wholesaler", color = Muted, fontSize = 13.sp)
+            if (archived) Text("This supplier is archived. Clear the cart, or reactivate the supplier to order.", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             // The colors of one saree sit together, in the order the sarees were first added.
             lines.groupBy { it.item.sareeId }.forEach { (sareeId, group) ->
                 key(sareeId) {
@@ -410,9 +410,15 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
     val addresses by vm.addresses.collectAsStateWithLifecycle()
     val sources by vm.sources.collectAsStateWithLifecycle()
     // One order for each delivery address; what is left to collect after any advance chosen for it.
-    val groups = lines.groupBy { form.lineAddress[it.item.id] ?: form.addressId }.mapValues { e -> e.value.sumOf { it.total } }
+    val byAddress = lines.groupBy { form.lineAddress[it.item.id] ?: form.addressId }
+    val originals = byAddress.mapValues { e -> e.value.sumOf { it.total } }
+    val off = originals.mapValues { (address, sum) -> form.discount[address]?.input()?.rupees(sum)?.takeIf { it in 0 until sum } ?: 0 }
+    val groups = originals.mapValues { (address, sum) -> sum - off.getValue(address) }
+    val discounted = off.values.sum()
     val used = groups.keys.sumOf { form.advance[it].orEmpty().values.sum() }
-    val collect = (total - used).coerceAtLeast(0)
+    val part = form.part
+    val taken = groups.keys.sumOf { form.cash[it]?.toIntOrNull() ?: 0 }
+    val collect = if (part) taken else (total - discounted - used).coerceAtLeast(0)
     var pickCustomer by remember { mutableStateOf(false) }
     var confirmAdvance by remember { mutableStateOf(false) }
     /** The cart line whose address is being chosen, or -1 for the whole cart. */
@@ -424,7 +430,8 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
             BottomActions {
                 Button(onClick = {
                     // Using an advance moves money, so it is shown once more first. Anything missing is reported as before.
-                    val ready = form.customer != null && addresses.isNotEmpty() && (collect == 0 || form.paidConfirmed)
+                    val ready = form.customer != null && addresses.isNotEmpty() && (collect == 0 || form.paidConfirmed) &&
+                        (!part || groups.all { (a, t) -> ((form.cash[a]?.toIntOrNull() ?: 0) + form.advance[a].orEmpty().values.sum()) in 1 until t })
                     if (used > 0 && ready) confirmAdvance = true else vm.place(onPlaced)
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text("Place order", fontWeight = FontWeight.SemiBold)
@@ -494,9 +501,28 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
                     }
                     val orderCount = lines.map { form.lineAddress[it.item.id] ?: form.addressId }.distinct().size
                     if (orderCount > 1) Text("These go to $orderCount addresses, so $orderCount orders will be placed.", color = Muted, fontSize = 13.sp)
+                    if (discounted > 0) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Text("Original price", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                            Text(Pricing.rupees(total), fontSize = 14.sp)
+                        }
+                        Row(Modifier.fillMaxWidth()) {
+                            Text("Discount", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                            Text("\u2212" + Pricing.rupees(discounted), fontSize = 14.sp)
+                        }
+                    }
                     Row(Modifier.fillMaxWidth()) {
-                        Text("Order total", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(Pricing.rupees(total), fontWeight = FontWeight.Bold, color = Plum)
+                        Text(if (discounted > 0) "Customer pays" else "Order total", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(Pricing.rupees(total - discounted), fontWeight = FontWeight.Bold, color = Plum)
+                    }
+                    if (c != null) byAddress.forEach { (address, group) ->
+                        key(address) {
+                            if (byAddress.size > 1) Text("Order to ${addresses.firstOrNull { it.id == address }?.label ?: "?"}", color = Muted, fontSize = 13.sp)
+                            com.saayu.collection.ui.money.DiscountFields(
+                                originals.getValue(address), group.sumOf { (it.saree?.wholesalePrice ?: 0) * it.item.quantity },
+                                form.discount[address] ?: com.saayu.collection.ui.money.DiscountText(),
+                            ) { vm.setDiscount(address, it) }
+                        }
                     }
                 }
             }
@@ -507,21 +533,41 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
                 if (groups.size > 1 && sources.isNotEmpty()) Text("Order to ${addresses.firstOrNull { it.id == address }?.label ?: "?"} \u00B7 ${Pricing.rupees(groupTotal)}", color = Muted, fontSize = 13.sp)
                 com.saayu.collection.ui.money.UseBalanceCard("advance", free, form.advance[address].orEmpty(), groupTotal) { vm.setAdvance(address, it) }
             }
-            if (collect == 0 && used > 0) Text("Paid from advance. Nothing to collect.", fontWeight = FontWeight.SemiBold)
+            if (c != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!part, { vm.change { it.copy(part = false, paidConfirmed = false) } }, { Text("Full advance") })
+                FilterChip(part, { vm.change { it.copy(part = true, paidConfirmed = false) } }, { Text("Part payment") })
+            }
+            if (!part && collect == 0 && used > 0) Text("Paid from advance. Nothing to collect.", fontWeight = FontWeight.SemiBold)
             else Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Full payment in advance", fontWeight = FontWeight.SemiBold)
-                    Text("Collect ${Pricing.rupees(collect)} before placing the order.", color = Muted, fontSize = 13.sp)
+                    Text(if (part) "Part payment" else "Full payment in advance", fontWeight = FontWeight.SemiBold)
+                    if (!part) Text("Collect ${Pricing.rupees(collect)} before placing the order.", color = Muted, fontSize = 13.sp)
+                    else groups.forEach { (address, groupTotal) ->
+                        key(address) {
+                            val now = (form.cash[address]?.toIntOrNull() ?: 0) + form.advance[address].orEmpty().values.sum()
+                            val cost = byAddress[address].orEmpty().sumOf { (it.saree?.wholesalePrice ?: 0) * it.item.quantity }
+                            if (groups.size > 1) Text("Order to ${addresses.firstOrNull { it.id == address }?.label ?: "?"} \u00B7 ${Pricing.rupees(groupTotal)}", color = Muted, fontSize = 13.sp)
+                            com.saayu.collection.ui.Field(
+                                "Advance you are taking", form.cash[address].orEmpty(),
+                                { v -> vm.change { it.copy(cash = it.cash + (address to v.filter { d -> d.isDigit() }.take(7)), paidConfirmed = false) } },
+                                Modifier.fillMaxWidth(), androidx.compose.ui.text.input.KeyboardType.Number, prefix = "\u20B9",
+                            )
+                            Text("Still to receive ${Pricing.rupees((groupTotal - now).coerceAtLeast(0))}", fontWeight = FontWeight.SemiBold)
+                            if (now > 0 && now < cost) {
+                                Text("The advance is below your cost of ${Pricing.rupees(cost)}. Pay the supplier only after the balance arrives.", color = com.saayu.collection.ui.theme.Amber, fontSize = 13.sp)
+                            }
+                        }
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PayMethod.entries.forEach { m -> FilterChip(form.method == m, { vm.change { it.copy(method = m) } }, { Text(methodLabel(m)) }) }
                     }
                     Row(Modifier.fillMaxWidth().clickable { vm.change { it.copy(paidConfirmed = !it.paidConfirmed) } }, verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.Checkbox(checked = form.paidConfirmed, onCheckedChange = { v -> vm.change { it.copy(paidConfirmed = v) } })
-                        Text("I received the ${if (used > 0) "" else "full "}${Pricing.rupees(collect)}")
+                        Text("I received ${if (part) "" else if (used > 0) "the " else "the full "}${Pricing.rupees(collect)}")
                     }
                 }
             }
@@ -530,7 +576,7 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
     }
 
     if (confirmAdvance && used > 0) {
-        val use = com.saayu.collection.domain.Money.advanceUse(total, sources.associate { it.orderId to it.available }, groups.keys.map { form.advance[it].orEmpty() })
+        val use = com.saayu.collection.domain.Money.advanceUse(total - discounted, sources.associate { it.orderId to it.available }, groups.keys.map { form.advance[it].orEmpty() })
         com.saayu.collection.ui.ConfirmSheet(
             "Place this order?", "", onDismiss = { confirmAdvance = false }, confirm = "Place order",
             onConfirm = { confirmAdvance = false; vm.place(onPlaced) }, dismiss = "Back",
@@ -541,9 +587,10 @@ fun CheckoutScreen(onBack: () -> Unit, onPlaced: (orderId: Long, paidInFull: Boo
                     listOfNotNull(l.item.colorName.ifBlank { null }, "\u00D7 ${l.item.quantity}", Pricing.rupees(l.total)).joinToString(" \u00B7 "),
                 )
             }
-            com.saayu.collection.ui.money.AmountRow("Order total", Pricing.rupees(total))
+            com.saayu.collection.ui.money.AmountRow("Order total", Pricing.rupees(total - discounted))
             use.perSource.forEach { (order, amount) -> com.saayu.collection.ui.money.AmountRow("From advance (#$order)", Pricing.rupees(amount)) }
-            com.saayu.collection.ui.money.AmountRow("Cash received now", Pricing.rupees(use.cash), strong = true)
+            com.saayu.collection.ui.money.AmountRow("Cash received now", Pricing.rupees(if (part) taken else use.cash), strong = true)
+            if (part) com.saayu.collection.ui.money.AmountRow("Still to receive", Pricing.rupees((total - discounted - used - taken).coerceAtLeast(0)))
             com.saayu.collection.ui.money.AmountRow("Advance left", Pricing.rupees(use.left))
         }
     }

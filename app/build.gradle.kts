@@ -13,8 +13,8 @@ android {
         applicationId = "com.saayu.collection"
         minSdk = 33
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         buildConfigField("boolean", "DEMO", "false")
     }
 
@@ -70,6 +70,8 @@ ksp {
 dependencies {
     // Builds the laptop view's certificates; Android has no way to do that itself.
     implementation(libs.bouncycastle.pkix)
+    // Password-protected backups: streaming authenticated encryption.
+    implementation(libs.tink.android)
     // The laptop sign-in QR scanner; it runs in Google Play services and needs no camera permission.
     implementation(libs.play.services.code.scanner)
     // Reading courier labels (Shipping Inbox): bundled models, works offline.

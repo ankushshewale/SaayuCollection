@@ -69,6 +69,28 @@ class SettingsStore(context: Context) {
         _lastBackup.value = time
     }
 
+    private val _reminderDays = MutableStateFlow(prefs.getInt(KEY_REMINDER_DAYS, com.saayu.collection.domain.BackupReminder.DEFAULT_DAYS))
+    /** Days without a backup before a reminder; 0 is Off. */
+    val backupReminderDays: StateFlow<Int> = _reminderDays.asStateFlow()
+
+    fun setBackupReminderDays(days: Int) {
+        prefs.edit().putInt(KEY_REMINDER_DAYS, days).apply()
+        _reminderDays.value = days
+    }
+
+    private val _reminderSnoozed = MutableStateFlow(prefs.getLong("backup_reminder_snoozed", 0L))
+    /** "Tomorrow" on the Home card. Stays on this phone. */
+    val reminderSnoozedUntil: StateFlow<Long> = _reminderSnoozed.asStateFlow()
+
+    fun snoozeBackupReminder(until: Long) {
+        prefs.edit().putLong("backup_reminder_snoozed", until).apply()
+        _reminderSnoozed.value = until
+    }
+
+    var reminderNotifiedAt: Long
+        get() = prefs.getLong("backup_reminder_notified", 0L)
+        set(value) = prefs.edit().putLong("backup_reminder_notified", value).apply()
+
     private val _history = MutableStateFlow(BackupRecord.listFromJson(prefs.getString(KEY_BACKUPS, "[]").orEmpty()))
     /** The last backups written by this app, newest first. Kept here, not in the database, so a restore does not undo it. */
     val backupHistory: StateFlow<List<BackupRecord>> = _history.asStateFlow()
@@ -145,5 +167,6 @@ class SettingsStore(context: Context) {
         const val KEY_BACKUPS = "backup_history"
 
         const val KEY_CURRENT = "current_wholesaler"
+        const val KEY_REMINDER_DAYS = "backup_reminder_days"
     }
 }

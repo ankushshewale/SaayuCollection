@@ -65,8 +65,10 @@ class HomeStatsTest {
             order(4, status = OrderStatus.CANCELLED),
         )
         val items = listOf(item(1, 1000, 800, 2), item(1, 500, 400, 1), item(3, 900, 100, 1))
-        assertEquals(2 * 200 + 100, run(orders, items).deliveredProfit)
-        assertEquals(500, run(orders, items, p = HomePeriod.TODAY).deliveredProfit)
+        // Delivered profit counts paid orders; unpaid ones are on their own line (PartPaymentTest).
+        val paid = listOf(pay(1, 1000, PaymentDirection.IN), pay(2, 1000, PaymentDirection.IN))
+        assertEquals(2 * 200 + 100, run(orders, items, paid).deliveredProfit)
+        assertEquals(500, run(orders, items, paid, p = HomePeriod.TODAY).deliveredProfit)
     }
 
     @Test fun unrealisedProfitIsEveryOrderNotDeliveredOrCancelled() {
@@ -84,7 +86,8 @@ class HomeStatsTest {
     }
 
     @Test fun profitFallsBackToOrderTotalsWithoutLines() {
-        assertEquals(200, run(listOf(order(1, status = OrderStatus.DELIVERED, deliveredAt = now))).deliveredProfit)
+        val delivered = listOf(order(1, status = OrderStatus.DELIVERED, deliveredAt = now))
+        assertEquals(200, run(delivered, payments = listOf(pay(1, 1000, PaymentDirection.IN))).deliveredProfit)
     }
 
     @Test fun ordersPlacedUsesOrderDateAndSkipsCancelled() {

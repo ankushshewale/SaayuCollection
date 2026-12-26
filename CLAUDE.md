@@ -165,6 +165,9 @@ Marathi (checked 2026-12-26 in real Android exports: PNG, PDF, separate and grou
 ## Install of 2026-12-26 11:59 (Saayu's phone)
 The combined `phone` build, in place (no schema change, same signing key): wholesaler name in the Catalogue, one date format, Replace Photo, Saree Inbox videos, card and invoice lettering and wrapping. It starts without a crash; not yet tried by hand there. The app before it is `~/SaayuBackups/rollback-2026-12-26/app-before.apk`.
 
+## Corrections plan (built 2026-12-26, NOT on the phone)
+Safe restore with a mandatory safety backup, Supplier wording and Delete supplier, editable order messages, order discount, part payment, password-protected `.saayu` backups. Read `docs/CORRECTIONS_PROGRESS.md` first. Database is 17 (16 discount and held advance, 17 part payment): a version 15 build cannot open upgraded data, so take a backup before any phone install.
+
 ## Left out on purpose (not built)
 - Payment screenshot attach, "Edit format" for the wholesaler message, Track parcel link, Refund customer.
 - Fabric placeholder in the customer message template, a 7-day backup reminder, photo thumbnails next to colors on New order and saree detail.

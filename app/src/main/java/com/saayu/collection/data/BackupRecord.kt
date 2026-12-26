@@ -22,7 +22,7 @@ data class BackupRecord(
 ) {
     /** For example "12 sarees · 38 photos · 2 wholesalers". */
     fun summary(): String = listOf(
-        count(sarees, "saree"), count(photos, "photo"), count(wholesalers, "wholesaler"),
+        count(sarees, "saree"), count(photos, "photo"), count(wholesalers, "supplier"),
         count(customers, "customer"), count(orders, "order"), count(payments, "payment"),
     ).let { if (videos > 0) it + count(videos, "video") else it }
         .let { if (parcelPhotos > 0) it + count(parcelPhotos, "parcel photo") else it }.joinToString(" \u00B7 ")

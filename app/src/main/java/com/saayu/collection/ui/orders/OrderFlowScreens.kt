@@ -125,7 +125,7 @@ fun RecordPaymentScreen(orderId: Long, onBack: () -> Unit) {
         val use = com.saayu.collection.domain.Money.advanceUse(owed, sources.associate { it.orderId to it.available }, listOf(advance))
         com.saayu.collection.ui.ConfirmSheet(
             "Save this payment?", "", onDismiss = { confirmAdvance = false }, confirm = "Save payment",
-            onConfirm = { confirmAdvance = false; vm.save(onBack) }, dismiss = "Back",
+            onConfirm = { confirmAdvance = false; vm.save(owed, onBack) }, dismiss = "Back",
         ) {
             com.saayu.collection.ui.orderPics(orderId).forEach { p ->
                 com.saayu.collection.ui.money.SareeLine(
@@ -146,7 +146,7 @@ fun RecordPaymentScreen(orderId: Long, onBack: () -> Unit) {
         topBar = { BackTopBar("Record payment", onBack) },
         bottomBar = { BottomActions { Button(onClick = {
             // Using an advance moves money, so it is shown once more first. Anything wrong is reported as before.
-            if (used > 0 && used + entered <= owed) { focus.clearFocus(); confirmAdvance = true } else vm.save(onBack)
+            if (used > 0 && used + entered <= owed) { focus.clearFocus(); confirmAdvance = true } else vm.save(owed, onBack)
         }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Save payment", fontWeight = FontWeight.SemiBold) } } },
     ) { padding ->
         if (detail == null) return@Scaffold
@@ -183,7 +183,7 @@ fun RecordPaymentScreen(orderId: Long, onBack: () -> Unit) {
             Field("Reference (optional)", ref, vm::setRef)
             if (entered > 0 && entered >= remaining) {
                 Text(
-                    "After saving, the order is fully paid and can be sent to the wholesaler.",
+                    if (detail.order.status == com.saayu.collection.data.OrderStatus.PLACED) "After saving, the order is fully paid and can be sent to the supplier." else "After saving, the order is fully paid.",
                     color = Green,
                 )
             }
@@ -208,7 +208,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
     val number = detail?.wholesaler?.whatsappNumber.orEmpty()
     val spec = com.saayu.collection.ui.share.ComposerSpec(
         kind = kind,
-        title = "Send to wholesaler",
+        title = "Send to supplier",
         to = "",
         data = data,
         images = if (attach && detail != null && data != null) com.saayu.collection.ui.share.orderCardImages(context, detail, data, com.saayu.collection.ui.sarees.CardStyle.WHOLESALER, grouped) else null,
@@ -224,7 +224,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
     val result = com.saayu.collection.ui.share.composerResult(state, spec)
 
     Scaffold(
-        topBar = { BackTopBar("Send to wholesaler", leave) },
+        topBar = { BackTopBar("Send to supplier", leave) },
         bottomBar = {
             BottomActions {
                 com.saayu.collection.ui.share.ComposerFooter(state, spec, result, onShared = {})
@@ -266,7 +266,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                     Text("Edit prices", fontWeight = FontWeight.SemiBold)
                 }
             }
-            if (data != null && data.input.ownerMobile.isBlank()) Text("Your mobile number is not in the message. Add it under Wholesalers & storage (gear on Home).", color = Muted, fontSize = 12.sp)
+            if (data != null && data.input.ownerMobile.isBlank()) Text("Your mobile number is not in the message. Add it under Suppliers & storage (gear on Home).", color = Muted, fontSize = 12.sp)
             com.saayu.collection.ui.share.ComposerBody(state, spec, result) {
                 if (detail.items.size >= 2 && attach) CardLayoutChoice(detail.items.size, grouped, vm::setGrouped)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -277,7 +277,7 @@ fun SendWholesalerScreen(orderId: Long, onBack: () -> Unit, onTracking: () -> Un
                     Switch(checked = attach, onCheckedChange = vm::setAttach)
                 }
             }
-            Text("Send the message in WhatsApp, then come back and tap \"I sent it\". When the wholesaler replies, record it on the order.", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
+            Text("Send the message in WhatsApp, then come back and tap \"I sent it\". When the supplier replies, record it on the order.", color = Muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -397,7 +397,7 @@ private fun ParcelCard(detail: OrderDetail, orderId: Long, onOpenSaree: (Long) -
                         modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(999.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
-                detail.order.sentToWholesalerAt?.let { Text("Sent to wholesaler on ${formatDay(it)}", color = Muted, fontSize = 12.sp) }
+                detail.order.sentToWholesalerAt?.let { Text("Sent to supplier on ${formatDay(it)}", color = Muted, fontSize = 12.sp) }
             }
             androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Text("$total ${if (total == 1) "saree" else "sarees"} in this parcel", color = Plum, fontWeight = FontWeight.Bold, fontSize = 13.sp)

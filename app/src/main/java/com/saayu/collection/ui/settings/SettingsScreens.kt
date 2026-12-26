@@ -123,7 +123,7 @@ fun PayWholesalerScreen(wholesalerId: Long, onBack: () -> Unit) {
                 )
             }
             sources.sumOf { it.available }.let { if (it > 0 && owing.isEmpty()) Text("${wholesaler?.name.orEmpty()} holds ${Pricing.rupees(it)} of your money as credit.", fontWeight = FontWeight.SemiBold) }
-            if (owing.isEmpty()) Text("Nothing to pay. Orders appear here once you send them to the wholesaler.", color = Muted)
+            if (owing.isEmpty()) Text("Nothing to pay. Orders appear here once you send them to the supplier.", color = Muted)
             else Text("Select orders you are paying now", color = Muted, fontWeight = FontWeight.SemiBold)
             owing.forEach { r ->
                 Card(
@@ -204,6 +204,7 @@ fun StorageScreen(
     onOpenWholesaler: (Long) -> Unit,
     onTerms: (Long) -> Unit,
     onTemplate: () -> Unit,
+    onOrderMessages: () -> Unit,
     onBackup: () -> Unit,
     onUnusedPhotos: () -> Unit,
     onAddWholesaler: () -> Unit,
@@ -226,13 +227,13 @@ fun StorageScreen(
         }
     }
 
-    Scaffold(topBar = { BackTopBar("Wholesalers & storage", onBack) }) { padding ->
+    Scaffold(topBar = { BackTopBar("Suppliers & storage", onBack) }) { padding ->
         Column(
             Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Wholesalers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Suppliers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Text("Manage all (${wholesalers.size})", color = Plum, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.clickable(onClick = onManage))
             }
             wholesalers.forEach { w ->
@@ -254,14 +255,14 @@ fun StorageScreen(
                             if (w.wholesaler.id == currentId) StatusPill("Current", Blush, PlumDark)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            Text("Pay wholesaler", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onPay(w.wholesaler.id) })
+                            Text("Pay supplier", color = Plum, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onPay(w.wholesaler.id) })
                         }
                     }
                 }
             }
             OutlinedButton(onClick = onAddWholesaler, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Add, contentDescription = null)
-                Text("  Add another wholesaler")
+                Text("  Add another supplier")
             }
 
             Text("Phone storage", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
@@ -284,11 +285,12 @@ fun StorageScreen(
             Text("Your details", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             val myMobile by vm.ownerMobile.collectAsStateWithLifecycle()
             Field("Your mobile number", myMobile, vm::setOwnerMobile, keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone)
-            Text("Added to messages for wholesalers so they can call you.", color = Muted, fontSize = 13.sp)
+            Text("Added to messages for suppliers so they can call you.", color = Muted, fontSize = 13.sp)
 
-            Text("Messages for all wholesalers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            Text("Messages for all suppliers", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             OutlinedButton(onClick = { onTerms(0L) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Terms & Conditions") }
             OutlinedButton(onClick = onTemplate, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Customer message") }
+            OutlinedButton(onClick = onOrderMessages, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Order messages") }
             if (!com.saayu.collection.data.Appearance.LIGHT_ONLY) {
                 Text("Appearance", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                 AppearanceChoice()

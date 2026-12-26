@@ -150,9 +150,9 @@ class InboxServiceTest {
             inbox.saveFields(id, f, null, review = true)
             assertEquals(InboxResult.Invalid(message), inbox.convert(id, d(id).rev))
         }
-        refused(fields(w = 0), "Choose a wholesaler")
+        refused(fields(w = 0), "Choose a supplier")
         refused(fields(name = " "), "Enter the saree name")
-        refused(fields(price = null), "Enter the wholesale price")
+        refused(fields(price = null), "Enter the supplier cost")
         refused(fields(margin = null), "Enter the selling price")
         assertEquals(0, db.sareeDao().getAll(0).size)
     }
@@ -352,9 +352,9 @@ class InboxServiceTest {
         ready(id)
         val refused = listOf(
             fields(name = "") to "Enter the saree name",
-            fields(price = null) to "Enter the wholesale price",
+            fields(price = null) to "Enter the supplier cost",
             fields(margin = null) to "Enter the selling price",
-            fields(w = 0) to "Choose a wholesaler",
+            fields(w = 0) to "Choose a supplier",
         )
         for ((typed, message) in refused) {
             assertEquals(InboxResult.Invalid(message), inbox.addFromPhone(id, typed.copy(notes = message), d(id).rev))

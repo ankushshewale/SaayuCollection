@@ -1,6 +1,7 @@
 package com.saayu.collection.web
 
 import com.saayu.collection.data.CreditRow
+import com.saayu.collection.data.DeleteCheck
 import com.saayu.collection.data.PayMethod
 import com.saayu.collection.data.WholesalerDraft
 import com.saayu.collection.data.WholesalerLedger
@@ -50,19 +51,39 @@ class WholesalersApi(
                         .put("cancelledAt", it.cancelledAt ?: JSONObject.NULL).put("available", it.available))
                 }
                 json(ledgerJson(l).put("credit", l.credit).put("creditSources", sources))
-            } ?: err(404, "Wholesaler not found")
+            } ?: err(404, "Supplier not found")
             parts.size == 2 && parts[1] == "account" && m == "GET" -> account(id)
+            parts.size == 2 && parts[1] == "delete-check" && m == "GET" -> json(deleteJson(service.deleteCheck(id), deleted = false))
+            // Its own route: DELETE on the supplier has always meant Archive, and an old open page must never delete.
+            parts.size == 2 && parts[1] == "delete-permanently" && m == "POST" -> {
+                val result = service.deletePermanently(id)
+                val deleted = result is DeleteCheck.Eligible
+                if (deleted) onArchived(id)
+                json(deleteJson(result, deleted))
+            }
             parts.size == 1 && m == "PUT" -> save(id, request)
-            parts.size == 1 && m == "DELETE" -> if (service.ledger(id)?.wholesaler?.isArchived == false && service.archive(id)) { onArchived(id); ok() } else err(404, "Wholesaler not found")
+            parts.size == 1 && m == "DELETE" -> if (service.ledger(id)?.wholesaler?.isArchived == false && service.archive(id)) { onArchived(id); ok() } else err(404, "Supplier not found")
             parts.size == 2 && parts[1] == "pay" && m == "POST" -> pay(id, request)
             parts.size == 2 && parts[1] == "reactivate" && m == "POST" -> reactivate(id, request)
             else -> null
         }
     }
 
+    private fun deleteJson(c: DeleteCheck, deleted: Boolean): JSONObject {
+        val o = JSONObject().put("deleted", deleted)
+        return when (c) {
+            is DeleteCheck.Eligible -> o.put("result", "eligible").put("name", c.name).put("oldWords", c.hasOldWords)
+            is DeleteCheck.Linked -> o.put("result", "linked").put("name", c.name).put("archived", c.archived)
+                .put("lines", JSONArray().also { a -> c.links.lines().forEach { a.put(JSONArray().put(it.first).put(it.second)) } })
+            is DeleteCheck.OnlySupplier -> o.put("result", "only").put("name", c.name)
+            is DeleteCheck.BeforeLock -> o.put("result", "beforeLock").put("name", c.name).put("archived", c.archived)
+            DeleteCheck.Gone -> o.put("result", "gone")
+        }
+    }
+
     /** Archived wholesalers too: their account stays readable. */
     private suspend fun account(id: Long): HttpResponse {
-        val a = service.account(id) ?: return err(404, "Wholesaler not found")
+        val a = service.account(id) ?: return err(404, "Supplier not found")
         fun rows(list: List<CreditRow>) = JSONArray().also { out ->
             list.forEach { r ->
                 val s = r.source
@@ -100,9 +121,9 @@ class WholesalersApi(
         val draft = WholesalerDraft(id, b.optString("name", ""), b.optString("whatsapp", ""), b.optInt("deliveryDays", 6), b.optInt("margin", 200), b.optBoolean("freeShipping", true))
         return when (val r = service.save(draft)) {
             is WholesalerResult.Saved -> json(JSONObject().put("id", r.id))
-            is WholesalerResult.Invalid -> err(if (r.message.endsWith("archived")) 404 else 400, r.message)
+            is WholesalerResult.Invalid -> err(if (r.message.endsWith("archived") || r.message.endsWith("deleted")) 404 else 400, r.message)
             is WholesalerResult.NameArchived -> conflict(JSONObject().put("error", "${r.name} is archived").put("archivedId", r.id).put("name", r.name).put("sareeCount", r.sareeCount))
-            is WholesalerResult.NameTaken -> conflict(JSONObject().put("error", "A wholesaler called ${r.name} already exists").put("nameTaken", true))
+            is WholesalerResult.NameTaken -> conflict(JSONObject().put("error", "A supplier called ${r.name} already exists").put("nameTaken", true))
         }
     }
 
@@ -111,7 +132,7 @@ class WholesalersApi(
         return when (val r = service.reactivate(id, name)) {
             is WholesalerResult.Saved -> json(JSONObject().put("id", r.id))
             is WholesalerResult.Invalid -> err(400, r.message)
-            is WholesalerResult.NameTaken -> conflict(JSONObject().put("error", "A wholesaler called ${r.name} already exists").put("nameTaken", true))
+            is WholesalerResult.NameTaken -> conflict(JSONObject().put("error", "A supplier called ${r.name} already exists").put("nameTaken", true))
             is WholesalerResult.NameArchived -> err(400, "${r.name} is archived")
         }
     }

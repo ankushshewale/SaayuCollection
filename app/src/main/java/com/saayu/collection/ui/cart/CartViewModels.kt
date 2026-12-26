@@ -150,6 +150,10 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
         val addressId: Long = 0, val lineAddress: Map<Long, Long> = emptyMap(),
         /** Advance chosen for each delivery address. */
         val advance: Map<Long, Map<Long, Int>> = emptyMap(),
+        /** The discount typed for each delivery address. */
+        val discount: Map<Long, com.saayu.collection.ui.money.DiscountText> = emptyMap(),
+        /** Part payment, and the advance typed for each delivery address. */
+        val part: Boolean = false, val cash: Map<Long, String> = emptyMap(),
     )
 
     private val _form = MutableStateFlow(Form())
@@ -183,8 +187,15 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
         _error.value = null
     }
 
+    /** A changed total means any advance has to be chosen again, and the money confirmed again. */
+    fun setDiscount(address: Long, value: com.saayu.collection.ui.money.DiscountText) {
+        val f = _form.value
+        _form.value = f.copy(discount = f.discount + (address to value), advance = f.advance - address, paidConfirmed = false)
+        _error.value = null
+    }
+
     fun pickCustomer(customer: Customer) {
-        _form.value = _form.value.copy(customer = customer, addressId = 0, lineAddress = emptyMap(), advance = emptyMap())
+        _form.value = _form.value.copy(customer = customer, addressId = 0, lineAddress = emptyMap(), advance = emptyMap(), discount = emptyMap(), cash = emptyMap(), paidConfirmed = false)
         _error.value = null
         // Start with the customer's default address.
         viewModelScope.launch {
@@ -193,14 +204,14 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun setAddress(a: com.saayu.collection.data.CustomerAddress) {
-        _form.value = _form.value.copy(addressId = a.id, lineAddress = emptyMap(), advance = emptyMap())
+        _form.value = _form.value.copy(addressId = a.id, lineAddress = emptyMap(), advance = emptyMap(), discount = emptyMap(), cash = emptyMap(), paidConfirmed = false)
         _error.value = null
     }
 
     /** Sends one cart line to another address; it then becomes a separate order. */
     fun setLineAddress(lineId: Long, a: com.saayu.collection.data.CustomerAddress) {
         val f = _form.value
-        _form.value = f.copy(lineAddress = if (a.id == f.addressId) f.lineAddress - lineId else f.lineAddress + (lineId to a.id), advance = emptyMap())
+        _form.value = f.copy(lineAddress = if (a.id == f.addressId) f.lineAddress - lineId else f.lineAddress + (lineId to a.id), advance = emptyMap(), discount = emptyMap(), cash = emptyMap(), paidConfirmed = false)
         _error.value = null
     }
 
@@ -223,7 +234,10 @@ class CheckoutViewModel(private val c: AppContainer) : ViewModel() {
     fun place(onDone: (orderId: Long, paidInFull: Boolean) -> Unit) {
         val f = _form.value
         viewModelScope.launch {
-            val r = c.orderService.place(com.saayu.collection.data.PlaceRequest(f.customer?.id ?: 0L, f.addressId, f.lineAddress, f.paidConfirmed, f.method, f.advance))
+            val r = c.orderService.place(com.saayu.collection.data.PlaceRequest(f.customer?.id ?: 0L, f.addressId, f.lineAddress, f.paidConfirmed, f.method, f.advance,
+                f.discount.mapNotNull { (address, d) -> d.orNull()?.let { address to it } }.toMap(),
+                if (f.part) f.cash.mapValues { it.value.toIntOrNull() ?: 0 } else null,
+            ))
             when (r) {
                 is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
                 is com.saayu.collection.data.OrderResult.Ok -> {

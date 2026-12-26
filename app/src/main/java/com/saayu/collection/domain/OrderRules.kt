@@ -23,16 +23,30 @@ enum class OrderState(val label: String) {
 object OrderRules {
     const val DAY_MS = 24L * 60 * 60 * 1000
 
-    fun received(order: SareeOrder, payments: List<com.saayu.collection.data.Payment>): Int =
-        payments.filter { it.orderId == order.id && it.direction == com.saayu.collection.data.PaymentDirection.IN }.sumOf { it.amount }
+    /** The customer money that counts towards this order: what was paid, less any excess being kept for later. */
+    fun received(order: SareeOrder, payments: List<com.saayu.collection.data.Payment>, holds: List<com.saayu.collection.data.AdvanceHold>): Int =
+        payments.filter { it.orderId == order.id && it.direction == com.saayu.collection.data.PaymentDirection.IN }.sumOf { it.amount } -
+            if (order.status == OrderStatus.CANCELLED) 0 else Money.heldAside(order.id, holds)
 
     fun remaining(total: Int, received: Int): Int = (total - received).coerceAtLeast(0)
 
     fun isPaidInFull(total: Int, received: Int) = received >= total
 
-    /** The wholesaler message is blocked until the customer has paid in full. */
+    /** What must be in hand before the order goes to the supplier: all of it, or the agreed advance. */
+    fun requiredNow(order: SareeOrder): Int =
+        if (order.paymentMode == com.saayu.collection.data.PaymentMode.PART) minOf(order.advanceRequired, order.sellingPrice) else order.sellingPrice
+
+    /** Money the customer still has to pay; a cancelled order owes nothing. */
+    fun due(order: SareeOrder, received: Int): Int =
+        if (order.status == OrderStatus.CANCELLED) 0 else remaining(order.sellingPrice, received)
+
+    /** A part payment order whose balance has to come in before the supplier is paid. */
+    fun waitsForBalance(order: SareeOrder, received: Int): Boolean =
+        order.paymentMode == com.saayu.collection.data.PaymentMode.PART && due(order, received) > 0
+
+    /** The wholesaler message is blocked until the customer has paid in full, or the agreed advance. */
     fun canSendToWholesaler(order: SareeOrder, received: Int): Boolean =
-        order.status == OrderStatus.PLACED && order.issueNote.isBlank() && isPaidInFull(order.sellingPrice, received)
+        order.status == OrderStatus.PLACED && order.issueNote.isBlank() && received >= requiredNow(order)
 
     fun expectedAt(sentAt: Long, deliveryDays: Int): Long = sentAt + deliveryDays * DAY_MS
 
@@ -49,7 +63,8 @@ object OrderRules {
 
     fun canConfirm(order: SareeOrder) = order.status == OrderStatus.SENT_TO_WHOLESALER && order.issueNote.isBlank()
 
-    fun canPayWholesaler(order: SareeOrder, paidOut: Int) = order.status == OrderStatus.CONFIRMED && wholesalerDue(order, paidOut) > 0
+    fun canPayWholesaler(order: SareeOrder, paidOut: Int, received: Int) =
+        order.status == OrderStatus.CONFIRMED && wholesalerDue(order, paidOut) > 0 && !waitsForBalance(order, received)
 
     /** The order can only be shipped after the wholesaler confirmed and has been paid. */
     fun canShip(order: SareeOrder, paidOut: Int) = order.status == OrderStatus.CONFIRMED && wholesalerDue(order, paidOut) == 0
@@ -72,7 +87,7 @@ object OrderRules {
         order.status == OrderStatus.SHIPPED -> OrderState.SHIPPED
         order.status == OrderStatus.CONFIRMED -> if (wholesalerDue(order, paidOut) == 0) OrderState.READY_TO_SHIP else OrderState.CONFIRMED
         order.status == OrderStatus.SENT_TO_WHOLESALER -> OrderState.SENT
-        isPaidInFull(order.sellingPrice, received) -> OrderState.TO_SEND
+        received >= requiredNow(order) -> OrderState.TO_SEND
         else -> OrderState.BALANCE_DUE
     }
 
@@ -133,8 +148,20 @@ object OrderRules {
         appendLine(heading)
         if (note.isNotBlank()) appendLine(note)
         if (myMobile.isNotBlank()) appendLine("Saayu's mobile: ${myMobile.trim()}")
-        lines.forEachIndexed { i, l ->
+        appendLine()
+        appendLine(supplierItems(lines, showPrice))
+        val deliver = deliveryLines(delivery, fields)
+        if (deliver.isNotEmpty()) {
             appendLine()
+            appendLine("*Deliver to*")
+            deliver.forEach { appendLine(it) }
+        }
+    }.trim()
+
+    /** The sarees of a supplier's order, with the total when there are several. */
+    fun supplierItems(lines: List<Line>, showPrice: Boolean = true): String = buildString {
+        lines.forEachIndexed { i, l ->
+            if (i > 0) appendLine()
             appendLine(if (lines.size > 1) "*${i + 1}. ${l.name}*" else "*${l.name}*")
             if (l.code.isNotBlank()) appendLine("Code: ${l.code}")
             if (l.color.isNotBlank()) appendLine("Color: ${l.color}")
@@ -147,12 +174,6 @@ object OrderRules {
         if (lines.size > 1 && showPrice) {
             appendLine()
             appendLine("*Total: ${Pricing.rupees(lines.sumOf { it.unitWholesalePrice * it.quantity })}*")
-        }
-        val deliver = deliveryLines(delivery, fields)
-        if (deliver.isNotEmpty()) {
-            appendLine()
-            appendLine("*Deliver to*")
-            deliver.forEach { appendLine(it) }
         }
     }.trim()
 
@@ -217,9 +238,21 @@ object OrderRules {
         return listOfNotNull(opening, details.ifEmpty { null }, link).joinToString("\n\n")
     }
 
-    fun reminderMessage(customerName: String, items: String, remaining: Int): String =
+    /** What happens once an unpaid order is paid. It never names the supplier. */
+    const val NEXT_STEP = "I will place your order as soon as the payment is received."
+
+    /** The sentence a reminder ends with, true to how far the order has got. It never names the supplier. */
+    fun nextStep(order: SareeOrder, received: Int, paidOut: Int): String = when {
+        order.status == OrderStatus.DELIVERED -> "Your sarees have been delivered. Please pay the balance."
+        order.status == OrderStatus.SHIPPED -> "Your parcel has been sent. Please pay the balance."
+        order.status == OrderStatus.PLACED -> if (received <= 0) NEXT_STEP else "Please pay the balance so that I can process your order further."
+        wholesalerDue(order, paidOut) == 0 -> "Your order is placed. Please pay the balance."
+        else -> "Your order is placed. Please pay the balance so that I can process it further."
+    }
+
+    fun reminderMessage(customerName: String, items: String, remaining: Int, nextStep: String = NEXT_STEP): String =
         "Hi ${customerName.trim().substringBefore(' ')}! A gentle reminder: ${Pricing.rupees(remaining)} is pending for your $items. " +
-            "I will send it to the wholesaler as soon as the payment is received. Thank you!"
+            "$nextStep Thank you!"
 
     fun address(addr: String, city: String, pincode: String, taluka: String = "", district: String = "", state: String = ""): String =
         listOf(addr, city, taluka, district, state, pincode).filter { it.isNotBlank() }.joinToString(", ")

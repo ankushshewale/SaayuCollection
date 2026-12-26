@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class CopySareeViewModel(private val c: AppContainer, private val sareeId: Long) : ViewModel() {
-    data class Form(val target: Wholesaler? = null, val code: String = "", val wholesale: String = "", val margin: String = "")
+    data class Form(val target: Wholesaler? = null, val name: String = "", val code: String = "", val wholesale: String = "", val margin: String = "")
 
     private val _saree = MutableStateFlow<Saree?>(null)
     val saree: StateFlow<Saree?> = _saree.asStateFlow()
@@ -65,7 +65,7 @@ class CopySareeViewModel(private val c: AppContainer, private val sareeId: Long)
             val s = c.sarees.get(sareeId) ?: return@launch
             _saree.value = s
             _others.value = c.wholesalers.getActive().filter { it.id != s.wholesalerId }
-            _form.value = Form(code = s.code, margin = s.margin.toString())
+            _form.value = Form(name = s.name, code = s.code, margin = s.margin.toString())
         }
     }
 
@@ -85,10 +85,10 @@ class CopySareeViewModel(private val c: AppContainer, private val sareeId: Long)
         val f = _form.value
         val wholesale = f.wholesale.toIntOrNull() ?: 0
         val margin = f.margin.toIntOrNull() ?: 0
-        if (f.target == null) { _error.value = "Choose the wholesaler to copy to"; return }
+        if (f.target == null) { _error.value = "Choose the supplier to copy to"; return }
         viewModelScope.launch {
             _busy.value = true
-            val (newId, error) = c.sareeService.copyTo(s.id, f.target.id, f.code, wholesale, margin)
+            val (newId, error) = c.sareeService.copyTo(s.id, f.target.id, f.code, wholesale, margin, f.name)
             _busy.value = false
             if (newId == null) _error.value = error else onDone(newId)
         }
@@ -107,7 +107,7 @@ fun CopySareeScreen(sareeId: Long, onBack: () -> Unit, onCopied: (Long) -> Unit)
     val selling = (form.wholesale.toIntOrNull() ?: 0) + (form.margin.toIntOrNull() ?: 0)
 
     Scaffold(
-        topBar = { BackTopBar("Copy to another wholesaler", onBack) },
+        topBar = { BackTopBar("Copy to another supplier", onBack) },
         bottomBar = {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 Button(enabled = !busy && others.isNotEmpty(), onClick = { vm.save(onCopied) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -118,17 +118,18 @@ fun CopySareeScreen(sareeId: Long, onBack: () -> Unit, onCopied: (Long) -> Unit)
     ) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(saree?.name.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("A new saree is made with the same name, details, colors and photos. The original stays where it is.", color = Muted, fontSize = 13.sp)
+            Text("A new, separate saree with the same details, colors and photos. The original and its orders do not change.", color = Muted, fontSize = 13.sp)
             if (others.isEmpty()) {
-                Text("There is no other wholesaler yet. Add one in Wholesalers first.", color = MaterialTheme.colorScheme.error)
+                Text("There is no other supplier yet. Add one in Suppliers first.", color = MaterialTheme.colorScheme.error)
             } else {
                 Text("Copy to", color = Muted, fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     others.forEach { w -> FilterChip(form.target?.id == w.id, { vm.pick(w) }, { Text(w.name) }) }
                 }
-                Field("Code", form.code, { v -> vm.change { it.copy(code = v) } }, supportingText = "Change it if this wholesaler uses another code")
-                Field("Wholesale price", form.wholesale, { v -> vm.change { it.copy(wholesale = digitsOnly(v)) } }, keyboardType = KeyboardType.Number, prefix = "\u20B9",
-                    supportingText = "The price this wholesaler charges")
+                Field("Saree name", form.name, { v -> vm.change { it.copy(name = v) } })
+                Field("Code", form.code, { v -> vm.change { it.copy(code = v) } }, supportingText = "Change it if this supplier uses another code")
+                Field("Supplier cost", form.wholesale, { v -> vm.change { it.copy(wholesale = digitsOnly(v)) } }, keyboardType = KeyboardType.Number, prefix = "\u20B9",
+                    supportingText = "The price this supplier charges")
                 Field("Margin", form.margin, { v -> vm.change { it.copy(margin = digitsOnly(v)) } }, keyboardType = KeyboardType.Number, prefix = "\u20B9")
                 if (selling > 0) Text("Selling price ${Pricing.rupees(selling)}", fontWeight = FontWeight.SemiBold)
             }

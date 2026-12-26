@@ -40,6 +40,19 @@ interface WholesalerDao {
 
     @Update
     suspend fun update(wholesaler: Wholesaler)
+
+    @Query("DELETE FROM message_template WHERE wholesalerId = :id")
+    suspend fun deleteOldTemplates(id: Long)
+
+    @Query("SELECT COUNT(*) FROM message_template WHERE wholesalerId = :id")
+    suspend fun countOldTemplates(id: Long): Int
+
+    /**
+     * Saree rows are linked with cascade, so the statement itself repeats what must hold: no saree, no inbox draft,
+     * and another supplier left. Returns 0 when it did not delete.
+     */
+    @Query("DELETE FROM wholesaler WHERE id = :id AND NOT EXISTS (SELECT 1 FROM saree WHERE wholesalerId = :id) AND NOT EXISTS (SELECT 1 FROM inbox_draft WHERE wholesalerId = :id) AND (SELECT COUNT(*) FROM wholesaler) > 1")
+    suspend fun deleteUnused(id: Long): Int
 }
 
 @Dao
@@ -363,4 +376,19 @@ interface PaymentDao {
 
     @Insert
     suspend fun insert(payment: Payment): Long
+}
+
+@Dao
+interface HoldDao {
+    @Query("SELECT * FROM advance_hold ORDER BY at, id")
+    fun observeAll(): Flow<List<AdvanceHold>>
+
+    @Query("SELECT * FROM advance_hold")
+    suspend fun getAll(): List<AdvanceHold>
+
+    @Query("SELECT * FROM advance_hold WHERE orderId = :orderId ORDER BY at, id")
+    suspend fun forOrder(orderId: Long): List<AdvanceHold>
+
+    @Insert
+    suspend fun insert(hold: AdvanceHold): Long
 }

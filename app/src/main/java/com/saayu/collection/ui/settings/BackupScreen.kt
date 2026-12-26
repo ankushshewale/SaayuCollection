@@ -5,6 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.RadioButton
+import com.saayu.collection.domain.BackupReminder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +51,7 @@ import java.util.Locale
 
 /** Back up now, restore, and the last 5 backups with what was in each. */
 @Composable
-fun BackupScreen(onBack: () -> Unit) {
+fun BackupScreen(onBack: () -> Unit, onRestore: () -> Unit) {
     val vm = appViewModel { BackupViewModel(it) }
     val history by vm.history.collectAsStateWithLifecycle()
     val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
@@ -61,6 +65,12 @@ fun BackupScreen(onBack: () -> Unit) {
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) vm.backup(uri)
     }
+    val protectedLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) vm.backup(uri, protect = true) else vm.pendingPassword = null
+    }
+    var protect by rememberSaveable { mutableStateOf(false) }
+    var choosingPassword by remember { mutableStateOf(false) }
+    fun fileName(extension: String) = "saayu-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()) + extension
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restoreUri = uri }
     LaunchedEffect(message) {
         message?.let {
@@ -86,9 +96,37 @@ fun BackupScreen(onBack: () -> Unit) {
                 }
                 Switch(checked = withVideos, onCheckedChange = vm::setIncludeVideos)
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Protect with a password", fontWeight = FontWeight.SemiBold)
+                    Text("Off by default. Without it the file is a plain zip that anyone with the file can read.", color = Muted, fontSize = 12.sp)
+                }
+                Switch(checked = protect, onCheckedChange = { protect = it })
+            }
+            val remind by vm.reminderDays.collectAsStateWithLifecycle()
+            var choosing by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().clickable { choosing = true }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Remind me", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Text(BackupReminder.label(remind), color = Plum, fontWeight = FontWeight.SemiBold)
+            }
+            if (choosing) AlertDialog(
+                onDismissRequest = { choosing = false },
+                title = { Text("Remind me to back up") },
+                text = {
+                    Column {
+                        BackupReminder.CHOICES.forEach { days ->
+                            Row(Modifier.fillMaxWidth().clickable { vm.setReminderDays(days); choosing = false }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = days == remind, onClick = null)
+                                Text(BackupReminder.label(days), Modifier.padding(start = 10.dp))
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { choosing = false }) { Text("Close") } },
+            )
             Button(
                 enabled = !busy,
-                onClick = { backupLauncher.launch("saayu-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()) + ".zip") },
+                onClick = { if (protect) choosingPassword = true else backupLauncher.launch(fileName(".zip")) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) { Text(if (busy) "Please wait..." else "Back up now", fontWeight = FontWeight.SemiBold) }
             OutlinedButton(
@@ -125,18 +163,18 @@ fun BackupScreen(onBack: () -> Unit) {
         }
     }
 
+    if (choosingPassword) NewPasswordSheet(onDismiss = { choosingPassword = false }) { password ->
+        choosingPassword = false
+        vm.pendingPassword = password
+        protectedLauncher.launch(fileName(com.saayu.collection.data.BackupCrypto.EXTENSION))
+    }
+
     restoreUri?.let { uri ->
-        AlertDialog(
-            onDismissRequest = { restoreUri = null },
-            title = { Text("Restore this backup?") },
-            text = { Text("Everything now on this phone (sarees, photos, customers, orders) will be replaced by what is in the backup. The app will restart.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    restoreUri = null
-                    vm.restore(uri) { restartApp(context) }
-                }) { Text("Replace everything") }
-            },
-            dismissButton = { TextButton(onClick = { restoreUri = null }) { Text("Cancel") } },
-        )
+        // Nothing is replaced from here: the file is checked, and the restore screen shows what it would do.
+        LaunchedEffect(uri) {
+            restoreUri = null
+            vm.inspect(uri)
+            onRestore()
+        }
     }
 }

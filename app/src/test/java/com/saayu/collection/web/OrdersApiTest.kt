@@ -299,7 +299,7 @@ class OrdersApiTest {
         assertEquals(400, place().status)
         val more = add(s2)
         assertEquals(400, more.status)
-        assertEquals("This wholesaler is archived", obj(more).getString("error"))
+        assertEquals("This supplier is archived", obj(more).getString("error"))
         assertEquals(400, add(s2, startNew = true).status)
         assertEquals(1, obj(call("GET", "/api/cart")).getJSONArray("lines").length())
     }

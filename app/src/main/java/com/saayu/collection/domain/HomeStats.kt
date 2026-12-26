@@ -26,6 +26,12 @@ data class HomeNumbers(
     /** Money really returned in the period; [received] and [paidOut] already have it taken off. */
     val refundedToCustomers: Int = 0,
     val refundedByWholesalers: Int = 0,
+    /** Profit of delivered orders not paid for yet; it joins [deliveredProfit] once they are. */
+    val unpaidProfit: Int = 0,
+    val unpaidOrders: Int = 0,
+    /** Balances customers still owe, on orders of any date. */
+    val toReceive: Int = 0,
+    val toReceiveOrders: Int = 0,
 ) {
     val allCaughtUp: Boolean get() = delayed == 0 && toSend == 0 && awaitingShipment == 0
 }
@@ -48,7 +54,7 @@ object HomeStats {
     /** Gross profit of an order: (selling - wholesale) per unit times quantity. Orders with no stored lines use their totals. */
     fun profit(order: SareeOrder, items: List<OrderItem>): Int =
         if (items.isEmpty()) OrderDays.profit(order.sellingPrice, order.wholesalePrice)
-        else items.sumOf { (it.unitPrice - it.unitWholesalePrice) * it.quantity }
+        else items.sumOf { (it.unitPrice - it.unitWholesalePrice) * it.quantity - it.discount }
 
     /**
      * @param wholesalerOfSaree saree id to wholesaler id, used to find each order's wholesaler.
@@ -63,25 +69,31 @@ object HomeStats {
         period: HomePeriod,
         now: Long,
         zone: TimeZone = TimeZone.getDefault(),
+        holds: List<com.saayu.collection.data.AdvanceHold> = emptyList(),
     ): HomeNumbers {
         val mine = orders.filter { wholesalerId == 0L || wholesalerOfSaree[it.sareeId] == wholesalerId }
         val mineIds = mine.map { it.id }.toSet()
         val inPay = payments.filter { it.orderId in mineIds && it.direction == PaymentDirection.IN }
         val outPay = payments.filter { it.orderId in mineIds && it.direction == PaymentDirection.OUT }
-        val receivedByOrder = inPay.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
+        val receivedByOrder = mine.associate { it.id to OrderRules.received(it, inPay, holds) }
         val paidByOrder = outPay.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
         val itemsByOrder = items.groupBy { it.orderId }
         val r = range(period, now, zone)
 
         val states = mine.associate { it.id to OrderRules.state(it, receivedByOrder[it.id] ?: 0, now, paidByOrder[it.id] ?: 0) }
         val undelivered = mine.filter { it.status != OrderStatus.DELIVERED && it.status != OrderStatus.CANCELLED }
+        val delivered = mine.filter { it.status == OrderStatus.DELIVERED && it.deliveredAt != null && it.deliveredAt in r }
+        val (paid, unpaid) = delivered.partition { OrderRules.due(it, receivedByOrder[it.id] ?: 0) == 0 }
+        val dues = mine.map { OrderRules.due(it, receivedByOrder[it.id] ?: 0) }.filter { it > 0 }
         return HomeNumbers(
             delayed = states.values.count { it == OrderState.DELAYED },
             toSend = states.values.count { it == OrderState.TO_SEND },
             awaitingShipment = states.values.count { it == OrderState.READY_TO_SHIP },
-            deliveredProfit = mine
-                .filter { it.status == OrderStatus.DELIVERED && it.deliveredAt != null && it.deliveredAt in r }
-                .sumOf { profit(it, itemsByOrder[it.id].orEmpty()) },
+            deliveredProfit = paid.sumOf { profit(it, itemsByOrder[it.id].orEmpty()) },
+            unpaidProfit = unpaid.sumOf { profit(it, itemsByOrder[it.id].orEmpty()) },
+            unpaidOrders = unpaid.size,
+            toReceive = dues.sum(),
+            toReceiveOrders = dues.size,
             ordersPlaced = mine.count { it.status != OrderStatus.CANCELLED && it.orderedAt in r },
             received = Money.cash(inPay.filter { it.paidAt in r }, PaymentDirection.IN),
             paidOut = Money.cash(outPay.filter { it.paidAt in r }, PaymentDirection.OUT),

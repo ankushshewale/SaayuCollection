@@ -221,6 +221,12 @@ fun OrdersScreen(onNewOrder: () -> Unit, onOpen: (Long) -> Unit, onOpenCart: () 
                     )
                 }
             }
+            val toReceive = orders.filter { it.due > 0 }
+            if (filter == OrderFilter.MONEY_PENDING && toReceive.isNotEmpty()) {
+                item(key = "to-receive") {
+                    Text("To receive \u00B7 ${Pricing.rupees(toReceive.sumOf { it.due })}", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                }
+            }
             days.forEach { (day, rows) ->
                 stickyHeader(key = "day-$day") { DayHeader(rows, now) }
                 itemsIndexed(rows, key = { _, r -> r.order.id }) { i, row ->
@@ -352,8 +358,8 @@ private fun stepIcon(title: String): androidx.compose.ui.graphics.vector.ImageVe
     title.startsWith("Order placed") -> Icons.Filled.CalendarMonth
     title.startsWith("Payment") -> Icons.Filled.Payments
     title.startsWith("Sent to") -> Icons.AutoMirrored.Filled.Send
-    title.startsWith("Wholesaler confirmed") -> Icons.Filled.Verified
-    title.startsWith("Paid to wholesaler") -> Icons.Filled.AccountBalanceWallet
+    title.startsWith("Supplier confirmed") -> Icons.Filled.Verified
+    title.startsWith("Paid to supplier") -> Icons.Filled.AccountBalanceWallet
     title.startsWith("Shipped") -> Icons.Filled.LocalShipping
     title.startsWith("Delivered") -> Icons.Filled.Inventory2
     else -> Icons.Filled.Check
@@ -372,20 +378,23 @@ private fun timeline(d: OrderDetail): List<Step> {
     val lastPay = d.payments.filter { it.direction == com.saayu.collection.data.PaymentDirection.IN && it.amount > 0 }.maxByOrNull { it.paidAt }
     return buildList {
         add(Step("Order placed", formatDayTime(o.orderedAt), true))
+        val part = o.paymentMode == com.saayu.collection.data.PaymentMode.PART
+        val cleared = d.received >= OrderRules.requiredNow(o)
         add(
             Step(
-                if (paidFull) "Payment received" else "Payment",
+                if (paidFull) "Payment received" else if (part && cleared) "Advance received" else "Payment",
                 if (paidFull && lastPay != null) "${Pricing.rupees(d.received)} \u00B7 ${formatDayTime(lastPay.paidAt)}"
-                else "Waiting for ${Pricing.rupees(OrderRules.remaining(o.sellingPrice, d.received))}",
-                paidFull,
-                active = !paidFull,
+                else if (part && cleared) "${Pricing.rupees(d.received)} received \u00B7 balance ${Pricing.rupees(OrderRules.due(o, d.received))}"
+                else "Waiting for ${Pricing.rupees(OrderRules.requiredNow(o) - d.received)}",
+                paidFull || cleared,
+                active = !cleared,
             ),
         )
-        add(Step("Sent to wholesaler", if (sent) formatDayTime(o.sentToWholesalerAt!!) else if (paidFull) "Ready to send" else "Locked until fully paid", sent, active = paidFull && !sent))
+        add(Step("Sent to supplier", if (sent) formatDayTime(o.sentToWholesalerAt!!) else if (cleared) "Ready to send" else if (part) "Locked until the advance is received" else "Locked until fully paid", sent, active = cleared && !sent))
         val confirmed = o.status in setOf(OrderStatus.CONFIRMED, OrderStatus.SHIPPED, OrderStatus.DELIVERED)
-        add(Step("Wholesaler confirmed", if (confirmed) "Confirmed" else "Waiting for the wholesaler", confirmed, active = sent && !confirmed))
+        add(Step("Supplier confirmed", if (confirmed) "Confirmed" else "Waiting for the supplier", confirmed, active = sent && !confirmed))
         val paidWholesaler = confirmed && d.paidToWholesaler >= o.wholesalePrice
-        add(Step("Paid to wholesaler", if (paidWholesaler) Pricing.rupees(d.paidToWholesaler) else if (confirmed) "Pay ${Pricing.rupees(OrderRules.wholesalerDue(o, d.paidToWholesaler))}" else "After the wholesaler confirms", paidWholesaler, active = confirmed && !paidWholesaler && !shipped))
+        add(Step("Paid to supplier", if (paidWholesaler) Pricing.rupees(d.paidToWholesaler) else if (confirmed) "Pay ${Pricing.rupees(OrderRules.wholesalerDue(o, d.paidToWholesaler))}" else "After the supplier confirms", paidWholesaler, active = confirmed && !paidWholesaler && !shipped))
         add(
             Step(
                 "Shipped",
@@ -425,8 +434,8 @@ private fun ProgressCard(d: OrderDetail) {
         t.startsWith("Order placed") -> "Ordered"
         t.startsWith("Payment") -> "Paid"
         t.startsWith("Sent to") -> "Sent"
-        t.startsWith("Wholesaler confirmed") -> "Confirmed"
-        t.startsWith("Paid to wholesaler") -> "Paid wholesaler"
+        t.startsWith("Supplier confirmed") -> "Confirmed"
+        t.startsWith("Paid to supplier") -> "Paid supplier"
         else -> t
     }
     SectionCard {
@@ -496,6 +505,48 @@ private fun advanceNote(history: List<com.saayu.collection.data.Payment>, direct
 }
 
 /** What is in the order, then the money: total, what the customer and the wholesaler have paid, and the profit. */
+/** The optional messages about money really received or returned, and the thank-you once delivered. */
+@Composable
+private fun PaymentMessagesCard(
+    history: List<com.saayu.collection.data.Payment>, delivered: Boolean, onThanks: () -> Unit, onPick: (com.saayu.collection.data.Payment) -> Unit,
+) {
+    val rows = history.filter { it.direction == com.saayu.collection.data.PaymentDirection.IN && it.kind != com.saayu.collection.data.PaymentKind.TRANSFER }
+    if (rows.isEmpty() && !delivered) return
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth()) { Text(if (open) "Hide optional messages" else "Optional messages to the customer") }
+        if (open) {
+            rows.forEach { p ->
+                val refund = p.kind == com.saayu.collection.data.PaymentKind.REFUND
+                OutlinedButton(onClick = { onPick(p) }, modifier = Modifier.fillMaxWidth()) {
+                    Text((if (refund) "Refund confirmation \u00B7 " else "Receipt \u00B7 ") + "${Pricing.rupees(kotlin.math.abs(p.amount))} \u00B7 ${formatDay(p.paidAt)}")
+                }
+            }
+            if (delivered) OutlinedButton(onClick = onThanks, modifier = Modifier.fillMaxWidth()) { Text("Thank-you message") }
+        }
+    }
+}
+
+/** Keeping what was paid over the total for a later order: only as agreed, and no money moves. */
+@Composable
+private fun KeepSheet(d: OrderDetail, most: Int, error: String?, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var amount by remember { mutableStateOf(most.toString()) }
+    var agreed by remember { mutableStateOf(false) }
+    val n = amount.toIntOrNull() ?: 0
+    val name = d.customer?.name.orEmpty()
+    com.saayu.collection.ui.FormSheet("Keep for the next order", "Save", onButton = { onSave(n) }, onDismiss = onDismiss, enabled = agreed && n in 1..most) {
+        com.saayu.collection.ui.OrderPicThumb(d.order.id)
+        Text("Order #${d.order.id} \u00B7 $name", color = Muted)
+        com.saayu.collection.ui.Field("Amount to keep", amount, { amount = it.filter { c -> c.isDigit() }.take(7); agreed = false }, keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, prefix = "\u20B9")
+        Row(Modifier.fillMaxWidth().clickable { agreed = !agreed }, verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(agreed, { agreed = it })
+            Text("$name agreed to keep ${Pricing.rupees(n)} for the next order")
+        }
+        Text("No money moves. You can still refund it later.", color = Muted, fontSize = 13.sp)
+        error?.let { Text(it, color = Red, fontSize = 13.sp) }
+    }
+}
+
 @Composable
 private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit, history: List<com.saayu.collection.data.Payment>) {
     val o = d.order
@@ -529,16 +580,22 @@ private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit, history: Li
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            val discount = d.items.sumOf { it.item.discount }
+            if (discount > 0) {
+                MoneyRow("Original price", Pricing.rupees(o.sellingPrice + discount))
+                MoneyRow(if (o.discountPercent > 0) "Discount ${o.discountPercent}%" else "Discount", "\u2212" + Pricing.rupees(discount))
+            }
             MoneyRow("Order total", Pricing.rupees(o.sellingPrice))
             MoneyRow(
-                "Customer paid", Pricing.rupees(d.received),
+                "Customer paid", Pricing.rupees(d.received + d.held),
                 (if (paidFull) "Paid in full" else if (o.status == OrderStatus.CANCELLED) "" else "${Pricing.rupees(OrderRules.remaining(o.sellingPrice, d.received))} remaining") +
                     advanceNote(history),
                 if (paidFull) Green else Amber,
             )
-            MoneyRow("Wholesaler price", Pricing.rupees(o.wholesalePrice))
+            if (d.held > 0) MoneyRow("Of that, held for later", Pricing.rupees(d.held))
+            MoneyRow("Supplier cost", Pricing.rupees(o.wholesalePrice))
             MoneyRow(
-                "Wholesaler paid", Pricing.rupees(d.paidToWholesaler),
+                "Supplier paid", Pricing.rupees(d.paidToWholesaler),
                 // Nothing is owed on a cancelled order.
                 (when { o.sentToWholesalerAt == null -> "Not sent yet"; wsDue == 0 -> "Paid in full"; o.status == OrderStatus.CANCELLED -> ""; else -> "${Pricing.rupees(wsDue)} due" }) +
                     advanceNote(history, com.saayu.collection.data.PaymentDirection.OUT),
@@ -550,7 +607,7 @@ private fun SummaryCard(d: OrderDetail, onOpenSaree: (Long) -> Unit, history: Li
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Profit", fontWeight = FontWeight.Bold, color = Green)
-                    Text("${Pricing.rupees(o.sellingPrice)} selling \u2212 ${Pricing.rupees(o.wholesalePrice)} wholesale", color = Green, fontSize = 12.sp)
+                    Text("${Pricing.rupees(o.sellingPrice)} selling \u2212 ${Pricing.rupees(o.wholesalePrice)} supplier cost", color = Green, fontSize = 12.sp)
                 }
                 Text(Pricing.rupees(profit), fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Green)
             }
@@ -613,11 +670,11 @@ private fun ShareCard(onCards: () -> Unit, onTerms: () -> Unit, onInvoice: () ->
 /** Reminder to the wholesaler for an order it has not shipped yet: the order cards and the order details again. */
 @Composable
 private fun ShareWholesalerCard(onCards: () -> Unit, onDetails: () -> Unit) {
-    Text("SHARE WITH WHOLESALER", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, modifier = Modifier.padding(start = 4.dp))
+    Text("SHARE WITH SUPPLIER", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, modifier = Modifier.padding(start = 4.dp))
     SectionCard {
-        ShareRow(Icons.Filled.Style, "Remind wholesaler with order cards", "Send", onCards)
+        ShareRow(Icons.Filled.Style, "Remind supplier with order cards", "Send", onCards)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        ShareRow(Icons.AutoMirrored.Filled.Notes, "Remind wholesaler with details", "Send", onDetails)
+        ShareRow(Icons.AutoMirrored.Filled.Notes, "Remind supplier with details", "Send", onDetails)
     }
 }
 
@@ -642,6 +699,8 @@ fun OrderDetailScreen(
     var confirmCancel by remember { mutableStateOf(false) }
     var outOfStock by remember { mutableStateOf(false) }
     var refunding by remember { mutableStateOf<Boolean?>(null) }
+    var fromHeld by remember { mutableStateOf(false) }
+    var keeping by remember { mutableStateOf(false) }
     var confirmUndo by remember { mutableStateOf(false) }
     val money by vm.money.collectAsStateWithLifecycle()
     var reportIssue by remember { mutableStateOf(false) }
@@ -649,8 +708,9 @@ fun OrderDetailScreen(
     fun compose(kind: com.saayu.collection.domain.share.ComposeKind, cards: Boolean = false) { composing = kind to cards }
     var pickAddress by remember { mutableStateOf(false) }
     val d = detail
+    var aboutPayment by remember { mutableStateOf(0L) }
     composing?.let { (kind, cards) ->
-        com.saayu.collection.ui.share.OrderComposer(orderId, kind, onDismiss = { composing = null }, detail = d, cards = cards)
+        com.saayu.collection.ui.share.OrderComposer(orderId, kind, onDismiss = { composing = null }, detail = d, cards = cards, paymentId = aboutPayment)
     }
 
     androidx.compose.material3.ProvideTextStyle(TightText) {
@@ -673,7 +733,11 @@ fun OrderDetailScreen(
                         onEditPrices = { onEditPrices(orderId, false) },
                         onReminder = { compose(com.saayu.collection.domain.share.ComposeKind.PAYMENT_REMINDER) },
                         onCancel = { confirmCancel = true },
-                        onDelivered = vm::markDelivered,
+                        onDelivered = {
+                            vm.markDelivered()
+                            // Offered, never sent: closing it skips the thank-you.
+                            compose(com.saayu.collection.domain.share.ComposeKind.DELIVERED_THANKS)
+                        },
                         onArchive = vm::setArchived,
                         onReportIssue = { reportIssue = true },
                         onClaim = { compose(com.saayu.collection.domain.share.ComposeKind.CLAIM) },
@@ -697,7 +761,28 @@ fun OrderDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             stateBanner(d)?.let { (text, bg, fg) -> Banner(text, bg, fg) }
-            if (d.order.status != OrderStatus.CANCELLED && d.state != OrderState.BALANCE_DUE) {
+            // The parcel and the money are told apart.
+            if (d.order.status != OrderStatus.CANCELLED) {
+                val due = OrderRules.due(d.order, d.received)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OrderStatePill(d.state)
+                    if (due == 0) StatusPill("Paid", GreenSoft, Green) else StatusPill("${Pricing.rupees(due)} due", AmberSoft, Amber)
+                }
+                // A balance can be taken and asked for at any stage. These sit in the page, not in the fixed bottom bar.
+                if (due > 0 && d.state != OrderState.BALANCE_DUE) {
+                    val barTakesPayment = d.order.status == OrderStatus.CONFIRMED && OrderRules.waitsForBalance(d.order, d.received) &&
+                        !OrderRules.canShip(d.order, d.paidToWholesaler)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!barTakesPayment) OutlinedButton(onClick = { onRecordPayment(orderId) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text("Record payment", fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                        OutlinedButton(onClick = { compose(com.saayu.collection.domain.share.ComposeKind.PAYMENT_REMINDER) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            Text("Send reminder", fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+            }
+            if (d.order.status != OrderStatus.CANCELLED && d.state != OrderState.BALANCE_DUE && d.order.paymentMode == com.saayu.collection.data.PaymentMode.FULL) {
                 val diff = d.received - d.order.sellingPrice
                 if (diff < 0) Banner("The customer owes ${Pricing.rupees(-diff)} more after the price change.", AmberSoft, Amber)
                 if (diff > 0) Banner("Refund due: ${Pricing.rupees(diff)} to the customer after the price change.", AmberSoft, Amber)
@@ -708,19 +793,28 @@ fun OrderDetailScreen(
             }
             SummaryCard(d, onOpenSaree, money.history)
             if (money.overpaid > 0 && d.order.status != OrderStatus.CANCELLED) {
-                OutlinedButton(onClick = { vm.moneyError = null; refunding = true }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { vm.moneyError = null; fromHeld = false; refunding = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Record refund of up to ${Pricing.rupees(money.overpaid)}")
                 }
+                OutlinedButton(onClick = { vm.moneyError = null; keeping = true }, modifier = Modifier.fillMaxWidth()) { Text("Keep as customer advance") }
             }
             com.saayu.collection.ui.money.OrderMoneySection(
                 d.order, money, d.customer?.name.orEmpty(), d.wholesaler?.name.orEmpty(),
                 onOpenOrder = onOpenOrder, onReview = onReview,
-                onRefundCustomer = { vm.moneyError = null; refunding = true },
+                onRefundCustomer = { vm.moneyError = null; fromHeld = d.order.status != OrderStatus.CANCELLED; refunding = true },
+                onConfirmHeld = { compose(com.saayu.collection.domain.share.ComposeKind.ADVANCE_HELD) },
                 onRefundWholesaler = { vm.moneyError = null; refunding = false },
                 onTellCustomer = { compose(com.saayu.collection.domain.share.ComposeKind.CANCEL_CUSTOMER) },
                 onTellWholesaler = { compose(com.saayu.collection.domain.share.ComposeKind.CANCEL_WHOLESALER) },
                 onUndo = { vm.moneyError = null; confirmUndo = true },
             )
+            PaymentMessagesCard(money.history, delivered = d.order.status == OrderStatus.DELIVERED, onThanks = { compose(com.saayu.collection.domain.share.ComposeKind.DELIVERED_THANKS) }) { p ->
+                aboutPayment = p.id
+                compose(
+                    if (p.kind == com.saayu.collection.data.PaymentKind.REFUND) com.saayu.collection.domain.share.ComposeKind.REFUND_CONFIRMATION
+                    else com.saayu.collection.domain.share.ComposeKind.PAYMENT_RECEIPT,
+                )
+            }
             vm.moneyError?.let { if (!outOfStock && refunding == null) Text(it, color = Red, fontSize = 13.sp) }
             CustomerCard(d, onChange = { pickAddress = true })
             if (pickAddress) {
@@ -737,7 +831,7 @@ fun OrderDetailScreen(
                                     Text(a.text, color = Muted, fontSize = 13.sp)
                                 }
                             }
-                            if (d.order.status != OrderStatus.PLACED) Text("If you already sent this order to the wholesaler, tell them about the new address.", color = Muted, fontSize = 12.sp)
+                            if (d.order.status != OrderStatus.PLACED) Text("If you already sent this order to the supplier, tell them about the new address.", color = Muted, fontSize = 12.sp)
                         }
                     },
                     confirmButton = {},
@@ -771,16 +865,19 @@ fun OrderDetailScreen(
         }
     }
     refunding?.let { customerSide ->
-        val most = if (!customerSide) money.credit else if (d?.order?.status == OrderStatus.CANCELLED) money.advance else money.overpaid
+        val most = if (!customerSide) money.credit else if (fromHeld || d?.order?.status == OrderStatus.CANCELLED) money.advance else money.overpaid
         com.saayu.collection.ui.money.RefundSheet(
             d?.order?.id ?: 0L,
-            if (customerSide) "Refund customer" else "Wholesaler refunded me",
+            if (customerSide) "Refund customer" else "Supplier refunded me",
             if (customerSide) "Money you return to ${d?.customer?.name.orEmpty()}." else "Money ${d?.wholesaler?.name.orEmpty()} returns to you.",
             most, vm.moneyError, onDismiss = { refunding = null },
         ) { amount, method, at, reference ->
-            if (customerSide) vm.refundCustomer(amount, most, method, at, reference) { refunding = null }
+            if (customerSide) vm.refundCustomer(amount, most, method, at, reference, fromHeld) { refunding = null }
             else vm.refundWholesaler(amount, most, method, at, reference) { refunding = null }
         }
+    }
+    if (keeping && d != null) {
+        KeepSheet(d, money.overpaid, vm.moneyError, onDismiss = { keeping = false }) { amount -> vm.keep(amount, money.overpaid) { keeping = false } }
     }
     if (confirmUndo) {
         com.saayu.collection.ui.ConfirmSheet(
@@ -810,15 +907,17 @@ private fun stateBanner(d: OrderDetail): Triple<String, Color, Color>? {
     val soft = MaterialTheme.colorScheme.surfaceVariant
     return when (d.state) {
         OrderState.BALANCE_DUE -> Triple(
-            "The full payment has not been received. Do not send to the wholesaler until it is paid in full.",
+            if (o.paymentMode == com.saayu.collection.data.PaymentMode.PART) "The agreed advance of ${Pricing.rupees(OrderRules.requiredNow(o))} has not been received. Do not send to the supplier until it is."
+            else "The full payment has not been received. Do not send to the supplier until it is paid in full.",
             AmberSoft, Amber,
         )
-        OrderState.TO_SEND -> Triple("Paid in full. Send the order to the wholesaler.", GreenSoft, Green)
-        OrderState.SENT -> Triple("Sent to the wholesaler. Tap \"Wholesaler confirmed\" when it says it can ship.", soft, Ink)
-        OrderState.CONFIRMED -> Triple("The wholesaler confirmed. Pay ${Pricing.rupees(OrderRules.wholesalerDue(o, d.paidToWholesaler))} to the wholesaler so it can ship.", AmberSoft, Amber)
-        OrderState.READY_TO_SHIP -> Triple("Paid to the wholesaler. Add the courier and tracking number when it ships.", soft, Ink)
+        OrderState.TO_SEND -> Triple(if (OrderRules.due(o, d.received) == 0) "Paid in full. Send the order to the supplier." else "Advance received. Send the order to the supplier.", GreenSoft, Green)
+        OrderState.SENT -> Triple("Sent to the supplier. Tap \"Supplier confirmed\" when it says it can ship.", soft, Ink)
+        OrderState.CONFIRMED -> if (OrderRules.waitsForBalance(o, d.received)) Triple("Get the ${Pricing.rupees(OrderRules.due(o, d.received))} balance before you pay the supplier.", AmberSoft, Amber)
+            else Triple("The supplier confirmed. Pay ${Pricing.rupees(OrderRules.wholesalerDue(o, d.paidToWholesaler))} to the supplier so it can ship.", AmberSoft, Amber)
+        OrderState.READY_TO_SHIP -> Triple("Paid to the supplier. Add the courier and tracking number when it ships.", soft, Ink)
         OrderState.SHIPPED -> Triple("In transit${o.expectedAt?.let { ". Expected by ${formatDay(it)}" } ?: ""}. Mark delivered when the customer confirms.", soft, Ink)
-        OrderState.DELAYED -> Triple("Late. It was expected by ${o.expectedAt?.let { formatDay(it) }}. Ask the wholesaler or courier for an update.", RedSoft, Red)
+        OrderState.DELAYED -> Triple("Late. It was expected by ${o.expectedAt?.let { formatDay(it) }}. Ask the supplier or courier for an update.", RedSoft, Red)
         OrderState.ISSUE -> Triple(o.issueNote, RedSoft, Red)
         OrderState.CANCELLED -> Triple(
             (if (o.undoneAt != null) "This cancellation was undone." else "Cancelled" + o.cancelledAt?.let { " on ${formatDay(it)}" }.orEmpty() + o.cancelReason.takeIf { it.isNotBlank() }?.let { " \u00B7 $it" }.orEmpty() + ".") +
@@ -858,6 +957,7 @@ private fun OrderActions(
     fun secondary(text: String, onClick: () -> Unit) { secondaryAction = text to onClick }
     fun quiet(text: String, onClick: () -> Unit) { quietAction = text to onClick }
 
+    val waits = OrderRules.waitsForBalance(d.order, d.received)
     when (d.state) {
         OrderState.BALANCE_DUE -> {
             primary("Record payment", onRecordPayment)
@@ -865,17 +965,18 @@ private fun OrderActions(
             quiet("Cancel order", onCancel)
         }
         OrderState.TO_SEND -> {
-            primary("Send to wholesaler", onSend)
+            primary("Send to supplier", onSend)
             secondary("Edit prices", onEditPrices)
             quiet("Cancel order", onCancel)
         }
         OrderState.SENT -> {
-            primary("Wholesaler confirmed", onConfirm)
+            primary("Supplier confirmed", onConfirm)
             secondary("Confirmed with new price", onConfirmNewPrice)
             quiet("Cancel order", onCancel)
         }
         OrderState.CONFIRMED -> {
-            primary("Pay wholesaler ${Pricing.rupees(OrderRules.wholesalerDue(d.order, d.paidToWholesaler))}", onPayWholesaler)
+            if (waits) primary("Record payment", onRecordPayment)
+            else primary("Pay supplier ${Pricing.rupees(OrderRules.wholesalerDue(d.order, d.paidToWholesaler))}", onPayWholesaler)
             secondary("Edit prices", onEditPrices)
             quiet("Cancel order", onCancel)
         }
@@ -885,18 +986,19 @@ private fun OrderActions(
             quiet("Cancel order", onCancel)
         }
         OrderState.SHIPPED, OrderState.DELAYED -> if (d.order.status == OrderStatus.SENT_TO_WHOLESALER) {
-            primary("Wholesaler confirmed", onConfirm)
+            primary("Supplier confirmed", onConfirm)
             secondary("Confirmed with new price", onConfirmNewPrice)
         } else if (d.order.status == OrderStatus.CONFIRMED) {
             if (OrderRules.canShip(d.order, d.paidToWholesaler)) primary("Add shipping details", onShip)
-            else primary("Pay wholesaler ${Pricing.rupees(OrderRules.wholesalerDue(d.order, d.paidToWholesaler))}", onPayWholesaler)
+            else if (waits) primary("Record payment", onRecordPayment)
+            else primary("Pay supplier ${Pricing.rupees(OrderRules.wholesalerDue(d.order, d.paidToWholesaler))}", onPayWholesaler)
         } else {
             primary("Mark as delivered", onDelivered)
             secondary("Copy tracking number", onCopyTracking)
         }
         OrderState.DELIVERED -> quiet("Report a problem", onReportIssue)
         OrderState.ISSUE -> {
-            primary("Send claim to wholesaler", onClaim)
+            primary("Send claim to supplier", onClaim)
             secondary("Mark issue resolved", onResolve)
         }
         OrderState.CANCELLED ->

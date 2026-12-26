@@ -40,9 +40,9 @@ import java.io.File
 
 /** The order's message data; [changes] is anything that changes when the order does. */
 @Composable
-fun rememberOrderData(orderId: Long, changes: Any?): ComposeData? {
+fun rememberOrderData(orderId: Long, changes: Any?, paymentId: Long = 0): ComposeData? {
     val container = (LocalContext.current.applicationContext as SaayuApp).container
-    val data by produceState<ComposeData?>(null, orderId, changes) { value = container.composeService.order(orderId) }
+    val data by produceState<ComposeData?>(null, orderId, changes) { value = container.composeService.order(orderId, paymentId) }
     return data
 }
 
@@ -79,10 +79,11 @@ private fun to(name: String, number: String) =
 fun OrderComposer(
     orderId: Long, kind: ComposeKind, onDismiss: () -> Unit,
     detail: OrderDetail? = null, cards: Boolean = false, shipment: Shipment? = null, parcelFile: ((String) -> File)? = null,
+    paymentId: Long = 0,
 ) {
     val context = LocalContext.current
     val container = (context.applicationContext as SaayuApp).container
-    val loaded = rememberOrderData(orderId, detail ?: shipment)
+    val loaded = rememberOrderData(orderId, detail ?: shipment, paymentId)
     val data = loaded?.let { d ->
         if (shipment == null) d else d.copy(input = d.input.copy(shipment = ShareShipment(shipment.courier, shipment.docket, shipment.expected)))
     }
@@ -143,12 +144,16 @@ fun OrderComposer(
 private fun title(kind: ComposeKind, cards: Boolean): String = when (kind) {
     ComposeKind.ORDER_CARDS -> "Order cards for the customer"
     ComposeKind.ORDER_DETAILS -> "Details and terms for the customer"
-    ComposeKind.WHOLESALER_REMINDER -> if (cards) "Order cards for the wholesaler" else "Reminder for the wholesaler"
-    ComposeKind.WHOLESALER_ORDER -> "Send to wholesaler"
+    ComposeKind.WHOLESALER_REMINDER -> if (cards) "Order cards for the supplier" else "Reminder for the supplier"
+    ComposeKind.WHOLESALER_ORDER -> "Send to supplier"
     ComposeKind.PAYMENT_REMINDER -> "Payment reminder"
-    ComposeKind.CLAIM -> "Claim to the wholesaler"
+    ComposeKind.CLAIM -> "Claim to the supplier"
     ComposeKind.CANCEL_CUSTOMER -> "Tell the customer"
-    ComposeKind.CANCEL_WHOLESALER -> "Tell the wholesaler"
+    ComposeKind.CANCEL_WHOLESALER -> "Tell the supplier"
     ComposeKind.SHIPPED -> "Reshare tracking"
+    ComposeKind.PAYMENT_RECEIPT -> "Payment receipt"
+    ComposeKind.DELIVERED_THANKS -> "Send a thank-you?"
+    ComposeKind.REFUND_CONFIRMATION -> "Refund confirmation"
+    ComposeKind.ADVANCE_HELD -> "Amount held for a future order"
     else -> "Message"
 }

@@ -36,7 +36,7 @@ class ComposeApi(private val compose: ComposeService) : ApiHandler {
         val audience = kind.audiences.firstOrNull { it.key == b.optString("audience") } ?: kind.audiences.first()
         val ids = b.optJSONArray("ids")?.let { a -> (0 until a.length()).map { a.getLong(it) } }.orEmpty().take(20)
         var data = if (b.has("order")) {
-            compose.order(b.getLong("order")) ?: throw ApiError(404, "Order not found")
+            compose.order(b.getLong("order"), b.optLong("payment", 0)) ?: throw ApiError(404, "Order not found")
         } else {
             compose.sarees(ids, colorsOf(b.optJSONArray("colors"))).also { if (it.input.sarees.isEmpty()) throw ApiError(404, "Saree not found") }
         }

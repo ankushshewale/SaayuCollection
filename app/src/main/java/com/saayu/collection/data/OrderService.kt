@@ -3,6 +3,8 @@ package com.saayu.collection.data
 import androidx.room.withTransaction
 import com.saayu.collection.domain.CardFields
 import com.saayu.collection.domain.CustomerMessage
+import com.saayu.collection.domain.DiscountInput
+import com.saayu.collection.domain.Discounts
 import com.saayu.collection.domain.OrderRules
 import com.saayu.collection.domain.OrderState
 import com.saayu.collection.domain.delivery
@@ -24,6 +26,10 @@ data class PlaceRequest(
     val paidConfirmed: Boolean, val method: PayMethod = PayMethod.UPI,
     /** Advance to use, per delivery address: source order id to rupees. Empty unless the person chose it. */
     val advance: Map<Long, Map<Long, Int>> = emptyMap(),
+    /** A discount for the order to each delivery address. */
+    val discount: Map<Long, DiscountInput> = emptyMap(),
+    /** Part payment: the cash taken now for each delivery address. Null means full advance. */
+    val partCash: Map<Long, Int>? = null,
 )
 
 sealed interface OrderResult {
@@ -47,6 +53,8 @@ data class OrderPic(val name: String, val color: String, val quantity: Int, val 
 data class OrderFull(
     val order: SareeOrder, val customer: Customer?, val wholesaler: Wholesaler?, val payments: List<Payment>,
     val items: List<OrderItemFull>, val received: Int, val paidOut: Int, val state: OrderState,
+    /** Paid on this order but kept for a later one; not part of [received]. */
+    val held: Int = 0,
 ) {
     val itemsPhrase: String get() = OrderRules.itemsPhrase(items.mapNotNull { it.saree?.name })
     val messageItems: List<Pair<String, Int>> get() = items.map { it.saree?.name.orEmpty() to it.item.quantity }
@@ -83,7 +91,7 @@ class OrderService(
     private val sarees = db.sareeDao()
     val money = MoneyService(db)
 
-    suspend fun orderMoney(orderId: Long): OrderMoney = OrderMoney.of(orderId, db.orderDao().getAll(), db.paymentDao().getAll())
+    suspend fun orderMoney(orderId: Long): OrderMoney = OrderMoney.of(orderId, db.orderDao().getAll(), db.paymentDao().getAll(), db.holdDao().getAll())
 
     /** The same three lists the phone shows, for the laptop. */
     suspend fun moneyLists(wholesalerId: Long): MoneyListData {
@@ -92,10 +100,12 @@ class OrderService(
         val customers = db.customerDao().getAll().associateBy { it.id }
         val wholesalers = db.wholesalerDao().getAll().associateBy { it.id }
         val wholesalerOf = sarees.mapValues { it.value.wholesalerId }
-        val m = com.saayu.collection.domain.Money.toSettle(db.orderDao().getAll(), payments, wholesalerOf, wholesalerId)
+        val holds = db.holdDao().getAll()
+        val m = com.saayu.collection.domain.Money.toSettle(db.orderDao().getAll(), payments, wholesalerOf, wholesalerId, holds)
+        val advanceOf = m.advances.associate { it.order.id to it.amount }
         fun row(o: SareeOrder) = MoneyListRow(
             o, customers[o.customerId]?.name.orEmpty(), sarees[o.sareeId]?.name.orEmpty(), wholesalers[wholesalerOf[o.sareeId]]?.name.orEmpty(),
-            com.saayu.collection.domain.Money.sum(payments, o.id, PaymentDirection.IN),
+            advanceOf[o.id] ?: com.saayu.collection.domain.Money.sum(payments, o.id, PaymentDirection.IN),
             com.saayu.collection.domain.Money.sum(payments, o.id, PaymentDirection.OUT),
         )
         return MoneyListData(m.advances.map { row(it.order) }, m.credits.map { row(it.order) }, m.toReview.map { row(it) })
@@ -144,8 +154,20 @@ class OrderService(
         val addresses = db.addressDao().listFor(r.customerId).associateBy { it.id }
         val sareeMap = cartItems.associate { it.sareeId to sarees.get(it.sareeId) }
         val addressOf = cartItems.associate { it.id to (r.lineAddress[it.id] ?: r.addressId) }
-        val dueNow = cartItems.groupBy { addressOf.getValue(it.id) }.mapValues { (address, group) ->
-            group.sumOf { it.unitPrice * it.quantity } - r.advance[address].orEmpty().values.sum()
+        val groups = cartItems.groupBy { addressOf.getValue(it.id) }
+        fun original(group: List<CartItem>) = group.sumOf { it.unitPrice * it.quantity }
+        fun off(address: Long, group: List<CartItem>) = r.discount[address]?.rupees(original(group)) ?: 0
+        val discountError = groups.firstNotNullOfOrNull { (address, group) ->
+            r.discount[address]?.let { Discounts.problem(it, original(group), group.sumOf { i -> (sareeMap[i.sareeId]?.wholesalePrice ?: 0) * i.quantity }) }
+        }
+        val part = r.partCash != null
+        fun used(address: Long) = r.advance[address].orEmpty().values.sum()
+        // With part payment the cash is what was typed; otherwise it is whatever the advance leaves.
+        val dueNow = groups.mapValues { (address, group) -> if (part) r.partCash!![address] ?: 0 else original(group) - off(address, group) - used(address) }
+        val partWrong = if (!part) null else groups.entries.firstNotNullOfOrNull { (address, group) ->
+            val total = original(group) - off(address, group)
+            val now = dueNow.getValue(address) + used(address)
+            if (dueNow.getValue(address) < 0 || now <= 0 || now >= total) "For part payment take more than \u20B90 and less than ${com.saayu.collection.domain.Pricing.rupees(total)}. Otherwise choose Full advance." else null
         }
         val perSource = r.advance.filterKeys { it in dueNow }.values.flatMap { it.entries }
             .groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
@@ -156,30 +178,41 @@ class OrderService(
             addressOf.values.any { it !in addresses } -> "Choose the delivery address"
             cartItems.any { it.unitPrice <= 0 } -> "Enter the selling price of every saree"
             sareeMap.values.any { it == null } -> "A saree in your cart was deleted. Remove it and try again."
-            cartItems.any { !sarees.isListed(it.sareeId) } -> "A saree in your cart is from an archived wholesaler. Remove it, or reactivate the wholesaler."
-            r.advance.keys.any { it !in dueNow } || dueNow.values.any { it < 0 } -> "The advance is more than the order total. Choose it again."
+            cartItems.any { !sarees.isListed(it.sareeId) } -> "A saree in your cart is from an archived supplier. Remove it, or reactivate the supplier."
+            discountError != null -> discountError
+            r.discount.keys.any { it !in dueNow } -> "The delivery address changed. Check the discount."
+            r.advance.keys.any { it !in dueNow } || (!part && dueNow.values.any { it < 0 }) -> "The advance is more than the order total. Choose it again."
+            r.partCash?.keys?.any { it !in dueNow } == true -> "The delivery address changed. Check the amounts."
+            partWrong != null -> partWrong
             r.advance.values.any { use -> use.values.any { it <= 0 } } -> "Enter the advance to use"
-            !r.paidConfirmed && dueNow.values.any { it > 0 } -> "Confirm that you received the full payment"
+            !r.paidConfirmed && dueNow.values.any { it > 0 } -> if (part) "Confirm that you received the advance" else "Confirm that you received the full payment"
             else -> money.checkAdvance(customer.id, perSource)
         }
         if (error != null) return@withTransaction OrderResult.Invalid(error)
         val ids = mutableListOf<Long>()
+        SupplierLock.check(db)
         cartItems.groupBy { addressOf.getValue(it.id) }.forEach { (addressId, group) ->
             val first = group.first()
-            val groupTotal = group.sumOf { it.unitPrice * it.quantity }
+            val discount = off(addressId, group)
+            val shares = Discounts.shares(group.map { it.unitPrice * it.quantity }, discount)
+            val groupTotal = original(group) - discount
             val order = SareeOrder(
                 customerId = customer!!.id, sareeId = first.sareeId, colorName = first.colorName, sellingPrice = groupTotal,
                 wholesalePrice = group.sumOf { (sareeMap[it.sareeId]?.wholesalePrice ?: 0) * it.quantity },
+                discountPercent = if (discount > 0) r.discount[addressId]?.percent ?: 0 else 0,
+                paymentMode = if (part) PaymentMode.PART else PaymentMode.FULL,
+                advanceRequired = if (part) dueNow.getValue(addressId) + used(addressId) else 0,
             ).shippedTo(addresses.getValue(addressId), customer)
             val id = orders.insert(order)
-            group.forEach { i ->
-                items.insert(OrderItem(orderId = id, sareeId = i.sareeId, colorName = i.colorName, quantity = i.quantity, unitPrice = i.unitPrice, unitWholesalePrice = sareeMap[i.sareeId]?.wholesalePrice ?: 0))
+            group.forEachIndexed { n, i ->
+                items.insert(OrderItem(orderId = id, sareeId = i.sareeId, colorName = i.colorName, quantity = i.quantity, unitPrice = i.unitPrice, unitWholesalePrice = sareeMap[i.sareeId]?.wholesalePrice ?: 0, discount = shares[n]))
             }
-            r.advance[addressId].orEmpty().forEach { (source, amount) -> money.transfer(source, id, PaymentDirection.IN, amount) }
+            r.advance[addressId].orEmpty().forEach { (source, amount) -> money.useAdvance(source, id, amount) }
             val cash = dueNow.getValue(addressId)
             if (cash > 0) payments.insert(Payment(orderId = id, direction = PaymentDirection.IN, amount = cash, method = r.method))
             ids += id
         }
+        SupplierLock.record(db)
         cart.clear()
         OrderResult.Ok(ids)
     }
@@ -189,6 +222,7 @@ class OrderService(
     suspend fun list(): List<OrderListRow> {
         val now = System.currentTimeMillis()
         val pays = payments.getAll()
+        val holds = db.holdDao().getAll()
         val received = pays.filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
         val paidOut = pays.filter { it.direction == PaymentDirection.OUT }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
         val customers = db.customerDao().getAll().associateBy { it.id }
@@ -197,12 +231,12 @@ class OrderService(
         val lines = db.orderItemDao().getAll().groupBy { it.orderId }
         val colors = db.sareeColorDao().getAll()
         return orders.getAll().sortedWith(compareByDescending<SareeOrder> { it.orderedAt }.thenByDescending { it.id }).map { o ->
-            val r = received[o.id] ?: 0
+            val r = (received[o.id] ?: 0) - if (o.status == OrderStatus.CANCELLED) 0 else com.saayu.collection.domain.Money.heldAside(o.id, holds)
             val s = sareeMap[o.sareeId]
             val pic = com.saayu.collection.domain.ItemPic.forOrder(o, lines[o.id].orEmpty(), colors, covers[o.sareeId])
             OrderListRow(o, customers[o.customerId]?.name.orEmpty(), s?.name ?: "Saree removed", ((lines[o.id]?.size ?: 1) - 1).coerceAtLeast(0), pic.path, r, OrderRules.state(o, r, now, paidOut[o.id] ?: 0), s?.wholesalerId ?: 0,
-                com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN),
-                com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.OUT),
+                com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN, holds),
+                com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.OUT, holds),
                 pic.mainOnly)
         }
     }
@@ -210,7 +244,8 @@ class OrderService(
     suspend fun full(id: Long): OrderFull? {
         val o = orders.get(id) ?: return null
         val pays = payments.forOrder(id)
-        val received = OrderRules.received(o, pays)
+        val holds = db.holdDao().forOrder(id)
+        val received = OrderRules.received(o, pays, holds)
         val paidOut = OrderRules.paidToWholesaler(o, pays)
         val firstSaree = sarees.get(o.sareeId)
         val itemRows = items.getForOrder(id).map { i ->
@@ -218,7 +253,8 @@ class OrderService(
             val pic = com.saayu.collection.domain.ItemPic.of(i.colorName, colorPhoto, db.sareePhotoDao().get(i.sareeId).firstOrNull()?.filePath)
             OrderItemFull(i, sarees.get(i.sareeId), pic.path, pic.mainOnly)
         }
-        return OrderFull(o, db.customerDao().get(o.customerId), firstSaree?.let { db.wholesalerDao().get(it.wholesalerId) }, pays, itemRows, received, paidOut, OrderRules.state(o, received, System.currentTimeMillis(), paidOut))
+        return OrderFull(o, db.customerDao().get(o.customerId), firstSaree?.let { db.wholesalerDao().get(it.wholesalerId) }, pays, itemRows, received, paidOut, OrderRules.state(o, received, System.currentTimeMillis(), paidOut),
+            if (o.status == OrderStatus.CANCELLED) 0 else com.saayu.collection.domain.Money.heldAside(id, holds))
     }
 
     // ------------------------------------------------------------------ messages
@@ -245,7 +281,9 @@ class OrderService(
     fun wholesalerReminder(d: OrderFull, fields: CardFields = CardFields.ORDER_WHOLESALER, sentOn: String? = null): String =
         OrderRules.wholesalerReminder(lines(d), d.order.delivery(d.customer), fields, ownerMobile(), sentOn)
 
-    fun paymentReminder(d: OrderFull): String = OrderRules.reminderMessage(d.customer?.name.orEmpty(), d.itemsPhrase, OrderRules.remaining(d.order.sellingPrice, d.received))
+    fun paymentReminder(d: OrderFull): String = OrderRules.reminderMessage(
+        d.customer?.name.orEmpty(), d.itemsPhrase, OrderRules.remaining(d.order.sellingPrice, d.received), OrderRules.nextStep(d.order, d.received, d.paidOut),
+    )
 
     fun shippedMessage(d: OrderFull, courier: String, tracking: String, expected: String): String =
         OrderRules.shippedMessage(d.customer?.name.orEmpty(), d.messageItems, courier, tracking, expected)
@@ -263,17 +301,22 @@ class OrderService(
     private val changed = OrderResult.Invalid("This order has changed. Reload the page and try again.")
 
     /** Cash received, and any advance the person chose to use (source order id to rupees). */
-    suspend fun recordPayment(id: Long, amount: Int, method: PayMethod, note: String, advance: Map<Long, Int> = emptyMap()): OrderResult = step(id) { o ->
-        val remaining = OrderRules.remaining(o.sellingPrice, payments.totalReceived(id))
+    suspend fun recordPayment(
+        id: Long, amount: Int, method: PayMethod, note: String, advance: Map<Long, Int> = emptyMap(),
+        /** The balance the person was shown, so a second tap records nothing. */
+        expected: Int? = null,
+    ): OrderResult = step(id) { o ->
+        val remaining = OrderRules.remaining(o.sellingPrice, money.applied(id))
         val used = advance.values.sum()
         val refused = if (advance.isEmpty()) null else money.checkAdvance(o.customerId, advance)
         when {
             o.status == OrderStatus.CANCELLED -> OrderResult.Invalid("This order was cancelled")
+            expected != null && expected != remaining -> changed
             amount < 0 || (amount == 0 && used == 0) -> OrderResult.Invalid("Enter the amount received")
             amount + used > remaining -> OrderResult.Invalid("That is more than the remaining ${com.saayu.collection.domain.Pricing.rupees(remaining)}")
             refused != null -> OrderResult.Invalid(refused)
             else -> {
-                advance.forEach { (source, a) -> money.transfer(source, id, PaymentDirection.IN, a) }
+                advance.forEach { (source, a) -> money.useAdvance(source, id, a) }
                 if (amount > 0) payments.insert(Payment(orderId = id, direction = PaymentDirection.IN, amount = amount, method = method, note = note.trim()))
                 OrderResult.Ok()
             }
@@ -282,7 +325,7 @@ class OrderService(
 
     /** Marks the order as sent. Refused unless the customer has paid in full. */
     suspend fun markSent(id: Long): OrderResult = step(id) { o ->
-        if (!OrderRules.canSendToWholesaler(o, payments.totalReceived(id))) return@step changed
+        if (!OrderRules.canSendToWholesaler(o, money.applied(id))) return@step changed
         orders.update(o.copy(status = OrderStatus.SENT_TO_WHOLESALER, sentToWholesalerAt = System.currentTimeMillis(), expectedAt = null))
         OrderResult.Ok()
     }
@@ -329,7 +372,7 @@ class OrderService(
     suspend fun payWholesaler(id: Long, method: PayMethod, note: String, credit: Map<Long, Int> = emptyMap()): OrderResult = step(id) { o ->
         val paidOut = payments.totalPaidOut(id)
         val due = OrderRules.wholesalerDue(o, paidOut)
-        if (!OrderRules.canPayWholesaler(o, paidOut) || due <= 0) return@step changed
+        if (!OrderRules.canPayWholesaler(o, paidOut, money.applied(id)) || due <= 0) return@step changed
         val used = credit.values.sum()
         if (used > due) return@step OrderResult.Invalid("The credit is more than what is due")
         if (credit.isNotEmpty()) money.checkCredit(money.wholesalerOf(o), credit)?.let { return@step OrderResult.Invalid(it) }
@@ -338,8 +381,15 @@ class OrderService(
         OrderResult.Ok()
     }
 
-    /** Saves new prices. With [confirm] the order also becomes Confirmed by the wholesaler. */
-    suspend fun editPrices(id: Long, edits: List<PriceEdit>, changeCustomer: Boolean, confirm: Boolean): OrderResult = step(id) { o ->
+    /**
+     * Saves new prices and discount. With [confirm] the order also becomes Confirmed by the wholesaler. A null
+     * [discount] keeps the rupees already given. [reapply] is held advance of this same order to put back against a
+     * higher total, only as the customer agreed; [expectedHeld] is what the person was shown.
+     */
+    suspend fun editPrices(
+        id: Long, edits: List<PriceEdit>, changeCustomer: Boolean, confirm: Boolean,
+        discount: DiscountInput? = null, reapply: Int = 0, expectedHeld: Int? = null,
+    ): OrderResult = step(id) { o ->
         val paidOut = payments.totalPaidOut(id)
         if (!OrderRules.canEditPrices(o)) return@step OrderResult.Invalid("This order can no longer be edited")
         val editWholesale = OrderRules.canEditWholesalerPrice(o, paidOut)
@@ -348,16 +398,41 @@ class OrderService(
         if (stored.any { i -> byId[i.id]?.let { (editWholesale && it.wholesale != null && it.wholesale <= 0) || (changeCustomer && it.customer != null && it.customer <= 0) } ?: false }) {
             return@step OrderResult.Invalid("Enter a price for every saree")
         }
-        val updated = stored.map { i ->
+        val priced = stored.map { i ->
             val e = byId[i.id] ?: return@map i
             i.copy(
                 unitWholesalePrice = if (editWholesale) e.wholesale ?: i.unitWholesalePrice else i.unitWholesalePrice,
                 unitPrice = if (changeCustomer) e.customer ?: i.unitPrice else i.unitPrice,
             )
         }
+        val before = stored.sumOf { it.unitPrice * it.quantity }
+        val original = priced.sumOf { it.unitPrice * it.quantity }
+        val cost = priced.sumOf { it.unitWholesalePrice * it.quantity }
+        val given = stored.sumOf { it.discount }
+        val off = discount?.rupees(original) ?: given
+        if (discount != null) Discounts.problem(discount, original, cost)?.let { return@step OrderResult.Invalid(it) }
+        if (off > 0 && off >= original) return@step OrderResult.Invalid("The discount is now more than the order. Change the discount first.")
+        val updated = if (discount == null && priced.map { it.unitPrice } == stored.map { it.unitPrice }) priced
+        else priced.zip(Discounts.shares(priced.map { it.unitPrice * it.quantity }, off)) { i, share -> i.copy(discount = share) }
+        val total = updated.sumOf { it.unitPrice * it.quantity - it.discount }
+
+        val held = com.saayu.collection.domain.Money.heldAside(id, db.holdDao().forOrder(id))
+        val short = (total - money.applied(id)).coerceAtLeast(0)
+        if (expectedHeld != null && expectedHeld != held) return@step changed
+        if (reapply < 0 || reapply > minOf(held, short)) return@step changed
+        if (reapply > 0) {
+            db.holdDao().insert(AdvanceHold(orderId = id, amount = -reapply, kind = HoldKind.REAPPLIED, oldTotal = o.sellingPrice, newTotal = total))
+        }
+
         updated.forEach { items.update(it) }
         orders.update(o.copy(
-            sellingPrice = updated.sumOf { it.unitPrice * it.quantity }, wholesalePrice = updated.sumOf { it.unitWholesalePrice * it.quantity },
+            discountPercent = when {
+                off == 0 -> 0
+                discount != null -> discount.percent
+                before == original -> o.discountPercent
+                else -> 0
+            },
+            sellingPrice = total, wholesalePrice = updated.sumOf { it.unitWholesalePrice * it.quantity },
             status = if (confirm && OrderRules.canConfirm(o)) OrderStatus.CONFIRMED else o.status,
         ))
         OrderResult.Ok()

@@ -106,6 +106,8 @@ object Routes {
     const val SAREE_COPY = "sareeCopy/{id}"
     const val SAREE_DETAIL = "sareeDetail/{id}"
     const val TEMPLATE = "template/{id}"
+    const val ORDER_MESSAGES = "orderMessages"
+    const val ORDER_MESSAGE = "orderMessage/{key}"
     const val CART = "cart"
     const val CHECKOUT = "checkout"
     const val ADD_TO_CART = "addToCart/{id}?color={color}"
@@ -115,6 +117,7 @@ object Routes {
     const val PAY_WHOLESALER = "payWholesaler/{id}"
     const val STORAGE = "storage"
     const val BACKUP = "backup"
+    const val RESTORE = "restore"
     const val UNUSED_PHOTOS = "unused_photos"
     const val ORDER_DETAIL = "order/{id}"
     const val ORDER_PAY = "orderPay/{id}"
@@ -214,6 +217,13 @@ fun AppNav(
             onOpenParcels = { nav.navigate(Routes.parcels(openFirst = true)) },
         )
     }
+    // A restore asked for from the laptop needs this phone: it opens its screen wherever the app is.
+    val restoreState by (appContext as SaayuApp).container.restore.state.collectAsStateWithLifecycle()
+    val waiting = (restoreState as? com.saayu.collection.data.RestoreState.Preview)?.awaitingPhone == true
+    androidx.compose.runtime.LaunchedEffect(waiting) {
+        if (waiting && nav.currentDestination?.route != Routes.RESTORE) nav.navigate(Routes.RESTORE) { launchSingleTop = true }
+    }
+
     NavHost(
         navController = nav,
         startDestination = start,
@@ -268,6 +278,7 @@ fun AppNav(
                     },
                     onNewOrder = { nav.navigate(Routes.CART) },
                     onOpenCart = { nav.navigate(Routes.CART) },
+                    onOpenBackup = { nav.navigate(Routes.BACKUP) },
                     onOpenOrders = { filter ->
                         (appContext as SaayuApp).container.pendingOrderFilter = filter
                         navigateTab(nav, Routes.ORDERS)
@@ -348,6 +359,7 @@ fun AppNav(
             AddSareeScreen(
                 sareeId = id,
                 onBack = { nav.popBackStack() },
+                onCopy = { nav.navigate(Routes.sareeCopy(id)) },
                 onSaved = { savedId ->
                     if (id == 0L) {
                         // Came from the paste screen, or straight from a WhatsApp share (no paste screen).
@@ -481,14 +493,25 @@ fun AppNav(
                 onOpenWholesaler = { nav.navigate(Routes.wholesalerAccount(it)) },
                 onTerms = { nav.navigate(Routes.terms(it, false)) },
                 onTemplate = { nav.navigate(Routes.template(0L)) },
+                onOrderMessages = { nav.navigate(Routes.ORDER_MESSAGES) },
                 onBackup = { nav.navigate(Routes.BACKUP) },
                 onUnusedPhotos = { nav.navigate(Routes.UNUSED_PHOTOS) },
                 onAddWholesaler = { nav.navigate(Routes.wholesalerEdit(0)) },
                 onManage = { nav.navigate(Routes.WHOLESALERS) },
             )
         }
-        composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.BACKUP) { BackupScreen(onBack = { nav.popBackStack() }, onRestore = { nav.navigate(Routes.RESTORE) { launchSingleTop = true } }) }
+        composable(Routes.RESTORE) { com.saayu.collection.ui.settings.RestoreScreen(onClose = { nav.popBackStack(Routes.RESTORE, inclusive = true) }) }
         composable(Routes.UNUSED_PHOTOS) { com.saayu.collection.ui.settings.UnusedPhotosScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.ORDER_MESSAGES) {
+            com.saayu.collection.ui.settings.OrderMessagesScreen(
+                onBack = { nav.popBackStack() }, onOpen = { nav.navigate("orderMessage/${it.compose.key}") },
+                onPriceMessage = { nav.navigate(Routes.template(0L)) }, onTerms = { nav.navigate(Routes.terms(0L, false)) },
+            )
+        }
+        composable(Routes.ORDER_MESSAGE) { entry ->
+            com.saayu.collection.ui.settings.OrderMessageScreen(entry.arguments?.getString("key").orEmpty(), onBack = { nav.popBackStack() })
+        }
         composable(Routes.TEMPLATE, arguments = listOf(idArg)) { entry ->
             TemplateScreen(
                 sareeId = entry.arguments?.getLong("id") ?: 0L,

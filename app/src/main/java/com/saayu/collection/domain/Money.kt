@@ -1,5 +1,6 @@
 package com.saayu.collection.domain
 
+import com.saayu.collection.data.AdvanceHold
 import com.saayu.collection.data.OrderItem
 import com.saayu.collection.data.OrderStatus
 import com.saayu.collection.data.Payment
@@ -46,10 +47,19 @@ object Money {
         order.status == OrderStatus.CANCELLED && order.moneyReviewedAt == null &&
             (sum(payments, order.id, PaymentDirection.IN) != 0 || sum(payments, order.id, PaymentDirection.OUT) != 0)
 
-    /** Usable money on an order: only a cancelled and reviewed order holds any. */
-    fun held(order: SareeOrder, payments: List<Payment>, direction: PaymentDirection): Int =
-        if (order.status != OrderStatus.CANCELLED || order.moneyReviewedAt == null) 0
-        else sum(payments, order.id, direction).coerceAtLeast(0)
+    /** The excess of an order kept for the customer with their agreement and not yet used, reapplied or refunded. */
+    fun heldAside(orderId: Long, holds: List<AdvanceHold>): Int = holds.filter { it.orderId == orderId }.sumOf { it.amount }.coerceAtLeast(0)
+
+    /**
+     * Usable money on an order: all of a cancelled and reviewed order's money, or the customer advance held on a
+     * live one. A cancelled order counts its payments only, so kept money is never counted twice.
+     */
+    fun held(order: SareeOrder, payments: List<Payment>, direction: PaymentDirection, holds: List<AdvanceHold>): Int = when {
+        order.status == OrderStatus.CANCELLED ->
+            if (order.moneyReviewedAt == null) 0 else sum(payments, order.id, direction).coerceAtLeast(0)
+        direction == PaymentDirection.IN -> minOf(heldAside(order.id, holds), sum(payments, order.id, direction)).coerceAtLeast(0)
+        else -> 0
+    }
 
     /** What placing an order with an advance will do: from each source order, in cash, and what stays held. */
     data class AdvanceUse(val perSource: Map<Long, Int>, val used: Int, val cash: Int, val left: Int)
@@ -82,13 +92,14 @@ object Money {
     /**
      * @param wholesalerId 0 means all wholesalers; otherwise both sides follow the source order's wholesaler.
      */
-    fun toSettle(orders: List<SareeOrder>, payments: List<Payment>, wholesalerOfSaree: Map<Long, Long>, wholesalerId: Long = 0): MoneyToSettle {
+    fun toSettle(
+        orders: List<SareeOrder>, payments: List<Payment>, wholesalerOfSaree: Map<Long, Long>, wholesalerId: Long, holds: List<AdvanceHold>,
+    ): MoneyToSettle {
         val byOrder = payments.groupBy { it.orderId }
-        val cancelled = orders.filter {
-            it.status == OrderStatus.CANCELLED && (wholesalerId == 0L || wholesalerOfSaree[it.sareeId] == wholesalerId)
-        }.sortedBy { it.id }
+        val mine = orders.filter { wholesalerId == 0L || wholesalerOfSaree[it.sareeId] == wholesalerId }.sortedBy { it.id }
+        val cancelled = mine.filter { it.status == OrderStatus.CANCELLED }
         fun balances(direction: PaymentDirection) =
-            cancelled.mapNotNull { o -> held(o, byOrder[o.id].orEmpty(), direction).takeIf { it > 0 }?.let { Balance(o, it) } }
+            mine.mapNotNull { o -> held(o, byOrder[o.id].orEmpty(), direction, holds).takeIf { it > 0 }?.let { Balance(o, it) } }
         return MoneyToSettle(
             balances(PaymentDirection.IN), balances(PaymentDirection.OUT),
             cancelled.filter { needsReview(it, byOrder[it.id].orEmpty()) },
@@ -125,15 +136,15 @@ object Money {
         listOf(
             order.status.name, order.sellingPrice, order.wholesalePrice, order.issueNote.isBlank(),
             sum(payments, order.id, PaymentDirection.IN), sum(payments, order.id, PaymentDirection.OUT),
-            items.sortedBy { it.id }.joinToString(",") { "${it.id}:${it.quantity}:${it.unitPrice}:${it.unitWholesalePrice}" },
+            items.sortedBy { it.id }.joinToString(",") { "${it.id}:${it.quantity}:${it.unitPrice}:${it.unitWholesalePrice}:${it.discount}" },
         ).joinToString("|")
 
     /** One row of the money history, in words. */
     fun label(p: Payment): String = when (p.kind) {
-        PaymentKind.CASH -> if (p.direction == PaymentDirection.IN) "Received from customer" else "Paid to wholesaler"
-        PaymentKind.REFUND -> if (p.direction == PaymentDirection.IN) "Refunded to customer" else "Refunded by wholesaler"
+        PaymentKind.CASH -> if (p.direction == PaymentDirection.IN) "Received from customer" else "Paid to supplier"
+        PaymentKind.REFUND -> if (p.direction == PaymentDirection.IN) "Refunded to customer" else "Refunded by supplier"
         PaymentKind.TRANSFER -> {
-            val side = if (p.direction == PaymentDirection.IN) "customer money" else "wholesaler money"
+            val side = if (p.direction == PaymentDirection.IN) "customer money" else "supplier money"
             if (p.amount >= 0) "Moved from order #${p.linkedOrderId} ($side)" else "Moved to order #${p.linkedOrderId} ($side)"
         }
     }

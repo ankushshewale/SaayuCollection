@@ -80,7 +80,7 @@ function listRow(s) {
 
 const STATUS_FILTERS = [['', 'All'], ['AVAILABLE', 'Available'], ['SOLD_OUT', 'Sold out'], ['NOT_POSTED', 'Not posted']];
 const ADDED = { ANY: 'Any time', TODAY: 'Today', WEEK: 'Last 7 days', MONTH: 'Last 30 days', CUSTOM: 'Custom' };
-const DROPS = [['wh', 'Wholesaler'], ['types', 'Type'], ['colors', 'Color'], ['price', 'Price'], ['added', 'Added']];
+const DROPS = [['wh', 'Supplier'], ['types', 'Type'], ['colors', 'Color'], ['price', 'Price'], ['added', 'Added']];
 const SORTS = { new: 'Newest first', low: 'Price: low to high', high: 'Price: high to low', name: 'Name A to Z' };
 
 /** The day in the laptop's time zone as 2026-12-23, so days compare as text. */
@@ -128,7 +128,7 @@ function filterTags() {
   const f = list.f, shortDay = d => d ? dateText(new Date(d + 'T00:00').getTime()) : '\u2026';
   const text = {
     q: () => `\u201C${f.q.trim()}\u201D`,
-    wh: () => (list.wh.find(w => w.id === f.wh) || {}).name || 'Wholesaler',
+    wh: () => (list.wh.find(w => w.id === f.wh) || {}).name || 'Supplier',
     status: () => STATUS_FILTERS.find(x => x[0] === f.status)[1],
     types: () => f.types.join(' or '),
     colors: () => f.colors.join(' or '),
@@ -156,7 +156,7 @@ function popHtml(part) {
   const f = list.f;
   const chip = (on, value, html) => `<button class="chip${on ? ' picked' : ' off'}" data-pick="${esc(value)}" aria-pressed="${on}">${html}</button>`;
   const row = html => `<div class="wraprow">${html}</div>`;
-  if (part === 'wh') return row(chip(!f.wh, 0, 'All wholesalers') + list.wh.map(w => chip(f.wh === w.id, w.id, `${esc(w.name)} ${countFor('wh', s => s.wholesalerId === w.id)}`)).join(''));
+  if (part === 'wh') return row(chip(!f.wh, 0, 'All suppliers') + list.wh.map(w => chip(f.wh === w.id, w.id, `${esc(w.name)} ${countFor('wh', s => s.wholesalerId === w.id)}`)).join(''));
   if (part === 'types') return row(list.types.filter(t => f.types.includes(t) || list.all.some(s => s.types.includes(t)))
     .map(t => chip(f.types.includes(t), t, `${esc(t)} ${countFor('types', s => s.types.includes(t))}`)).join(''));
   if (part === 'colors') {
@@ -584,7 +584,7 @@ async function detailPage(el, id) {
   const draw = async () => {
     setTop({
       crumb: `<a href="#/sarees" style="text-decoration:none">Catalogue</a> / ${esc(s.code || s.name)}`, title: s.name,
-      actions: `${s.archived ? '' : '<button class="btn" id="addCart">Add to cart</button>'}<a class="btn2" href="#/sarees/${id}/edit">Edit saree</a><button class="btn2" id="copyTo">Copy to another wholesaler</button><button class="btnq" id="del" style="color:var(--bad)">Delete</button>`,
+      actions: `${s.archived ? '' : '<button class="btn" id="addCart">Add to cart</button>'}<a class="btn2" href="#/sarees/${id}/edit">Edit saree</a><button class="btn2" id="copyTo">Copy to another supplier</button><button class="btnq" id="del" style="color:var(--bad)">Delete</button>`,
     });
     const photoOf = c => s.photos.indexOf(c.photoPath);
     const names = i => [...new Set(s.colors.filter(c => c.photoPath === s.photos[i]).map(c => c.name))].join(', ');
@@ -607,7 +607,7 @@ async function detailPage(el, id) {
     const hadFocus = !!document.activeElement?.closest?.('.crow');
     // Colors in one row above the photo, information on the right: the number of colors cannot move it.
     el.innerHTML = `<div class="sdetail"><div class="stack">
-      ${s.archived ? `<div class="banner">${esc(s.wholesalerName)} is archived, so this saree cannot be shared or sold. <a href="#/wholesalers/${s.wholesalerId}"><b>Open the wholesaler &rsaquo;</b></a></div>` : ''}
+      ${s.archived ? `<div class="banner">${esc(s.wholesalerName)} is archived, so this saree cannot be shared or sold. <a href="#/wholesalers/${s.wholesalerId}"><b>Open the supplier &rsaquo;</b></a></div>` : ''}
       <section class="card">
         <div class="crowhead"><h2 class="h3" style="flex:1;margin:0">Colors${groups.length ? ` (${groups.length})` : ''}</h2>
           <button class="carrow" data-go="-1" aria-label="Scroll colors left" hidden>&#8249;</button><button class="carrow" data-go="1" aria-label="Scroll colors right" hidden>&#8250;</button></div>
@@ -618,7 +618,7 @@ async function detailPage(el, id) {
         ${loose.length ? `<div class="mut" style="font-size:13px;margin-top:12px">Also listed, with no photo of its own: ${loose.map(esc).join(', ')}</div>` : ''}</section></div>
       <div class="stack">
       <section class="card"><div style="display:flex;align-items:center;margin-bottom:6px"><span style="font-size:34px;font-weight:700;color:var(--plum);flex:1">${rupees(s.price)}</span>${statusPill(s.status)}</div>
-        <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:6px"><div class="kv"><span>Wholesale price</span><span>${rupees(s.wholesalePrice)}</span></div><div class="kv"><span>Your margin</span><span>${rupees(s.margin)}</span></div><div class="kv"><span>Product code</span><span>${esc(s.code || '-')}</span></div><div class="kv"><span>Wholesaler</span><span>${esc(s.wholesalerName)}</span></div><div class="kv"><span>Added on</span><span>${addedOn(s.createdAt)}</span></div></div>
+        <div style="border-top:1px solid var(--line2);margin-top:8px;padding-top:6px"><div class="kv"><span>Supplier cost</span><span>${rupees(s.wholesalePrice)}</span></div><div class="kv"><span>Your margin</span><span>${rupees(s.margin)}</span></div><div class="kv"><span>Product code</span><span>${esc(s.code || '-')}</span></div><div class="kv"><span>Supplier</span><span>${esc(s.wholesalerName)}</span></div><div class="kv"><span>Added on</span><span>${addedOn(s.createdAt)}</span></div></div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${['AVAILABLE', 'SOLD_OUT', 'NOT_POSTED'].map(k => `<button class="chip${s.status === k ? '' : ' off'}" data-status="${k}" style="height:34px;font-size:13px">${STATUS[k][0]}</button>`).join('')}</div></section>
       <section class="card"><div style="display:flex;align-items:center;margin-bottom:8px"><h2 class="h3" style="margin:0;flex:1">Details</h2>${s.notes && !s.archived ? `<button class="icopy" id="cDet" title="Copy details" aria-label="Copy details">${COPY}</button>` : ''}</div><div class="mk" style="font-size:14px;line-height:1.6;overflow-wrap:anywhere">${notesHtml || '<span class="mut">No details.</span>'}</div></section>
       <section class="card"><h2 class="h3">${s.archived ? 'Posted to Status' : 'Share to Status'}</h2>
@@ -748,17 +748,18 @@ async function detailPage(el, id) {
 
 async function copyDialog(s) {
   const others = (await wholesalers(true)).filter(w => w.id !== s.wholesalerId);
-  if (!others.length) { toast('Add another wholesaler first (Wholesalers page).', true); return; }
-  const m = modal(`<h2 class="h3" style="margin-bottom:4px">Copy to another wholesaler</h2><div class="mut" style="font-size:13px;margin-bottom:14px">The photos are copied, so each saree keeps its own. Prices start fresh for the new wholesaler.</div>
-    <label class="lbl">Wholesaler</label><select class="inp" id="cw">${others.map(w => `<option value="${w.id}" data-m="${w.defaultMargin}">${esc(w.name)}</option>`).join('')}</select>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px"><div><label class="lbl">Code</label><input class="inp" id="cc" value="${esc(s.code)}"></div><div><label class="lbl">Wholesale price &#8377;</label><input class="inp" id="cp" inputmode="numeric"></div><div><label class="lbl">Your margin &#8377;</label><input class="inp" id="cm" inputmode="numeric" value="${others[0].defaultMargin}"></div></div>
+  if (!others.length) { toast('Add another supplier first (Suppliers page).', true); return; }
+  const m = modal(`<h2 class="h3" style="margin-bottom:4px">Copy to another supplier</h2><div class="mut" style="font-size:13px;margin-bottom:14px">The photos are copied, so each saree keeps its own. Prices start fresh for the new supplier.</div>
+    <label class="lbl">Supplier</label><select class="inp" id="cw">${others.map(w => `<option value="${w.id}" data-m="${w.defaultMargin}">${esc(w.name)}</option>`).join('')}</select>
+    <label class="lbl" style="margin-top:12px">Saree name</label><input class="inp" id="cn" value="${esc(s.name)}">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:12px"><div><label class="lbl">Code</label><input class="inp" id="cc" value="${esc(s.code)}"></div><div><label class="lbl">Supplier cost &#8377;</label><input class="inp" id="cp" inputmode="numeric"></div><div><label class="lbl">Your margin &#8377;</label><input class="inp" id="cm" inputmode="numeric" value="${others[0].defaultMargin}"></div></div>
     <div class="err" id="ce"></div><div class="row-end" style="margin-top:18px"><button class="btnq" id="cx">Cancel</button><button class="btn" id="cs">Copy saree</button></div>`, { width: 520 });
   const q = i => m.el.querySelector(i);
   q('#cw').onchange = e => { q('#cm').value = e.target.selectedOptions[0].dataset.m; };
   q('#cx').onclick = m.close;
   q('#cs').onclick = async () => {
     try {
-      const r = await api(`/api/sarees/${s.id}/copy`, { method: 'POST', json: { wholesalerId: Number(q('#cw').value), code: q('#cc').value, price: Number(q('#cp').value) || 0, margin: Number(q('#cm').value) || 0 } });
+      const r = await api(`/api/sarees/${s.id}/copy`, { method: 'POST', json: { wholesalerId: Number(q('#cw').value), name: q('#cn').value, code: q('#cc').value, price: Number(q('#cp').value) || 0, margin: Number(q('#cm').value) || 0 } });
       m.close(); toast('Copied'); location.hash = '#/sarees/' + r.id;
     } catch (e) { q('#ce').textContent = e.message; }
   };
@@ -768,14 +769,16 @@ async function copyDialog(s) {
 /* =========================== ADD / EDIT =========================== */
 async function formPage(el, id) {
   const whs = [...await wholesalers(true)];
-  if (!whs.length && !id) { el.innerHTML = '<div class="card"><h2 class="h3">Add a wholesaler first</h2><p class="mut" style="margin:0">Add one on the phone (or the Wholesalers page), then come back.</p></div>'; setTop({ title: 'New saree' }); return; }
+  if (!whs.length && !id) { el.innerHTML = '<div class="card"><h2 class="h3">Add a supplier first</h2><p class="mut" style="margin:0">Add one on the phone (or the Suppliers page), then come back.</p></div>'; setTop({ title: 'New saree' }); return; }
   const colorList = (await api('/api/colors')).colors;
   const f = { id, rev: '', wholesalerId: 0, name: '', code: '', price: '', margin: '', status: 'NOT_POSTED', notes: '', photos: [], videos: [], colors: [], sugg: {}, news: new Set(), newVideos: new Set() };
+  let supplierLocked = false;
   let inOrders = false, marginTouched = false, dirty = false, shot = 0, busy = 0, vidBusy = 0, uploading = [], saving = false, saveError = '', fromMessage = false;
   if (id) {
     let d;
     try { d = await api('/api/sarees/' + id); } catch (e) { el.innerHTML = '<div class="card"><h2 class="h3">Saree not found</h2><a class="btn2" href="#/sarees">Back to Catalogue</a></div>'; setTop({ title: 'Edit saree' }); return; }
     inOrders = !!d.inOrders;
+    supplierLocked = inOrders;
     Object.assign(f, { rev: d.rev, wholesalerId: d.wholesalerId, name: d.name, code: d.code, price: String(d.wholesalePrice), margin: String(d.margin), status: d.status, notes: d.notes, photos: d.photos, videos: d.videos || [], colors: d.colors.map(c => ({ name: c.name, hex: c.hex, source: c.source, photoPath: c.photoPath })) });
     marginTouched = true;
     // Its wholesaler may be archived: still name it rather than showing another.
@@ -791,7 +794,7 @@ async function formPage(el, id) {
 
   const drawTop = () => setTop({
     crumb: `<a href="#/sarees" style="text-decoration:none">Catalogue</a> / ${id ? 'Edit saree' : 'New saree'}`, title: id ? 'Edit saree' : 'New saree',
-    actions: `${whs.length > 1 ? `<select class="pill" id="fw" aria-label="Wholesaler">${whs.map(w => `<option value="${w.id}"${w.id === f.wholesalerId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>` : `<span class="pill">${esc(wname())}</span>`}
+    actions: `${supplierLocked ? `<span class="pill" title="This saree has orders, so its supplier cannot be changed. Use Copy to another supplier.">${esc(wname())} &middot; Locked</span>` : whs.length > 1 ? `<select class="pill" id="fw" aria-label="Supplier">${whs.map(w => `<option value="${w.id}"${w.id === f.wholesalerId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>` : `<span class="pill">${esc(wname())}</span>`}
       <a class="btnq" href="#/sarees${id ? '/' + id : ''}" id="cancel">Cancel</a>${id ? '' : '<button class="btn2" id="saveNext">Save and add next</button>'}<button class="btn" id="save">${id ? 'Save changes' : 'Save saree'}</button>`,
   });
 
@@ -802,7 +805,7 @@ async function formPage(el, id) {
     <div class="stack">
     <section class="card"><h2 class="h3">Details</h2><div style="display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:14px"><div><label class="lbl">Saree name</label><input class="inp" id="name"></div><div><label class="lbl">Code</label><input class="inp" id="code"></div></div>
       <label class="lbl" style="margin-top:14px">Status</label><div style="display:flex;gap:8px" id="status"></div></section>
-    <section class="card"><h2 class="h3">Price</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><label class="lbl">Wholesale price &#8377;</label><input class="inp" id="price" inputmode="numeric"></div><div><label class="lbl">Your margin &#8377;</label><input class="inp" id="margin" inputmode="numeric"></div></div>
+    <section class="card"><h2 class="h3">Price</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><label class="lbl">Supplier cost &#8377;</label><input class="inp" id="price" inputmode="numeric"></div><div><label class="lbl">Your margin &#8377;</label><input class="inp" id="margin" inputmode="numeric"></div></div>
       <div style="margin-top:14px;background:var(--blush);border-radius:12px;padding:14px 18px;display:flex;align-items:center"><span style="font-weight:600;color:var(--plumd);flex:1">Selling price</span><span id="sell" style="font-size:28px;font-weight:700;color:var(--plumd)"></span></div></section>
     <section class="card" id="cReady" style="position:sticky;top:0"></section></div></div>`;
   const $ = s => el.querySelector(s);
@@ -819,7 +822,7 @@ async function formPage(el, id) {
       [f.photos.length > 0, f.photos.length ? `${f.photos.length} photo${f.photos.length > 1 ? 's' : ''}, cover chosen` : 'No photos yet'],
       [!missing && f.photos.length > 0, missing ? `${missing} photo${missing > 1 ? 's have' : ' has'} no color yet` : 'Colors set for every photo'],
       [f.name.trim() !== '', f.name.trim() ? 'Name entered' : 'Enter the saree name'],
-      [sellPrice() !== null, sellPrice() !== null ? 'Price and margin filled' : 'Enter the wholesale price'],
+      [sellPrice() !== null, sellPrice() !== null ? 'Price and margin filled' : 'Enter the supplier cost'],
     ];
     $('#cReady').innerHTML = `<h2 class="h3">Ready to save</h2><div style="display:flex;flex-direction:column;gap:10px">${items.map(([ok, t]) => `<div class="check${ok ? '' : ' todo'}"><span class="o">${ok ? TICK : ''}</span>${esc(t)}</div>`).join('')}</div>
       <div class="mut" style="font-size:12px;margin-top:10px">Saved to the phone when you click Save.</div>${saveError ? `<div class="err" style="font-size:14px;margin-top:10px">${esc(saveError)}</div>` : ''}`;

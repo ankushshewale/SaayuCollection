@@ -132,7 +132,7 @@ class InboxApi(
         val v = b.get(key)
         if (v !is Int && v !is Long) throw ApiError(400, "Enter whole rupees")
         val n = (v as Number).toLong()
-        if (n !in 0..9_999_999) throw ApiError(400, if (key == "margin") "The selling price cannot be below the wholesale price" else "Check the price")
+        if (n !in 0..9_999_999) throw ApiError(400, if (key == "margin") "The selling price cannot be below the supplier cost" else "Check the price")
         return n.toInt()
     }
 

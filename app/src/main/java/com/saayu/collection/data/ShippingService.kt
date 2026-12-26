@@ -128,7 +128,7 @@ object ShippingRules {
             p.sameAs != null -> "Say whether this is the same parcel"
             picks.isEmpty() -> "Choose the order"
             chosen.any { it == null } -> "That order is no longer ready"
-            chosen.map { it!!.key }.distinct().size > 1 -> "A combined parcel needs the same customer, name, mobile, address, PIN and wholesaler"
+            chosen.map { it!!.key }.distinct().size > 1 -> "A combined parcel needs the same customer, name, mobile, address, PIN and supplier"
             else -> null
         }
     }

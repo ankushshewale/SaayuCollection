@@ -200,6 +200,37 @@ data class SareeOrder(
     val undoneAt: Long? = null,
     /** Set once the money on a cancelled order is known to be what the rows say. */
     val moneyReviewedAt: Long? = null,
+    /** The percentage typed for the discount, only as a label; 0 when it was typed in rupees or no longer fits. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val discountPercent: Int = 0,
+    @androidx.room.ColumnInfo(defaultValue = "FULL") val paymentMode: PaymentMode = PaymentMode.FULL,
+    /** For a part payment order, what had to be received before it could go to the supplier. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val advanceRequired: Int = 0,
+)
+
+/** How the customer agreed to pay: all of it before the order goes ahead, or an advance now and the rest later. */
+enum class PaymentMode { FULL, PART }
+
+/** What happened to money an order was paid beyond its total and kept, with the customer's agreement. */
+enum class HoldKind { KEPT, REAPPLIED, USED, REFUNDED }
+
+/**
+ * Rows are only added. An order's held advance is their sum: [amount] is positive for KEPT and negative otherwise.
+ * No money moves when one is written; cash lives in the payment rows.
+ */
+@Entity(
+    tableName = "advance_hold",
+    foreignKeys = [ForeignKey(SareeOrder::class, ["id"], ["orderId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("orderId")],
+)
+data class AdvanceHold(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val orderId: Long,
+    val amount: Int,
+    val kind: HoldKind,
+    val at: Long = System.currentTimeMillis(),
+    /** The order totals around a price rise the held money went back to. */
+    val oldTotal: Int = 0,
+    val newTotal: Int = 0,
 )
 
 /** A saree waiting in the cart. There is one cart; the customer is chosen at checkout. */
@@ -237,6 +268,8 @@ data class OrderItem(
     val quantity: Int = 1,
     val unitPrice: Int,
     val unitWholesalePrice: Int,
+    /** This line's share of the order's discount, in rupees, for all its units. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val discount: Int = 0,
 )
 
 @Entity(

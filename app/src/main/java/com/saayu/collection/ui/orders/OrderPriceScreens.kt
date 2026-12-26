@@ -22,7 +22,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -51,19 +55,27 @@ fun EditPricesScreen(orderId: Long, confirm: Boolean, onBack: () -> Unit) {
     val lines by vm.lines.collectAsStateWithLifecycle()
     val changeCustomer by vm.changeCustomer.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val discount by vm.discount.collectAsStateWithLifecycle()
+    var askReapply by remember { mutableStateOf(false) }
+    var agreed by remember { mutableStateOf(false) }
     val detail = d
     val editWholesale = detail != null && OrderRules.canEditWholesalerPrice(detail.order, detail.paidToWholesaler)
 
     val wholesaleTotal = lines.sumOf { (it.wholesale.toIntOrNull() ?: 0) * it.quantity }
-    val customerTotal = if (changeCustomer) lines.sumOf { (it.customer.toIntOrNull() ?: 0) * it.quantity } else detail?.order?.sellingPrice ?: 0
+    val original = lines.sumOf { (it.customer.toIntOrNull() ?: 0) * it.quantity }
+    val off = discount.input().rupees(original).coerceIn(0, original)
+    val customerTotal = original - off
     val profit = customerTotal - wholesaleTotal
     val received = detail?.received ?: 0
+    val held = detail?.held ?: 0
+    // Money kept from this order can go back against a higher total, only with the customer's agreement.
+    val reapply = minOf(held, (customerTotal - received).coerceAtLeast(0))
 
     Scaffold(
         topBar = { BackTopBar(if (confirm) "Confirmed with new price" else "Edit prices", onBack) },
         bottomBar = {
             BottomActions {
-                Button(onClick = { vm.save(onBack) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Button(onClick = { if (reapply > 0) { agreed = false; askReapply = true } else vm.save(onBack, expectedHeld = held) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(if (confirm) "Save and mark confirmed" else "Save prices", fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -74,7 +86,7 @@ fun EditPricesScreen(orderId: Long, confirm: Boolean, onBack: () -> Unit) {
             Text("Order #$orderId \u00B7 ${detail.customer?.name.orEmpty()}", color = Muted)
             if (!editWholesale) {
                 Text(
-                    "The wholesaler has been paid, so its prices are fixed.",
+                    "The supplier has been paid, so its prices are fixed.",
                     color = Muted, fontSize = 13.sp,
                 )
             }
@@ -86,8 +98,8 @@ fun EditPricesScreen(orderId: Long, confirm: Boolean, onBack: () -> Unit) {
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(listOfNotNull(l.name, l.color.ifBlank { null }, if (l.quantity > 1) "\u00D7${l.quantity}" else null).joinToString(" \u00B7 "), fontWeight = FontWeight.SemiBold)
-                        if (editWholesale) Field("Wholesaler price", l.wholesale, { vm.setWholesale(l.itemId, it) }, Modifier.fillMaxWidth(), KeyboardType.Number, prefix = "\u20B9")
-                        else Text("Wholesaler price ${Pricing.rupees(l.wholesale.toIntOrNull() ?: 0)}", color = Muted)
+                        if (editWholesale) Field("Supplier cost", l.wholesale, { vm.setWholesale(l.itemId, it) }, Modifier.fillMaxWidth(), KeyboardType.Number, prefix = "\u20B9")
+                        else Text("Supplier cost ${Pricing.rupees(l.wholesale.toIntOrNull() ?: 0)}", color = Muted)
                         if (changeCustomer) Field("Customer price", l.customer, { vm.setCustomer(l.itemId, it) }, Modifier.fillMaxWidth(), KeyboardType.Number, prefix = "\u20B9")
                         else Text("Customer price ${Pricing.rupees(l.customer.toIntOrNull() ?: 0)}", color = Muted)
                     }
@@ -107,7 +119,7 @@ fun EditPricesScreen(orderId: Long, confirm: Boolean, onBack: () -> Unit) {
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row { Text("Customer pays", Modifier.weight(1f)); Text(Pricing.rupees(customerTotal), fontWeight = FontWeight.SemiBold) }
-                    Row { Text("You pay the wholesaler", Modifier.weight(1f)); Text(Pricing.rupees(wholesaleTotal), fontWeight = FontWeight.SemiBold) }
+                    Row { Text("You pay the supplier", Modifier.weight(1f)); Text(Pricing.rupees(wholesaleTotal), fontWeight = FontWeight.SemiBold) }
                     Row {
                         Text("Your profit", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                         Text(Pricing.rupees(profit), fontWeight = FontWeight.Bold, color = if (profit < 0) MaterialTheme.colorScheme.error else Green)
@@ -117,7 +129,27 @@ fun EditPricesScreen(orderId: Long, confirm: Boolean, onBack: () -> Unit) {
                     if (changeCustomer && customerTotal < received) Text("You will owe the customer ${Pricing.rupees(received - customerTotal)}.", color = PlumDark, fontSize = 13.sp)
                 }
             }
+            com.saayu.collection.ui.money.DiscountFields(original, wholesaleTotal, discount, vm::setDiscount)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        }
+    }
+    if (askReapply && detail != null) {
+        val name = detail.customer?.name.orEmpty()
+        com.saayu.collection.ui.FormSheet(
+            "Price goes up ${Pricing.rupees(customerTotal - detail.order.sellingPrice)}", "Save and reapply ${Pricing.rupees(reapply)}", enabled = agreed,
+            onButton = { askReapply = false; vm.save(onBack, reapply, held) }, onDismiss = { askReapply = false },
+            secondary = "Save without using it" to { askReapply = false; vm.save(onBack, 0, held) },
+        ) {
+            com.saayu.collection.ui.OrderPicThumb(orderId)
+            Text("Order #$orderId \u00B7 $name", color = Muted)
+            Text("Order total ${Pricing.rupees(detail.order.sellingPrice)} \u2192 ${Pricing.rupees(customerTotal)}")
+            Text("Held for $name ${Pricing.rupees(held)} \u2192 ${Pricing.rupees(held - reapply)}")
+            Text("Balance due after saving ${Pricing.rupees((customerTotal - received - reapply).coerceAtLeast(0))}", fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth().clickable { agreed = !agreed }, verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(agreed, { agreed = it })
+                Text("$name agreed to use ${Pricing.rupees(reapply)} of the held amount for this order")
+            }
+            Text("No new payment is recorded and no cash moves.", color = Muted, fontSize = 13.sp)
         }
     }
 }
@@ -138,7 +170,7 @@ fun PayWholesalerOrderScreen(orderId: Long, onBack: () -> Unit) {
     val cash = (due - credit.values.sum()).coerceAtLeast(0)
 
     Scaffold(
-        topBar = { BackTopBar("Pay wholesaler", onBack) },
+        topBar = { BackTopBar("Pay supplier", onBack) },
         bottomBar = {
             BottomActions {
                 Button(onClick = { vm.save(onBack) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -163,7 +195,7 @@ fun PayWholesalerOrderScreen(orderId: Long, onBack: () -> Unit) {
                     Text(Pricing.rupees(due), fontWeight = FontWeight.Bold, fontSize = 26.sp, color = PlumDark)
                 }
             }
-            Text("The amount is the price the wholesaler confirmed. Use Edit prices on the order if it has changed.", color = Muted, fontSize = 13.sp)
+            Text("The amount is the price the supplier confirmed. Use Edit prices on the order if it has changed.", color = Muted, fontSize = 13.sp)
             com.saayu.collection.ui.money.UseBalanceCard("credit", sources, credit, due, vm::setCredit)
             if (credit.isNotEmpty()) Text("Cash to pay: ${Pricing.rupees(cash)}", fontWeight = FontWeight.Bold)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }

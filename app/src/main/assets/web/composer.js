@@ -24,7 +24,7 @@ window.addEventListener('beforeunload', e => { if (composer && composer.unsent()
  * apply puts what was picked into [ask] and into the pictures of step 2. With skip there is no step 1.
  */
 function openComposer({ ask, title, intro = '', extra = '', more = '', primary = 'wa', variant = '', onUsed, onTicks, wire, pick = null }) {
-  const kind = ask.kind, audience = ask.audience || (['wholesalerOrder', 'claim', 'cancelWholesaler'].includes(kind) ? 'wholesaler' : kind === 'product' || kind === 'statusMany' ? 'status' : 'customer');
+  const kind = ask.kind, audience = ask.audience || (['wholesalerOrder', 'wholesalerReminder', 'claim', 'cancelWholesaler'].includes(kind) ? 'wholesaler' : kind === 'product' || kind === 'statusMany' ? 'status' : 'customer');
   // The hand edit, the built text it was made against, the last text taken, and the edit set aside for Undo.
   let edit = null, base = null, sent = null, undo = null;
   let data = null, findings = [], pending = 0, run = 0, timer = 0, open = false, showNew = false;

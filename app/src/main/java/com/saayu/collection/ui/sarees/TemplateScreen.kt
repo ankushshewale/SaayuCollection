@@ -45,6 +45,9 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
     // The message opens as a preview; Edit switches to the template editor.
     var editing by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
+    var reset by remember { mutableStateOf(false) }
+    val problem by vm.problem.collectAsStateWithLifecycle()
+    if (reset) com.saayu.collection.ui.settings.ResetDialog("Customer message", onKeep = { reset = false }) { reset = false; vm.reset() }
 
     if (writing) FocusedEditor(
         title = "Message template", initial = value, source = value.text,
@@ -67,6 +70,10 @@ fun TemplateScreen(sareeId: Long, onBack: () -> Unit, onEditTerms: (Long) -> Uni
         topBar = { BackTopBar("Customer message", onBack) },
         bottomBar = {
             Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                problem?.let { Text(it, color = com.saayu.collection.ui.theme.Red, fontSize = 13.sp) }
+                if (value.text != CustomerMessage.DEFAULT_TEMPLATE) {
+                    androidx.compose.material3.TextButton(onClick = { reset = true }) { Text("Reset to default") }
+                }
                 Button(
                     onClick = { if (editing) vm.save { editing = false } else { editing = true; writing = true } },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),

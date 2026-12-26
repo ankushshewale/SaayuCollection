@@ -8,7 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Manual backup to one file (Drive or phone storage, chosen by the file picker) and restore from it. */
+/** Manual backup to one file (Drive or phone storage, chosen by the file picker). Restoring is [RestoreManager]. */
 class BackupManager(private val context: Context, private val db: AppDatabase, private val settings: SettingsStore) {
     private val dbFile: File get() = context.getDatabasePath(DB_NAME)
     private val photosDir: File get() = File(context.filesDir, PhotoStore.DIR)
@@ -21,16 +21,23 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
     private fun count(table: String): Int =
         db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM $table").use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
-    /** Writes the backup to [target]. On success the result carries a record of what was saved. */
-    suspend fun backup(target: Uri): Result = MediaCleaner.lock.withLock { writeBackup(target) }
+    /**
+     * Writes the backup to [target], protected when a [password] is given. A protected file is read back in full
+     * before it counts. On success the result carries a record of what was saved.
+     */
+    suspend fun backup(target: Uri, password: String? = null): Result = MediaCleaner.lock.withLock { writeBackup(target, password) }
 
-    private suspend fun writeBackup(target: Uri): Result = withContext(Dispatchers.IO) {
+    private suspend fun writeBackup(target: Uri, password: String?): Result = withContext(Dispatchers.IO) {
         try {
             // Fold the write-ahead log into the main database file first.
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
             val out = context.contentResolver.openOutputStream(target, "wt") ?: return@withContext Result("Could not write the file")
             val withVideos = settings.backupIncludeVideos.value
-            BackupZip.write(out, dbFile, photosDir, thumbsDir, if (withVideos) videosDir else null, parcelsDir)
+            if (password == null) out.use { write(it, withVideos) }
+            else {
+                out.use { file -> BackupCrypto.protect(file, password).use { write(it, withVideos) } }
+                readBack(target, password)?.let { return@withContext Result(it) }
+            }
             // Remember the file so the history can restore it later, if the system allows it.
             try {
                 context.contentResolver.takePersistableUriPermission(
@@ -60,13 +67,21 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
         }
     }
 
+    private fun readBack(target: Uri, password: String): String? = try {
+        val source = context.contentResolver.openInputStream(target) ?: error("the file could not be opened")
+        val back = source.buffered().use { BackupZip.read(BackupCrypto.open(it, password), null) }
+        back.damage()?.let { "Backup failed: $it" }
+    } catch (e: Exception) {
+        "Backup failed: the protected file could not be read back. Your data is unchanged."
+    }
+
     /** Writes the backup zip to [file] (for the laptop view to download in parts). Returns an error message, or null on success. */
     suspend fun backupToFile(file: File): String? = MediaCleaner.lock.withLock { writeBackupFile(file) }
 
     private suspend fun writeBackupFile(file: File): String? = withContext(Dispatchers.IO) {
         try {
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { it.moveToFirst() }
-            file.outputStream().use { BackupZip.write(it, dbFile, photosDir, thumbsDir, if (settings.backupIncludeVideos.value) videosDir else null, parcelsDir) }
+            file.outputStream().use { write(it, settings.backupIncludeVideos.value) }
             null
         } catch (e: Exception) {
             file.delete()
@@ -74,8 +89,15 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
         }
     }
 
-    /** Restores from a zip file already on the phone (the laptop view uploads it in parts). Same result as [restore]. */
-    suspend fun restoreFile(file: File): String? = restoreFrom { file.inputStream() }
+    private fun write(out: java.io.OutputStream, withVideos: Boolean) {
+        // Named files that are not there are listed, so a later restore does not take them for damage.
+        val missing = RestoreData.references { db.openHelper.writableDatabase.query(it) }.keys
+            .filter { (withVideos || !it.startsWith(VideoStore.DIR + "/")) && !File(context.filesDir, it).exists() }
+        BackupZip.write(
+            out, dbFile, photosDir, thumbsDir, if (withVideos) videosDir else null, parcelsDir,
+            BackupSettings.export(context.getSharedPreferences("settings", Context.MODE_PRIVATE)), missing.sorted(),
+        )
+    }
 
     /** True if the file at [uri] can still be opened. */
     suspend fun canRead(uri: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -86,61 +108,8 @@ class BackupManager(private val context: Context, private val db: AppDatabase, p
         }
     }
 
-    /**
-     * Replaces everything in the app with the contents of the backup at [source].
-     * Returns an error message, or null on success; the app must then be restarted.
-     */
-    suspend fun restore(source: Uri): String? = restoreFrom { context.contentResolver.openInputStream(source) }
-
-    private suspend fun restoreFrom(open: () -> java.io.InputStream?): String? = MediaCleaner.lock.withLock { replaceWith(open) }
-
-    private suspend fun replaceWith(open: () -> java.io.InputStream?): String? = withContext(Dispatchers.IO) {
-        val tmp = File(context.cacheDir, "restore")
-        try {
-            tmp.deleteRecursively()
-            tmp.mkdirs()
-            val input = open() ?: return@withContext "Could not read the file"
-            input.use { BackupZip.extract(it, tmp) }
-            val newDb = File(tmp, BackupZip.DB_ENTRY)
-            if (!newDb.exists()) return@withContext "This is not a Saayu's Collection backup"
-            val version = try {
-                SQLiteDatabase.openDatabase(newDb.path, null, SQLiteDatabase.OPEN_READONLY).use { it.version }
-            } catch (e: Exception) {
-                return@withContext "This is not a Saayu's Collection backup"
-            }
-            if (version > DB_VERSION) return@withContext "This backup was made by a newer version of the app"
-
-            // Stays behind if the restore stops half way, so clean-up does not act on a mixed state.
-            val unfinished = File(context.filesDir, MediaCleaner.RESTORE_MARKER).apply { createNewFile() }
-            db.close()
-            File(dbFile.path + "-wal").delete()
-            File(dbFile.path + "-shm").delete()
-            newDb.copyTo(dbFile, overwrite = true)
-            photosDir.deleteRecursively()
-            val newPhotos = File(tmp, BackupZip.PHOTOS_DIR)
-            if (newPhotos.exists()) newPhotos.copyRecursively(photosDir, overwrite = true) else photosDir.mkdirs()
-            // The restored database replaces the parcels too, also with none (a backup from before the Shipping Inbox).
-            parcelsDir.deleteRecursively()
-            File(tmp, BackupZip.PARCELS_DIR).takeIf { it.exists() }?.copyRecursively(parcelsDir, overwrite = true)
-            thumbsDir.deleteRecursively()
-            File(tmp, BackupZip.THUMBS_DIR).takeIf { it.exists() }?.copyRecursively(thumbsDir, overwrite = true)
-            // Videos only come back if the backup holds them; otherwise those sarees show a thumbnail only.
-            val newVideos = File(tmp, BackupZip.VIDEOS_DIR)
-            if (newVideos.exists()) {
-                videosDir.deleteRecursively()
-                newVideos.copyRecursively(videosDir, overwrite = true)
-            }
-            unfinished.delete()
-            null
-        } catch (e: Exception) {
-            "Restore failed: ${e.message ?: "unknown error"}"
-        } finally {
-            tmp.deleteRecursively()
-        }
-    }
-
     companion object {
         const val DB_NAME = "saayu.db"
-        const val DB_VERSION = 15
+        const val DB_VERSION = 17
     }
 }

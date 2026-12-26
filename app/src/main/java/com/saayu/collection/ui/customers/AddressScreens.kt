@@ -114,7 +114,7 @@ fun AddressEditScreen(customerId: Long, addressId: Long, onBack: () -> Unit) {
             Field("Receiver name", form.receiverName, { v -> vm.change { it.copy(receiverName = v) } }, Modifier.weight(1f))
             Field("Receiver mobile", form.receiverMobile, { v -> vm.change { it.copy(receiverMobile = digitsOnly(v)) } }, Modifier.weight(1f), KeyboardType.Phone)
         }
-        Text("The receiver is who gets the parcel. The courier and wholesaler see this.", color = Muted, fontSize = 12.sp)
+        Text("The receiver is who gets the parcel. The courier and supplier see this.", color = Muted, fontSize = 12.sp)
         Field("Address", form.address, { v -> vm.change { it.copy(address = v) } }, singleLine = false, minLines = 2)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field("City / Village", form.city, { v -> vm.change { it.copy(city = v) } }, Modifier.weight(1f))

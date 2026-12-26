@@ -67,10 +67,10 @@ class SareeServiceTest {
     }
 
     @Test fun refusesWhatIsMissing() = runBlocking {
-        assertEquals(SaveResult.Invalid("Choose a wholesaler"), service.save(draft(w = 0)))
-        assertEquals(SaveResult.Invalid("Choose a wholesaler"), service.save(draft(w = 999)))
+        assertEquals(SaveResult.Invalid("Choose a supplier"), service.save(draft(w = 0)))
+        assertEquals(SaveResult.Invalid("Choose a supplier"), service.save(draft(w = 999)))
         assertEquals(SaveResult.Invalid("Enter the saree name"), service.save(draft(name = "  ")))
-        assertEquals(SaveResult.Invalid("Enter the wholesale price"), service.save(draft(price = null)))
+        assertEquals(SaveResult.Invalid("Enter the supplier cost"), service.save(draft(price = null)))
         assertEquals(0, db.sareeDao().getAll(0).size)
     }
 
@@ -176,10 +176,10 @@ class SareeServiceTest {
 
     @Test fun copyRefusesBadInput() = runBlocking {
         val id = saved(draft(code = "VK1"))
-        assertEquals("Enter the wholesale price from Rani Silks", service.copyTo(id, w2, "X", 0, 100).second)
+        assertEquals("Enter the supplier cost from Rani Silks", service.copyTo(id, w2, "X", 0, 100).second)
         saved(draft(w = w2, code = "TAKEN"))
         assertTrue(service.copyTo(id, w2, "taken", 500, 100).second!!.contains("already has"))
-        assertEquals("Choose the wholesaler to copy to", service.copyTo(id, 0, "X", 500, 100).second)
+        assertEquals("Choose the supplier to copy to", service.copyTo(id, 0, "X", 500, 100).second)
     }
 
     @Test fun discardAndSweepOnlyTouchUnusedUploads() = runBlocking {

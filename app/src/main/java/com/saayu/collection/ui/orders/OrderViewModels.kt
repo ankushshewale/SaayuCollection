@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
 enum class OrderFilter(val label: String, val states: Set<OrderState>?) {
     ALL("All", null),
     TO_SEND("To send", setOf(OrderState.TO_SEND)),
-    WITH_WHOLESALER("With wholesaler", setOf(OrderState.SENT, OrderState.CONFIRMED, OrderState.READY_TO_SHIP)),
+    WITH_WHOLESALER("With supplier", setOf(OrderState.SENT, OrderState.CONFIRMED, OrderState.READY_TO_SHIP)),
     READY_TO_SHIP("Ready to ship", setOf(OrderState.READY_TO_SHIP)),
     SHIPPED("Shipped", setOf(OrderState.SHIPPED)),
     DELAYED("Delayed", setOf(OrderState.DELAYED)),
@@ -77,7 +77,9 @@ data class OrderRow(
     /** [cover] is the main photo standing in for an ordered color that has none. */
     val mainOnly: Boolean = false,
 ) {
-    val moneyPending: Boolean get() = advance > 0 || credit > 0
+    val due: Int get() = OrderRules.due(order, received)
+    /** Money still to receive, or held for someone. */
+    val moneyPending: Boolean get() = advance > 0 || credit > 0 || due > 0
 }
 
 class OrdersViewModel(private val c: AppContainer) : ViewModel() {
@@ -92,9 +94,10 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
         c.customers.observeAll(),
         c.sarees.observe(0),
         c.sareePhotos.observeAll(),
-        combine(c.payments.observeAll(), c.orderItems.observeAll(), c.sareeColors.observeAll()) { p, i, colors -> Triple(p, i, colors) },
+        combine(combine(c.payments.observeAll(), c.holds.observeAll()) { p, h -> p to h }, c.orderItems.observeAll(), c.sareeColors.observeAll()) { p, i, colors -> Triple(p, i, colors) },
     ) { orders, customers, sarees, photos, paymentsAndItems ->
-        val (payments, items, colors) = paymentsAndItems
+        val (money, items, colors) = paymentsAndItems
+        val (payments, holds) = money
         val now = System.currentTimeMillis()
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
         val received = payments.filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }
@@ -103,13 +106,13 @@ class OrdersViewModel(private val c: AppContainer) : ViewModel() {
             .mapValues { e -> e.value.sumOf { it.amount } }
         val lines = items.groupBy { it.orderId }
         orders.map { o ->
-            val r = received[o.id] ?: 0
+            val r = (received[o.id] ?: 0) - if (o.status == OrderStatus.CANCELLED) 0 else com.saayu.collection.domain.Money.heldAside(o.id, holds)
             val pic = com.saayu.collection.domain.ItemPic.forOrder(o, items, colors, covers[o.sareeId])
             OrderRow(
                 o, customers.firstOrNull { it.id == o.customerId }, sarees.firstOrNull { it.id == o.sareeId }, pic.path, r,
                 OrderRules.state(o, r, now, paidOut[o.id] ?: 0), ((lines[o.id]?.size ?: 1) - 1).coerceAtLeast(0),
-                com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.IN),
-                com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.OUT),
+                com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.IN, holds),
+                com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.OUT, holds),
                 pic.mainOnly,
             )
         }
@@ -184,6 +187,8 @@ data class OrderDetail(
     val received: Int,
     val state: OrderState,
     val items: List<OrderItemRow> = emptyList(),
+    /** Paid on this order but kept for a later one; not part of [received]. */
+    val held: Int = 0,
 ) {
     /** What has been paid to the wholesaler for this order. */
     val paidToWholesaler: Int get() = OrderRules.paidToWholesaler(order, payments)
@@ -207,10 +212,10 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
             c.customers.observe(order.customerId),
             c.sarees.observeOne(order.sareeId),
             c.sareePhotos.observe(order.sareeId),
-            c.payments.observeForOrder(orderId),
+            combine(c.payments.observeForOrder(orderId), c.holds.observeAll()) { p, h -> p to h },
             c.orderItems.observeForOrder(orderId),
-        ) { customer, saree, photos, payments, items ->
-            val received = OrderRules.received(order, payments)
+        ) { customer, saree, photos, (payments, holds), items ->
+            val received = OrderRules.received(order, payments, holds)
             OrderDetail(
                 order, customer, saree,
                 saree?.let { c.wholesalers.get(it.wholesalerId) },
@@ -221,6 +226,7 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
                     val pic = com.saayu.collection.domain.ItemPic.of(i.colorName, colorPhoto, c.sareePhotos.get(i.sareeId).firstOrNull()?.filePath)
                     OrderItemRow(i, c.sarees.get(i.sareeId), pic.path, pic.mainOnly)
                 },
+                held = if (order.status == OrderStatus.CANCELLED) 0 else com.saayu.collection.domain.Money.heldAside(order.id, holds),
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -228,8 +234,8 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
     private val service = c.orderService
 
     /** Balances, linked orders and history: what cancellations left on this order. */
-    val money: StateFlow<com.saayu.collection.data.OrderMoney> = combine(c.orders.observeAll(), c.payments.observeAll()) { orders, payments ->
-        com.saayu.collection.data.OrderMoney.of(orderId, orders, payments)
+    val money: StateFlow<com.saayu.collection.data.OrderMoney> = combine(c.orders.observeAll(), c.payments.observeAll(), c.holds.observeAll()) { orders, payments, holds ->
+        com.saayu.collection.data.OrderMoney.of(orderId, orders, payments, holds)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.saayu.collection.data.OrderMoney())
 
     var moneyError by mutableStateOf<String?>(null)
@@ -251,10 +257,13 @@ class OrderDetailViewModel(private val c: AppContainer, private val orderId: Lon
 
     fun undo(onDone: () -> Unit) = money({ service.money.undo(orderId) }) { onDone() }
 
-    fun refundCustomer(amount: Int, expected: Int, method: PayMethod, at: Long, reference: String, onDone: () -> Unit) =
+    fun keep(amount: Int, expected: Int, onDone: () -> Unit) = money({ service.money.keep(orderId, amount, expected) }) { onDone() }
+
+    /** [fromHeld] is money already kept as advance; otherwise, on a live order, it is what was paid over the total. */
+    fun refundCustomer(amount: Int, expected: Int, method: PayMethod, at: Long, reference: String, fromHeld: Boolean, onDone: () -> Unit) =
         money({
             val o = c.orders.get(orderId)
-            if (o?.status == com.saayu.collection.data.OrderStatus.CANCELLED) service.money.refundAdvance(orderId, amount, expected, method, reference, at)
+            if (fromHeld || o?.status == com.saayu.collection.data.OrderStatus.CANCELLED) service.money.refundAdvance(orderId, amount, expected, method, reference, at)
             else service.money.refundOverpaid(orderId, amount, expected, method, reference, at)
         }) { onDone() }
 
@@ -320,10 +329,11 @@ class RecordPaymentViewModel(private val c: AppContainer, private val orderId: L
         _ref.value = v
     }
 
-    fun save(onDone: () -> Unit) {
+    /** [shown] is the balance on screen when Save was tapped. */
+    fun save(shown: Int?, onDone: () -> Unit) {
         val amount = _amount.value.toIntOrNull() ?: 0
         viewModelScope.launch {
-            when (val r = c.orderService.recordPayment(orderId, amount, _method.value, _ref.value, _advance.value)) {
+            when (val r = c.orderService.recordPayment(orderId, amount, _method.value, _ref.value, _advance.value, shown)) {
                 is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
                 else -> onDone()
             }
@@ -408,10 +418,22 @@ class EditPricesViewModel(private val c: AppContainer, private val orderId: Long
 
     init {
         viewModelScope.launch {
-            _lines.value = c.orderItems.getForOrder(orderId).map { i ->
+            val stored = c.orderItems.getForOrder(orderId)
+            discountStart = com.saayu.collection.ui.money.DiscountText.of(stored.sumOf { it.discount }, c.orders.get(orderId)?.discountPercent ?: 0)
+            _discount.value = discountStart
+            _lines.value = stored.map { i ->
                 Line(i.id, c.sarees.get(i.sareeId)?.name.orEmpty(), i.colorName, i.quantity, i.unitWholesalePrice.toString(), i.unitPrice.toString())
             }
         }
+    }
+
+    private var discountStart = com.saayu.collection.ui.money.DiscountText()
+    private val _discount = MutableStateFlow(com.saayu.collection.ui.money.DiscountText())
+    val discount = _discount.asStateFlow()
+
+    fun setDiscount(v: com.saayu.collection.ui.money.DiscountText) {
+        _discount.value = v
+        _error.value = null
     }
 
     fun setChangeCustomer(v: Boolean) {
@@ -428,11 +450,13 @@ class EditPricesViewModel(private val c: AppContainer, private val orderId: Long
     }
 
     /** Saves the prices. With [confirm] the order also becomes Confirmed by the wholesaler. */
-    fun save(onDone: () -> Unit) {
+    fun save(onDone: () -> Unit, reapply: Int = 0, expectedHeld: Int? = null) {
         val lines = _lines.value
+        // An untouched discount keeps its rupees.
+        val discount = _discount.value.takeIf { it != discountStart }?.input()
         viewModelScope.launch {
             val edits = lines.map { com.saayu.collection.data.PriceEdit(it.itemId, it.wholesale.toIntOrNull() ?: 0, it.customer.toIntOrNull() ?: 0) }
-            when (val r = c.orderService.editPrices(orderId, edits, _changeCustomer.value, confirm)) {
+            when (val r = c.orderService.editPrices(orderId, edits, _changeCustomer.value, confirm, discount, reapply, expectedHeld)) {
                 is com.saayu.collection.data.OrderResult.Invalid -> _error.value = r.message
                 else -> onDone()
             }

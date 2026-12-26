@@ -404,7 +404,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
             }
             if (draft.missingCount > 0) Note("${draft.missingCount} shared file(s) could not be saved. Share them again.", "OK") { vm.dismissMissing() }
             if (vm.warnings.sameName) Note("Another saree or draft has this name.")
-            if (vm.warnings.sameCode) Note("Another saree or draft of this wholesaler has this code.")
+            if (vm.warnings.sameCode) Note("Another saree or draft of this supplier has this code.")
             vm.message?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
 
             Text("Supplier messages", fontWeight = FontWeight.SemiBold)
@@ -444,7 +444,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
                     Text(if (vm.adding) "Adding\u2026" else "Add photos or videos")
                 }
 
-                Text("Wholesaler", fontWeight = FontWeight.SemiBold)
+                Text("Supplier", fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(wholesalers) { w ->
                         FilterChip(selected = form.wholesalerId == w.id, onClick = { vm.change { it.copy(wholesalerId = w.id) } }, label = { Text(w.name) })
@@ -452,7 +452,7 @@ fun InboxDraftScreen(draftId: Long, onBack: () -> Unit, onOpenSaree: (Long) -> U
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Field(
-                        "Wholesale price", form.price, { v -> vm.change { it.copy(price = digitsOnly(v).take(7)) } },
+                        "Supplier cost", form.price, { v -> vm.change { it.copy(price = digitsOnly(v).take(7)) } },
                         modifier = Modifier.weight(1f), keyboardType = KeyboardType.Number, prefix = "\u20B9",
                     )
                     Field(

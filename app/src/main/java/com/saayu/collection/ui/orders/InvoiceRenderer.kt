@@ -169,6 +169,14 @@ object InvoiceRenderer {
         y += 2f
         hline(c, y, pad, right, dashed = true)
         y += 18f
+        if (d.discount > 0) {
+            c.drawText("Subtotal", pad, y, paint(13f))
+            c.drawText(rupees(d.subtotal), right, y, paint(13f, align = Paint.Align.RIGHT))
+            y += 17f
+            c.drawText("Discount", pad, y, paint(13f))
+            c.drawText("\u2212" + rupees(d.discount), right, y, paint(13f, align = Paint.Align.RIGHT))
+            y += 17f
+        }
         c.drawText("Total", pad, y, paint(13f))
         c.drawText(rupees(d.total), right, y, paint(13f, align = Paint.Align.RIGHT))
         y += 17f
@@ -262,6 +270,14 @@ object InvoiceRenderer {
             }
         }
         val labelX = right - 170f
+        if (d.discount > 0) {
+            c.drawText("Subtotal", labelX, y, paint(12f, GREY))
+            c.drawText(rupees(d.subtotal), right, y, bodyRight)
+            y += 18f
+            c.drawText("Discount", labelX, y, paint(12f, GREY))
+            c.drawText("\u2212" + rupees(d.discount), right, y, bodyRight)
+            y += 18f
+        }
         c.drawText("Total", labelX, y, paint(12f, GREY))
         c.drawText(rupees(d.total), right, y, bodyRight)
         y += 18f

@@ -191,7 +191,7 @@ class SareesApi(
 
     private suspend fun copy(id: Long, request: HttpRequest): HttpResponse {
         val b = body(request)
-        val (newId, error) = service.copyTo(id, b.optLong("wholesalerId", 0), b.optString("code", ""), b.optInt("price", 0), b.optInt("margin", 0))
+        val (newId, error) = service.copyTo(id, b.optLong("wholesalerId", 0), b.optString("code", ""), b.optInt("price", 0), b.optInt("margin", 0), if (b.has("name")) b.getString("name") else null)
         return if (newId == null) err(400, error ?: "Could not copy") else json(JSONObject().put("id", newId))
     }
 

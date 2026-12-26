@@ -25,7 +25,10 @@ import java.util.concurrent.TimeUnit
 /** Checks for orders that have passed their expected delivery date and notifies once for each. */
 class DelayedOrderWorker(private val context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): androidx.work.ListenableWorker.Result {
-        val c = (context.applicationContext as SaayuApp).container
+        val app = context.applicationContext as SaayuApp
+        if (app.restoreBroken) return androidx.work.ListenableWorker.Result.success()
+        val c = app.container
+        remindBackup(c)
         val check = DelayAlerts.check(c.orders.getAll(), c.payments.getAll(), System.currentTimeMillis(), c.settings.alertedOrderIds)
         val canNotify = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -40,7 +43,7 @@ class DelayedOrderWorker(private val context: Context, params: WorkerParameters)
                     Intent(context, MainActivity::class.java).putExtra(EXTRA_ORDER_ID, order.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-                val text = "Order #${order.id}: ${customer?.name.orEmpty()}, ${saree?.name.orEmpty()}${c.orderItems.getForOrder(order.id).size.let { if (it > 1) " +${it - 1} more" else "" }}. Expected by $expected. Ask the wholesaler or courier for an update."
+                val text = "Order #${order.id}: ${customer?.name.orEmpty()}, ${saree?.name.orEmpty()}${c.orderItems.getForOrder(order.id).size.let { if (it > 1) " +${it - 1} more" else "" }}. Expected by $expected. Ask the supplier or courier for an update."
                 val n = NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(R.drawable.ic_stat_saayu)
                     .setContentTitle("Delayed order")
@@ -57,6 +60,23 @@ class DelayedOrderWorker(private val context: Context, params: WorkerParameters)
             c.settings.alertedOrderIds = check.keepAlerted - check.toAlert.map { it.id }.toSet()
         }
         return androidx.work.ListenableWorker.Result.success()
+    }
+
+    /** A notification only: nothing is backed up or sent by itself. */
+    private suspend fun remindBackup(c: AppContainer) {
+        val now = System.currentTimeMillis()
+        val last = c.settings.lastBackupAt.value
+        val days = c.settings.backupReminderDays.value
+        val hasData = c.sarees.getAll(0).isNotEmpty() || c.orders.getAll().isNotEmpty()
+        if (!com.saayu.collection.domain.BackupReminder.notify(now, last, days, hasData, c.settings.reminderNotifiedAt, c.settings.reminderSnoozedUntil.value)) return
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("backup", "Backup reminders", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(context, 7000, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(context, "backup").setSmallIcon(R.drawable.ic_stat_saayu).setContentTitle("Back up your data")
+            .setContentText(if (last == 0L) "Not backed up yet." else "Last backup ${com.saayu.collection.domain.BackupReminder.daysSince(now, last)} days ago.")
+            .setContentIntent(open).setAutoCancel(true).build()
+        NotificationManagerCompat.from(context).notify(7000, n)
+        c.settings.reminderNotifiedAt = now
     }
 
     companion object {

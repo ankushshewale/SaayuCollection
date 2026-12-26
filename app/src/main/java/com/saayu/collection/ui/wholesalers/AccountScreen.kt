@@ -39,6 +39,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import com.saayu.collection.data.DeleteCheck
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import com.saayu.collection.AppContainer
 import com.saayu.collection.data.CreditRow
 import com.saayu.collection.data.OrderPic
@@ -67,9 +73,106 @@ import kotlinx.coroutines.flow.stateIn
 private fun AppContainer.moneyChanges() = combine(wholesalers.observeAll(), orders.observeAll(), payments.observeAll()) { _, _, _ -> }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AccountViewModel(c: AppContainer, id: Long) : ViewModel() {
+class AccountViewModel(private val c: AppContainer, private val id: Long) : ViewModel() {
+    /** The answer being shown; [changed] means it was asked again at the last moment and said no. */
+    data class Asked(val check: DeleteCheck, val changed: Boolean = false)
+
+    val asked = MutableStateFlow<Asked?>(null)
+    val busy = MutableStateFlow(false)
+
+    fun askDelete() = work { asked.value = Asked(c.wholesalerService.deleteCheck(id)) }
+
+    fun delete(onGone: (String) -> Unit) = work {
+        val result = c.wholesalerService.deletePermanently(id)
+        if (result is DeleteCheck.Eligible || result == DeleteCheck.Gone) {
+            asked.value = null
+            forget()
+            onGone(if (result == DeleteCheck.Gone) "This supplier was already deleted" else "Supplier deleted")
+        } else asked.value = Asked(result, changed = true)
+    }
+
+    fun archiveInstead() = work {
+        c.wholesalerService.archive(id)
+        forget()
+        asked.value = null
+    }
+
+    private fun forget() {
+        if (c.settings.currentWholesalerId.value == id) c.settings.setCurrentWholesaler(0L)
+    }
+
+    private fun work(block: suspend () -> Unit) {
+        if (busy.value) return
+        busy.value = true
+        viewModelScope.launch {
+            try { block() } finally { busy.value = false }
+        }
+    }
+
     val account = c.moneyChanges().mapLatest { c.wholesalerService.account(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+}
+
+/** Permanent delete, only for a supplier nothing refers to; otherwise the reason and, when active, Archive instead. */
+@Composable
+private fun DeleteDialog(vm: AccountViewModel, onGone: (String) -> Unit) {
+    val asked by vm.asked.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val state = asked ?: return
+    val close = { vm.asked.value = null }
+    val check = state.check
+    if (check is DeleteCheck.Eligible) {
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Delete \u201C${check.name}\u201D?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("It has no sarees, drafts, orders, payments or credit. Its name, WhatsApp number, delivery days and margin are removed.")
+                    if (check.hasOldWords) Text("Old, unused terms and message words stored for this supplier by an early version are removed too. Your shared terms and templates stay.")
+                    Text("This cannot be undone; a backup made earlier still has it.", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.delete(onGone) }, enabled = !busy) { Text("Delete \u201C${check.name}\u201D", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        )
+        return
+    }
+    val name = when (check) {
+        is DeleteCheck.Linked -> check.name
+        is DeleteCheck.OnlySupplier -> check.name
+        is DeleteCheck.BeforeLock -> check.name
+        else -> ""
+    }
+    val archived = (check as? DeleteCheck.Linked)?.archived ?: (check as? DeleteCheck.BeforeLock)?.archived
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(if (check == DeleteCheck.Gone) "This supplier was already deleted" else "\u201C$name\u201D cannot be deleted") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (check) {
+                    is DeleteCheck.Linked -> {
+                        Text(if (state.changed) "Not deleted. It was used a moment ago." else "It is part of your records:")
+                        check.links.lines().forEach { (label, value) ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(label, Modifier.weight(1f))
+                                Text(value, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    is DeleteCheck.OnlySupplier -> Text("It is your only supplier. Add another supplier first.")
+                    is DeleteCheck.BeforeLock -> Text("It was added before supplier changes were locked, and there are orders. The app cannot tell whether a saree with orders was once moved away from it. Nothing is changed or guessed.")
+                    else -> {}
+                }
+                if (archived == true) Text("It stays archived. Nothing changed.", color = Muted)
+                if (archived == false) Text("Archive hides its sarees from the Catalogue and new orders. Orders, money and photos stay.", color = Muted)
+            }
+        },
+        confirmButton = {
+            if (archived == false) TextButton(onClick = vm::archiveInstead, enabled = !busy) { Text("Archive instead") }
+            else TextButton(onClick = { if (check == DeleteCheck.Gone) onGone("This supplier was already deleted") else close() }) { Text("Close") }
+        },
+        dismissButton = { if (archived == false) TextButton(onClick = close) { Text("Close") } },
+    )
 }
 
 private fun day(time: Long?) = time?.let { com.saayu.collection.domain.DisplayDate.day(it) }
@@ -97,6 +200,11 @@ fun WholesalerAccountScreen(
     val a = account
     val removed = a?.wholesaler?.isArchived == true
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    DeleteDialog(vm) { message ->
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        onBack()
+    }
     var reactivate by rememberSaveable { mutableStateOf(false) }
     if (reactivate && a != null && removed) ReactivateSheet(a.wholesaler.id, a.wholesaler.name, onDismiss = { reactivate = false })
 
@@ -157,6 +265,10 @@ fun WholesalerAccountScreen(
                     val sarees = (a.outstanding + a.settled).associate { it.source.order.id to it.lines }
                     items(a.history) { HistoryRow(it, sarees[it.source.id].orEmpty(), onOpenOrder) }
                 }
+            }
+            item {
+                val busy by vm.busy.collectAsStateWithLifecycle()
+                TextButton(onClick = vm::askDelete, enabled = !busy) { Text("Delete supplier", color = MaterialTheme.colorScheme.error) }
             }
             if (a.toReview.isNotEmpty() && tab == 0) item {
                 val n = a.toReview.size

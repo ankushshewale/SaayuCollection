@@ -95,9 +95,9 @@ fun EditWholesalerScreen(
         topBar = {
             BackTopBar(
                 title = when {
-                    onboarding -> "Add your wholesaler"
-                    id == 0L -> "Add wholesaler"
-                    else -> form.name.ifBlank { "Wholesaler" }
+                    onboarding -> "Add your supplier"
+                    id == 0L -> "Add supplier"
+                    else -> form.name.ifBlank { "Supplier" }
                 },
                 onBack = if (onboarding) null else onBack,
             )
@@ -117,7 +117,7 @@ fun EditWholesalerScreen(
                 ) { Text(if (onboarding) "Save and continue" else "Save", fontWeight = FontWeight.SemiBold) }
                 if (!onboarding && id != 0L) {
                     TextButton(onClick = { confirmArchive = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Archive wholesaler", color = Muted)
+                        Text("Archive supplier", color = Muted)
                     }
                 }
             }
@@ -132,11 +132,11 @@ fun EditWholesalerScreen(
         ) {
             if (onboarding) {
                 Text(
-                    "Start with the wholesaler you buy sarees from. You can add more later.",
+                    "Start with the supplier you buy sarees from. You can add more later.",
                     color = Muted,
                 )
             }
-            Field("Wholesaler name", form.name, { v -> vm.change { it.copy(name = v) } }, supportingText = error)
+            Field("Supplier name", form.name, { v -> vm.change { it.copy(name = v) } }, supportingText = error)
             Field(
                 "WhatsApp number",
                 form.whatsapp,
@@ -180,7 +180,7 @@ fun EditWholesalerScreen(
     if (confirmArchive) {
         AlertDialog(
             onDismissRequest = { confirmArchive = false },
-            title = { Text("Archive this wholesaler?") },
+            title = { Text("Archive this supplier?") },
             text = {
                 val credit by androidx.compose.runtime.produceState(0) { value = vm.creditHeld() }
                 Text(
@@ -236,7 +236,7 @@ fun TermsScreen(id: Long, onboarding: Boolean, onBack: () -> Unit, onDone: () ->
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "Your terms and conditions, the same for every wholesaler. Customers get them when they are ready to order.",
+                "Your terms and conditions, the same for every supplier. Customers get them when they are ready to order.",
                 color = Muted,
             )
             if (editing) {
@@ -263,7 +263,7 @@ fun OnboardDoneScreen(onStart: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("You are all set", fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Add your first saree by pasting the wholesaler's WhatsApp message.",
+                "Add your first saree by pasting the supplier's WhatsApp message.",
                 color = Muted,
             )
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
@@ -283,10 +283,10 @@ fun WholesalersScreen(onBack: () -> Unit, onAdd: () -> Unit, onOpen: (Long) -> U
     var reactivating by remember { mutableStateOf<com.saayu.collection.data.Wholesaler?>(null) }
 
     Scaffold(
-        topBar = { BackTopBar("Wholesalers", onBack) },
+        topBar = { BackTopBar("Suppliers", onBack) },
         floatingActionButton = {
             FloatingActionButton(onClick = onAdd, containerColor = PlumFill, contentColor = androidx.compose.ui.graphics.Color.White) {
-                Icon(Icons.Filled.Add, contentDescription = "Add wholesaler")
+                Icon(Icons.Filled.Add, contentDescription = "Add supplier")
             }
         },
     ) { padding ->
@@ -377,10 +377,10 @@ fun WholesalerSwitcherSheet(onDismiss: () -> Unit, onAdd: () -> Unit, onManage: 
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
-            Text("Choose wholesaler", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Choose supplier", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("Home, Orders and Catalogue follow your choice.", color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
-            SwitcherRow("All wholesalers", "$total sarees", currentId == 0L) {
+            SwitcherRow("All suppliers", "$total sarees", currentId == 0L) {
                 vm.select(0L)
                 onDismiss()
             }
@@ -395,9 +395,9 @@ fun WholesalerSwitcherSheet(onDismiss: () -> Unit, onAdd: () -> Unit, onManage: 
             OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
-                Text("Add wholesaler")
+                Text("Add supplier")
             }
-            TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) { Text("Manage wholesalers") }
+            TextButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) { Text("Manage suppliers") }
             Spacer(Modifier.height(12.dp))
         }
     }

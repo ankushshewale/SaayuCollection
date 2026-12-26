@@ -1,4 +1,5 @@
 [versions]
+tink = "1.15.0"
 agp = "8.7.3"
 kotlin = "2.0.21"
 ksp = "2.0.21-1.0.28"
@@ -15,6 +16,7 @@ androidxTest = "1.6.1"
 coroutines = "1.9.0"
 
 [libraries]
+tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tink" }
 # On-device only, models inside the app.
 mlkit-barcode = { group = "com.google.mlkit", name = "barcode-scanning", version = "17.3.0" }
 mlkit-text = { group = "com.google.mlkit", name = "text-recognition", version = "16.0.1" }

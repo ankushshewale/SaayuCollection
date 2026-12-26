@@ -50,6 +50,9 @@ data class SareeFull(
  * The one place that writes sarees, their photos and colors. The phone's screens and the laptop view both
  * call this, so the rules (required fields, no duplicate code per wholesaler, who deletes the files) cannot differ.
  */
+/** Said when the supplier of a saree with orders would change. */
+const val SUPPLIER_LOCKED = "This saree has orders, so its supplier cannot be changed. Copy it to another supplier instead."
+
 class SareeService(
     private val db: AppDatabase,
     private val photos: PhotoStore,
@@ -100,15 +103,15 @@ class SareeService(
         val name = d.name.trim()
         val code = d.code.trim()
         when {
-            d.wholesalerId == 0L || db.wholesalerDao().get(d.wholesalerId) == null -> return SaveResult.Invalid("Choose a wholesaler")
+            d.wholesalerId == 0L || db.wholesalerDao().get(d.wholesalerId) == null -> return SaveResult.Invalid("Choose a supplier")
             // An archived wholesaler takes no new sarees; one already theirs can still be corrected.
-            db.wholesalerDao().get(d.wholesalerId)!!.isArchived && sarees.get(d.id)?.wholesalerId != d.wholesalerId -> return SaveResult.Invalid("This wholesaler is archived. Reactivate it first.")
+            db.wholesalerDao().get(d.wholesalerId)!!.isArchived && sarees.get(d.id)?.wholesalerId != d.wholesalerId -> return SaveResult.Invalid("This supplier is archived. Reactivate it first.")
             name.isEmpty() -> return SaveResult.Invalid("Enter the saree name")
-            d.price == null -> return SaveResult.Invalid("Enter the wholesale price")
+            d.price == null -> return SaveResult.Invalid("Enter the supplier cost")
             d.price < 0 -> return SaveResult.Invalid("The price cannot be negative")
         }
         if (code.isNotEmpty() && sarees.countSameCode(d.wholesalerId, code, d.id) > 0) {
-            return SaveResult.Invalid("A saree with code $code already exists for this wholesaler")
+            return SaveResult.Invalid("A saree with code $code already exists for this supplier")
         }
         val existingRows = if (d.id == 0L) emptyList() else sareePhotos.get(d.id)
         val known = existingRows.map { it.filePath }.toSet()
@@ -132,6 +135,12 @@ class SareeService(
         var removedVideos: List<SareeVideo> = emptyList()
         var conflict = false
         val id = db.withTransaction {
+            // The supplier is checked again with the write, so it cannot be deleted or archived in between.
+            val supplier = db.wholesalerDao().get(d.wholesalerId) ?: return@withTransaction -4L
+            val before = if (d.id == 0L) null else sarees.get(d.id)
+            if (supplier.isArchived && before?.wholesalerId != d.wholesalerId) return@withTransaction -5L
+            // A saree with any order history stays with its supplier, also when the form was opened before the order.
+            if (before != null && before.wholesalerId != d.wholesalerId && db.orderItemDao().usesSaree(d.id)) return@withTransaction -6L
             // Checked again here: clean-up moves files only while it holds the database.
             if (d.photoPaths.any { it !in known && !photos.file(it).isFile }) return@withTransaction -3L
             val current = if (d.id == 0L) null else sarees.get(d.id)
@@ -173,6 +182,9 @@ class SareeService(
         if (conflict) return SaveResult.Conflict
         if (id == -3L) return SaveResult.Invalid("A photo is missing from the phone. Add it again.")
         if (id == -1L) return SaveResult.Invalid("This saree was deleted")
+        if (id == -4L) return SaveResult.Invalid("Choose a supplier")
+        if (id == -5L) return SaveResult.Invalid("This supplier is archived. Reactivate it first.")
+        if (id == -6L) return SaveResult.Invalid(SUPPLIER_LOCKED)
         // Files go only after the rows are safely saved.
         removedFiles.forEach { photos.delete(it) }
         removedVideos.forEach { videos.delete(it.filePath, it.thumbPath) }
@@ -255,13 +267,18 @@ class SareeService(
     }
 
     /** Copies a saree to another wholesaler (own price, code and margin; photos copied as files). Returns the new id, or an error text. */
-    suspend fun copyTo(sareeId: Long, targetWholesalerId: Long, code: String, wholesalePrice: Int, margin: Int): Pair<Long?, String?> {
+    suspend fun copyTo(sareeId: Long, targetWholesalerId: Long, code: String, wholesalePrice: Int, margin: Int, name: String? = null): Pair<Long?, String?> =
+        db.withTransaction { copyLocked(sareeId, targetWholesalerId, code, wholesalePrice, margin, name) }
+
+    private suspend fun copyLocked(sareeId: Long, targetWholesalerId: Long, code: String, wholesalePrice: Int, margin: Int, name: String?): Pair<Long?, String?> {
         val s = sarees.get(sareeId) ?: return null to "Saree not found"
-        val target = db.wholesalerDao().get(targetWholesalerId)?.takeIf { !it.isArchived } ?: return null to "Choose the wholesaler to copy to"
-        if (wholesalePrice <= 0) return null to "Enter the wholesale price from ${target.name}"
+        val target = db.wholesalerDao().get(targetWholesalerId)?.takeIf { !it.isArchived } ?: return null to "Choose the supplier to copy to"
+        if (wholesalePrice <= 0) return null to "Enter the supplier cost from ${target.name}"
         val c = code.trim()
         if (c.isNotEmpty() && sarees.countSameCode(target.id, c, 0) > 0) return null to "${target.name} already has a saree with the code $c"
-        val newId = sarees.insert(s.copy(id = 0, wholesalerId = target.id, code = c, wholesalePrice = wholesalePrice, margin = margin, status = SareeStatus.NOT_POSTED, createdAt = System.currentTimeMillis()))
+        val newName = (name ?: s.name).trim()
+        if (newName.isEmpty()) return null to "Enter the saree name"
+        val newId = sarees.insert(s.copy(id = 0, name = newName, wholesalerId = target.id, code = c, wholesalePrice = wholesalePrice, margin = margin, status = SareeStatus.NOT_POSTED, createdAt = System.currentTimeMillis()))
         val newPath = mutableMapOf<String, String>()
         sareePhotos.get(sareeId).forEach { p ->
             val copy = photos.duplicate(p.filePath) ?: return@forEach

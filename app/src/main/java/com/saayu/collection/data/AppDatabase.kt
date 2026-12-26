@@ -27,8 +27,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ParcelPhoto::class,
         ParcelOrder::class,
         ShipmentEvent::class,
+        AdvanceHold::class,
     ],
-    version = 15,
+    version = 17,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -48,8 +49,34 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun appTextDao(): AppTextDao
     abstract fun inboxDao(): InboxDao
     abstract fun shippingDao(): ShippingDao
+    abstract fun holdDao(): HoldDao
 
     companion object {
+        /** Every step from the first version to today's. */
+        val ALL_MIGRATIONS by lazy { arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17) }
+
+        /** Part payment. Every order there already is was taken as full advance. */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE orders ADD COLUMN paymentMode TEXT NOT NULL DEFAULT 'FULL'")
+                db.execSQL("ALTER TABLE orders ADD COLUMN advanceRequired INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Order discounts and held advance. New columns (0 on every order) and one new table. */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE order_item ADD COLUMN discount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE orders ADD COLUMN discountPercent INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `advance_hold` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `orderId` INTEGER NOT NULL, " +
+                        "`amount` INTEGER NOT NULL, `kind` TEXT NOT NULL, `at` INTEGER NOT NULL, `oldTotal` INTEGER NOT NULL, `newTotal` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`orderId`) REFERENCES `orders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_advance_hold_orderId` ON `advance_hold` (`orderId`)")
+            }
+        }
+
         /** Money on cancelled orders can be tracked. Only new columns: every existing row stays as it is. */
         val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {

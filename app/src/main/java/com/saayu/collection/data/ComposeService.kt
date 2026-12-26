@@ -3,6 +3,8 @@ package com.saayu.collection.data
 import com.saayu.collection.domain.CustomerMessage
 import com.saayu.collection.domain.Invoice
 import com.saayu.collection.domain.delivery
+import com.saayu.collection.domain.share.MessageKind
+import com.saayu.collection.domain.share.SharePayment
 import com.saayu.collection.domain.share.ComposeInput
 import com.saayu.collection.domain.share.Sensitive
 import com.saayu.collection.domain.share.ShareInvoice
@@ -29,6 +31,7 @@ class ComposeService(private val db: AppDatabase, private val orders: OrderServi
     private suspend fun text(key: String) = db.appTextDao().get(key)?.value
 
     private suspend fun base() = ComposeInput(
+        custom = MessageKind.entries.mapNotNull { k -> text(k.key)?.takeIf { it.isNotBlank() }?.let { k.key to it } }.toMap(),
         template = CustomerMessage.normalize(text(AppText.TEMPLATE)), terms = text(AppText.TERMS).orEmpty(), ownerMobile = ownerMobile().trim(),
     )
 
@@ -59,7 +62,8 @@ class ComposeService(private val db: AppDatabase, private val orders: OrderServi
     /** The order row, for the courier, tracking number and expected date of a shipment message. */
     suspend fun shipped(id: Long): SareeOrder? = orders.full(id)?.order
 
-    suspend fun order(id: Long): ComposeData? {
+    /** [paymentId] is the payment or refund a receipt or confirmation is about. */
+    suspend fun order(id: Long, paymentId: Long = 0): ComposeData? {
         val d = orders.full(id) ?: return null
         val o = d.order
         val rows = d.items.mapNotNull { r ->
@@ -79,6 +83,12 @@ class ComposeService(private val db: AppDatabase, private val orders: OrderServi
             o.id, d.customer?.name.orEmpty(), o.delivery(d.customer), lines, o.sellingPrice, d.received,
             o.sentToWholesalerAt?.let { com.saayu.collection.domain.DisplayDate.day(it) },
             o.issueNote, o.cancelReason, money.advance, money.credit, o.splitFromOrderId,
+            // Only money really received from or returned to this customer on this order.
+            db.paymentDao().forOrder(o.id).firstOrNull { it.id == paymentId && it.direction == PaymentDirection.IN && it.kind != PaymentKind.TRANSFER }?.let { p ->
+                SharePayment(kotlin.math.abs(p.amount), when (p.method) { PayMethod.UPI -> "UPI"; PayMethod.CASH -> "cash"; PayMethod.BANK_TRANSFER -> "bank transfer"; null -> "" }, com.saayu.collection.domain.DisplayDate.day(p.paidAt), p.kind == PaymentKind.REFUND)
+            },
+            discount = d.items.sumOf { it.item.discount },
+            nextStep = com.saayu.collection.domain.OrderRules.nextStep(o, d.received, d.paidOut),
         )
         val balance = (o.sellingPrice - d.received).coerceAtLeast(0)
         return ComposeData(

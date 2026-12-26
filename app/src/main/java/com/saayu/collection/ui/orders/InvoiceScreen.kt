@@ -105,13 +105,15 @@ class InvoiceViewModel(private val c: AppContainer, private val orderId: Long) :
             customerMobile = cu?.mobile.orEmpty(),
             customerAddress = d.order.delivery(cu).address,
             lines = d.items.map { InvoiceLine(it.saree?.name.orEmpty(), it.saree?.code.orEmpty(), it.item.colorName, it.item.quantity, it.item.unitPrice) },
+            discount = d.items.sumOf { it.item.discount },
             payments = d.payments.filter { it.direction == PaymentDirection.IN }.map {
                 InvoicePayment(formatDay(it.paidAt), when (it.kind) {
                     com.saayu.collection.data.PaymentKind.CASH -> methodName(it.method)
                     com.saayu.collection.data.PaymentKind.REFUND -> "Refund"
                     com.saayu.collection.data.PaymentKind.TRANSFER -> if (it.amount > 0) "From advance" else "Moved to order #${it.linkedOrderId}"
                 }, it.amount)
-            },
+            // Money kept for a later order is not part of what this invoice is paid with.
+            } + listOfNotNull(InvoicePayment(formatDay(System.currentTimeMillis()), "Kept for a later order", -d.held).takeIf { d.held > 0 }),
         )
     }
 

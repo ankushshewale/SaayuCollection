@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.saayu.collection.domain.DiscountInput
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -64,8 +65,8 @@ class OrdersApi(
             ?: return err(404, "Saree not found")
         return when (r) {
             AddResult.ADDED -> ok()
-            AddResult.OTHER_WHOLESALER -> HttpResponse.json(409, JSONObject().put("error", "Your cart has another wholesaler's sarees.").put("otherWholesaler", true).toString())
-            AddResult.ARCHIVED -> err(400, "This wholesaler is archived")
+            AddResult.OTHER_WHOLESALER -> HttpResponse.json(409, JSONObject().put("error", "Your cart has another supplier's sarees.").put("otherWholesaler", true).toString())
+            AddResult.ARCHIVED -> err(400, "This supplier is archived")
         }
     }
 
@@ -89,10 +90,15 @@ class OrdersApi(
         b.optJSONObject("lineAddress")?.let { o -> o.keys().forEach { k -> k.toLongOrNull()?.let { lineAddress[it] = o.getLong(k) } } }
         val method = runCatching { PayMethod.valueOf(b.optString("method", "UPI")) }.getOrDefault(PayMethod.UPI)
         return result(service.place(PlaceRequest(b.optLong("customerId"), b.optLong("addressId"), lineAddress, b.optBoolean("paidConfirmed", false), method,
-            b.optJSONObject("advance")?.let { o -> o.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to amounts(o.optJSONObject(k)) } }.toMap() }.orEmpty()))) { r ->
+            b.optJSONObject("advance")?.let { o -> o.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to amounts(o.optJSONObject(k)) } }.toMap() }.orEmpty(),
+            b.optJSONObject("discount")?.let { o -> o.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { id -> discount(o.optJSONObject(k))?.let { id to it } } }.toMap() }.orEmpty(),
+            b.optJSONObject("partCash")?.let { o -> o.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to o.optInt(k, 0) } }.toMap() }))) { r ->
             JSONObject().put("ids", JSONArray(r.ids))
         }
     }
+
+    private fun discount(o: JSONObject?): DiscountInput? =
+        o?.let { DiscountInput(it.optInt("amount", 0), it.optInt("percent", 0), it.optBoolean("belowCostOk", false)) }
 
     // ----- money -----
     private fun amounts(o: JSONObject?): Map<Long, Int> =
@@ -113,7 +119,7 @@ class OrdersApi(
         fun rows(list: List<com.saayu.collection.data.MoneyListRow>) = JSONArray().also { arr ->
             list.forEach {
                 arr.put(JSONObject().put("orderId", it.order.id).put("customerName", it.customerName).put("sareeName", it.sareeName)
-                    .put("wholesalerName", it.wholesalerName).put("paidIn", it.paidIn).put("paidOut", it.paidOut).put("archived", it.order.archivedAt != null))
+                    .put("wholesalerName", it.wholesalerName).put("paidIn", it.paidIn).put("paidOut", it.paidOut).put("archived", it.order.archivedAt != null).put("cancelled", it.order.status == OrderStatus.CANCELLED))
             }
         }
         return json(JSONObject().put("advances", rows(l.advances)).put("credits", rows(l.credits)).put("review", rows(l.toReview)))
@@ -134,7 +140,7 @@ class OrdersApi(
         val at = b.optLong("paidAt", System.currentTimeMillis())
         return result(when {
             b.optString("side") == "wholesaler" -> service.money.refundCredit(id, amount, expected, method, note, at)
-            service.full(id)?.order?.status == OrderStatus.CANCELLED -> service.money.refundAdvance(id, amount, expected, method, note, at)
+            b.optString("from") == "held" || service.full(id)?.order?.status == OrderStatus.CANCELLED -> service.money.refundAdvance(id, amount, expected, method, note, at)
             else -> service.money.refundOverpaid(id, amount, expected, method, note, at)
         })
     }
@@ -167,7 +173,9 @@ class OrdersApi(
         )
         return JSONObject().put("advance", m.advance).put("credit", m.credit).put("needsReview", m.needsReview).put("overpaid", m.overpaid)
             .put("replaces", reuseJson(m.replaces)).put("replacedBy", reuseJson(m.replacedBy))
-            .put("parts", parts).put("originalId", m.original?.id ?: 0).put("undoBlocker", m.undoBlocker ?: JSONObject.NULL)
+            .put("parts", parts).put("holds", JSONArray().also { arr ->
+                m.holds.forEach { arr.put(JSONObject().put("kind", it.kind.name).put("amount", it.amount).put("at", it.at).put("oldTotal", it.oldTotal).put("newTotal", it.newTotal)) }
+            }).put("originalId", m.original?.id ?: 0).put("undoBlocker", m.undoBlocker ?: JSONObject.NULL)
             .put("archiveBlocker", m.archiveBlocker ?: JSONObject.NULL).put("customerNote", customerNote).put("wholesalerNote", wholesalerNote)
             .put("advanceSources", sourcesJson(if (o.status == OrderStatus.CANCELLED) emptyList() else service.money.advanceSources(o.customerId)))
             .put("creditSources", sourcesJson(if (o.status == OrderStatus.CANCELLED) emptyList() else service.money.creditSources(service.money.wholesalerOf(o))))
@@ -219,7 +227,8 @@ class OrdersApi(
         val b = body(request)
         fun method() = runCatching { PayMethod.valueOf(b.optString("method", "UPI")) }.getOrDefault(PayMethod.UPI)
         return when (action) {
-            "payment" -> result(service.recordPayment(id, b.optInt("amount", 0), method(), b.optString("note", ""), amounts(b.optJSONObject("advance"))))
+            "payment" -> result(service.recordPayment(id, b.optInt("amount", 0), method(), b.optString("note", ""), amounts(b.optJSONObject("advance")),
+                if (b.has("expected")) b.optInt("expected") else null))
             "split-plan" -> splitPlan(id, b)
             "cancel-units" -> result(service.money.cancelUnits(com.saayu.collection.data.CancelUnits(
                 id, amounts(b.optJSONObject("units")), b.optString("reason", ""), b.optString("snapshot", ""),
@@ -228,6 +237,7 @@ class OrdersApi(
             )))
             "undo" -> result(service.money.undo(id))
             "refund" -> refund(id, b, method())
+            "keep" -> result(service.money.keep(id, b.optInt("amount", 0), b.optInt("expected", 0)))
             "review" -> result(service.money.review(id, answer(b.optJSONObject("customer")), answer(b.optJSONObject("wholesaler"))))
             "sent" -> result(service.markSent(id))
             "confirm" -> result(service.confirm(id))
@@ -243,7 +253,8 @@ class OrdersApi(
             "prices" -> {
                 val edits = b.optJSONArray("lines")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { l ->
                     PriceEdit(l.getLong("itemId"), if (l.isNull("wholesale")) null else l.getInt("wholesale"), if (l.isNull("customer")) null else l.getInt("customer")) } } }.orEmpty()
-                result(service.editPrices(id, edits, b.optBoolean("changeCustomer", false), b.optBoolean("confirm", false)))
+                result(service.editPrices(id, edits, b.optBoolean("changeCustomer", false), b.optBoolean("confirm", false),
+                    discount(b.optJSONObject("discount")), b.optInt("reapply", 0), if (b.has("expectedHeld")) b.optInt("expectedHeld") else null))
             }
             else -> null
         }
@@ -267,6 +278,7 @@ class OrdersApi(
         d.items.forEach {
             items.put(JSONObject().put("id", it.item.id).put("sareeId", it.item.sareeId).put("name", it.saree?.name ?: "Saree removed").put("code", it.saree?.code.orEmpty())
                 .put("color", it.item.colorName).put("quantity", it.item.quantity).put("unitPrice", it.item.unitPrice).put("unitWholesalePrice", it.item.unitWholesalePrice)
+                .put("discount", it.item.discount)
                 .put("photo", it.photo ?: JSONObject.NULL).put("mainOnly", it.mainOnly))
         }
         val pays = JSONArray()
@@ -292,11 +304,13 @@ class OrdersApi(
             .put("deliveryDays", d.wholesaler?.deliveryDays ?: 6)
             .put("cancelReason", o.cancelReason).put("cancelledAt", o.cancelledAt ?: JSONObject.NULL).put("splitFrom", o.splitFromOrderId)
             .put("undone", o.undoneAt != null).put("money", moneyJson(d))
+            .put("discount", d.items.sumOf { it.item.discount }).put("discountPercent", o.discountPercent).put("held", d.held)
             .put("items", items).put("payments", pays)
             .put("delivery", JSONObject().put("label", delivery.label).put("name", delivery.name).put("mobile", delivery.mobile).put("address", delivery.address))
             .put("canEditPrices", OrderRules.canEditPrices(o)).put("canEditWholesalerPrice", OrderRules.canEditWholesalerPrice(o, d.paidOut))
             .put("canChangeAddress", OrderRules.canChangeAddress(o)).put("canConfirm", OrderRules.canConfirm(o))
-            .put("canShip", OrderRules.canShip(o, d.paidOut)).put("canPayWholesaler", OrderRules.canPayWholesaler(o, d.paidOut))
+            .put("canShip", OrderRules.canShip(o, d.paidOut)).put("canPayWholesaler", OrderRules.canPayWholesaler(o, d.paidOut, d.received))
+            .put("partPayment", o.paymentMode == com.saayu.collection.data.PaymentMode.PART).put("waitsForBalance", OrderRules.waitsForBalance(o, d.received)).put("requiredNow", OrderRules.requiredNow(o))
             .put("canSend", OrderRules.canSendToWholesaler(o, d.received))
             .put("customerMessage", customerMessage).put("wholesalerMessage", wholesalerMessage)
             .put("wholesalerReminder", service.wholesalerReminder(d, sentOn = o.sentToWholesalerAt?.let { day(it) }))

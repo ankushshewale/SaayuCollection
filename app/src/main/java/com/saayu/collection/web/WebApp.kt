@@ -40,6 +40,8 @@ class WebApp(
     private val rev: () -> Long = { WebRev.value },
     private val handlers: List<ApiHandler> = emptyList(),
     val auth: WebAuth = WebAuth(),
+    /** True while a restore is under way: nothing else may change the data. */
+    private val frozen: () -> Boolean = { false },
 ) {
     /** The body size a request may have; only the photo upload is large. */
     fun maxBody(method: String, path: String): Int =
@@ -73,6 +75,9 @@ class WebApp(
         }
         // Using the page counts for the laptop view's idle timer, which starts from the last request.
         if (used) onActivity()
+        if (request.method != "GET" && !path.startsWith("/api/restore") && frozen()) {
+            return HttpResponse.json(409, """{"error":"A restore is under way. Finish or cancel it first."}""")
+        }
         return api(request)
     }
 

@@ -3,6 +3,7 @@ package com.saayu.collection
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.saayu.collection.data.AppDatabase
 import com.saayu.collection.data.BackupManager
 import com.saayu.collection.data.PhotoStore
@@ -15,7 +16,7 @@ import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "saayu.db")
-        .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15)
+        .addMigrations(*AppDatabase.ALL_MIGRATIONS)
         .build()
     val settings = SettingsStore(context)
     val wholesalers = database.wholesalerDao()
@@ -39,9 +40,13 @@ class AppContainer(context: Context) {
 
     val catalogueHandoff = com.saayu.collection.domain.CatalogueHandoff()
     val payments = database.paymentDao()
+    val holds = database.holdDao()
     val photos = PhotoStore(context)
     val videos = VideoStore(context)
     val backup = BackupManager(context, database, settings)
+    val restore = com.saayu.collection.data.RestoreManager(context, database)
+    private val resolver = context.applicationContext.contentResolver
+    fun restoreSource(uri: android.net.Uri) = resolver.openInputStream(uri)
     /** The one place that saves and deletes sarees; the phone screens and the laptop view both use it. */
     val orderService = com.saayu.collection.data.OrderService(database, cart) { settings.ownerMobile.value }
     val composeService = com.saayu.collection.data.ComposeService(database, orderService) { settings.ownerMobile.value }
@@ -72,16 +77,26 @@ class AppContainer(context: Context) {
 class SaayuApp : Application() {
     lateinit var container: AppContainer
         private set
+    /** A failed restore whose previous data could not be put back: the app shows only that. */
+    var restoreBroken = false
+        private set
 
     override fun onCreate() {
         super.onCreate()
         // Android remembers an app's night mode, so a choice saved earlier has to be overridden, not just ignored.
         if (com.saayu.collection.data.Appearance.LIGHT_ONLY) com.saayu.collection.data.Appearance.LIGHT.apply(this)
+        // Before anything opens the database: carry out a prepared restore, or put the previous data back.
+        restoreBroken = com.saayu.collection.data.RestoreStartup.run(this) == com.saayu.collection.data.RestoreStartup.Outcome.BROKEN
         container = AppContainer(this)
         container.settings.appearance.value.apply(this)
+        // Nothing may open or change the data while the previous copy still has to be put back.
+        if (restoreBroken) return
         if (BuildConfig.DEMO) kotlinx.coroutines.runBlocking(Dispatchers.IO) { DemoData.seedIfNeeded(this@SaayuApp, container) }
         DelayedOrderWorker.schedule(this)
         CoroutineScope(Dispatchers.IO).launch {
+            // Settles which suppliers count as old, before anything new is added.
+            container.database.withTransaction { com.saayu.collection.data.SupplierLock.check(container.database) }
+            com.saayu.collection.data.RestoreStartup.finish(this@SaayuApp)
             container.shipping.sweepShares()
             container.shipping.readPending()
         }

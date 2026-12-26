@@ -23,7 +23,7 @@ data class Sensitive(
 object ShareCheck {
     private val GENERIC = setOf("textiles", "textile", "traders", "sarees", "saree", "sari", "silk", "silks", "fashion", "collection", "creation", "creations", "and", "co")
     private const val AMOUNT = """\s*(is\b|[:=\-])?\s*(\u20B9|rs\.?|inr)?\s*\d"""
-    private val COST = Regex("""(?i)\b(wholesale(\s+(price|rate|cost))?|cost price|purchase price|buying price|margin)\b$AMOUNT""")
+    private val COST = Regex("""(?i)\b(wholesale(\s+(price|rate|cost))?|supplier(\s+(price|rate|cost))|cost price|purchase price|buying price|margin)\b$AMOUNT""")
     private val SELLING = Regex("""(?i)\b(selling price|customer'?s? price|customer paid|margin)\b$AMOUNT""")
     private val SUPPLIER_WORD = Regex("""(?i)\b(wholesale|supplier)\b""")
     private val PHONE = Regex("""\+?\d[\d \-]{8,}\d""")
@@ -45,7 +45,7 @@ object ShareCheck {
             fun warn(why: String) = Finding(line, why, false)
             if (audience == Audience.WHOLESALER) {
                 when {
-                    SELLING.containsMatchIn(line) -> block("Selling price or margin. The wholesaler must not see it.")
+                    SELLING.containsMatchIn(line) -> block("Selling price or margin. The supplier must not see it.")
                     Regex("(?i)\\bprofit\\b").containsMatchIn(line) -> warn("Mentions profit.")
                     Regex("(?i)\\bprice\\b").containsMatchIn(line) && amounts(line).any { it in s.sellingPrices && it !in s.wholesalePrices } ->
                         warn("This price matches a selling price.")
@@ -54,9 +54,9 @@ object ShareCheck {
             } else {
                 val numbers = phones(line)
                 when {
-                    fullNames.any { it.containsMatchIn(line) } -> block("Wholesaler\u2019s name.")
-                    numbers.any { it in supplierPhones } -> block("Wholesaler\u2019s number.")
-                    COST.containsMatchIn(line) -> block("Wholesale cost or margin.")
+                    fullNames.any { it.containsMatchIn(line) } -> block("Supplier\u2019s name.")
+                    numbers.any { it in supplierPhones } -> block("Supplier\u2019s number.")
+                    COST.containsMatchIn(line) -> block("Supplier cost or margin.")
                     SUPPLIER_WORD.containsMatchIn(line) || nameParts.any { it.containsMatchIn(line) } -> warn("May refer to your supplier.")
                     numbers.any { it !in ours } -> warn("A phone number that is not yours or the customer\u2019s.")
                     Regex("(?i)\\b(rate|cost|paid)\\b").containsMatchIn(line) && amounts(line).any { it in costs } -> warn("May be your cost.")

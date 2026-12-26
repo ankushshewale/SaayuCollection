@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
             SaayuTheme {
                 // Edge to edge turns off the system's own resizing, so lift everything above the keyboard here.
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+                    if ((application as SaayuApp).restoreBroken) com.saayu.collection.ui.settings.RestoreBrokenScreen() else {
                     AppNav(
                         openOrderId = openOrderId,
                         onOrderOpened = { openOrderId = 0L },
@@ -63,9 +64,12 @@ class MainActivity : ComponentActivity() {
                         onSharedHandled = { shared = null },
                     )
                     com.saayu.collection.ui.sarees.PostedPromptHost()
+                    com.saayu.collection.ui.settings.RestoreReportDialog()
+                    }
                 }
             }
         }
+        if ((application as SaayuApp).restoreBroken) return
         val settings = (application as SaayuApp).container.settings
         if (Build.VERSION.SDK_INT >= 33 && !settings.askedNotificationPermission &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

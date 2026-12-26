@@ -107,7 +107,7 @@ page('parcels', {
     const facts = (p, o) => {
       const paid = (a, c) => `${rupees(a)} of ${rupees(c)} ${a >= c ? '&#10003;' : '&#10007;'}`;
       return `<div class="sfacts"><div class="kv"><span><b>#${o.id} ${esc(o.name)}</b></span><span>${esc(o.items)}</span></div>
-        <div class="kv"><span>Customer paid</span><span>${paid(o.received, o.price)}</span></div><div class="kv"><span>Paid to wholesaler</span><span>${paid(o.paidOut, o.wholesalePrice)}</span></div>
+        <div class="kv"><span>Customer paid</span><span>${paid(o.received, o.price)}</span></div><div class="kv"><span>Paid to supplier</span><span>${paid(o.paidOut, o.wholesalePrice)}</span></div>
         <div class="kv"><span>After confirm</span><span>Shipped &middot; ${esc(p.courier || '-')} ${esc(p.docket || '-')}</span></div></div>`;
     };
 

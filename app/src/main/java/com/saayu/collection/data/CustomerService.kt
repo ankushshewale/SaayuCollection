@@ -44,15 +44,16 @@ class CustomerService(private val db: AppDatabase) {
         val all = db.customerDao().getAll()
         val orderList = orders.getAll()
         val pays = payments.getAll()
-        val received = pays.filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
+        val holds = db.holdDao().getAll()
+        val received = orderList.associate { it.id to OrderRules.received(it, pays, holds) }
         val addressCounts = addresses.getAll().filter { !it.hidden }.groupingBy { it.customerId }.eachCount()
         val now = System.currentTimeMillis()
         val byCustomer = orderList.filter { it.status != OrderStatus.CANCELLED }.groupBy { it.customerId }
         return all.map { cu ->
             val mine = byCustomer[cu.id].orEmpty()
-            val owes = mine.any { OrderRules.state(it, received[it.id] ?: 0, now) == OrderState.BALANCE_DUE }
+            val owes = mine.any { OrderRules.due(it, received[it.id] ?: 0) > 0 }
             CustomerRowData(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes, addressCounts[cu.id] ?: 0,
-                orderList.filter { it.customerId == cu.id }.sumOf { o -> com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN) })
+                orderList.filter { it.customerId == cu.id }.sumOf { o -> com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN, holds) })
         }
     }
 
@@ -60,15 +61,16 @@ class CustomerService(private val db: AppDatabase) {
         val cu = customers.get(id) ?: return null
         val now = System.currentTimeMillis()
         val pays = payments.getAll()
+        val holds = db.holdDao().getAll()
         val sareeMap = db.sareeDao().getAll(0).associateBy { it.id }
         val covers = db.sareePhotoDao().getAll().groupBy { it.sareeId }.mapValues { e -> e.value.minWith(compareBy({ it.sortOrder }, { it.id })).filePath }
         val lines = db.orderItemDao().getAll()
         val colors = db.sareeColorDao().getAll()
         val rows = orders.getAll().filter { it.customerId == id }.sortedWith(compareByDescending<SareeOrder> { it.orderedAt }.thenByDescending { it.id }).map { o ->
-            val r = OrderRules.received(o, pays)
+            val r = OrderRules.received(o, pays, holds)
             val pic = com.saayu.collection.domain.ItemPic.forOrder(o, lines, colors, covers[o.sareeId])
             CustomerOrderRow(o, sareeMap[o.sareeId]?.name ?: "Saree removed", pic.path, r, OrderRules.state(o, r, now),
-                com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN), pic.mainOnly)
+                com.saayu.collection.domain.Money.held(o, pays.filter { it.orderId == o.id }, PaymentDirection.IN, holds), pic.mainOnly)
         }
         return CustomerFull(cu, addresses.listFor(id), rows)
     }

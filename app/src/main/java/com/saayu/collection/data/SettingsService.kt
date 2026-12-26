@@ -1,5 +1,8 @@
 package com.saayu.collection.data
 
+import com.saayu.collection.domain.share.MessageKind
+import com.saayu.collection.domain.share.MessageSamples
+import com.saayu.collection.domain.share.Templates
 import com.saayu.collection.domain.CustomerMessage
 
 data class SettingsView(
@@ -28,9 +31,40 @@ class SettingsService(
     suspend fun saveTerms(text: String) = db.appTextDao().put(AppText(AppText.TERMS, text.trim()))
 
     suspend fun template(): String = CustomerMessage.normalize(db.appTextDao().get(AppText.TEMPLATE)?.value)
-    suspend fun saveTemplate(text: String) = db.appTextDao().put(AppText(AppText.TEMPLATE, text))
+    /** Saves the customer price message; returns why it was not saved, or null. */
+    suspend fun saveTemplate(text: String): String? {
+        com.saayu.collection.domain.share.Templates.problem(text, com.saayu.collection.domain.CustomerMessage.placeholders + "terms")?.let { return it }
+        db.appTextDao().put(AppText(AppText.TEMPLATE, text))
+        return null
+    }
+
+    /** The words of a message as they are now, and whether they were changed. */
+    suspend fun message(kind: MessageKind): Pair<String, Boolean> =
+        db.appTextDao().get(kind.key)?.value?.takeIf { it.isNotBlank() }?.let { it to true } ?: (kind.default to false)
+
+    /** Saves changed words; returns why they were not saved, or null. The app's own words are never stored. */
+    suspend fun saveMessage(kind: MessageKind, text: String): String? {
+        if (text.trim() == kind.default.trim()) { resetMessage(kind); return null }
+        Templates.problem(kind, text)?.let { return it }
+        db.appTextDao().put(AppText(kind.key, text))
+        return null
+    }
+
+    /** Back to the app's message. An empty entry reads as unchanged. */
+    suspend fun resetMessage(kind: MessageKind) {
+        if (db.appTextDao().get(kind.key) != null) db.appTextDao().put(AppText(kind.key, ""))
+    }
+
+    suspend fun previewMessage(kind: MessageKind, text: String): String = MessageSamples.preview(
+        kind, text, db.appTextDao().get(AppText.TERMS)?.value.orEmpty(),
+        com.saayu.collection.domain.CustomerMessage.normalize(db.appTextDao().get(AppText.TEMPLATE)?.value),
+    )
 
     fun setOwnerMobile(v: String) = settings.setOwnerMobile(v.filter { it.isDigit() || it == '+' || it == ' ' }.take(16))
     fun setIncludeVideos(on: Boolean) = settings.setBackupIncludeVideos(on)
     fun backedUp(time: Long) = settings.setLastBackup(time)
+    val reminderDays: Int get() = settings.backupReminderDays.value
+    fun setReminderDays(days: Int) {
+        if (days in com.saayu.collection.domain.BackupReminder.CHOICES) settings.setBackupReminderDays(days)
+    }
 }

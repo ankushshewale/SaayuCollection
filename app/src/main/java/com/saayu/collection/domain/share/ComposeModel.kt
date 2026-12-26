@@ -8,7 +8,7 @@ import com.saayu.collection.domain.Delivery
 enum class Audience(val key: String, val label: String) {
     STATUS("status", "Status"),
     CUSTOMER("customer", "Customer"),
-    WHOLESALER("wholesaler", "Wholesaler"),
+    WHOLESALER("wholesaler", "Supplier"),
 }
 
 /** Every place that writes a message. The wholesaler order kinds share one set of remembered ticks. */
@@ -26,7 +26,12 @@ enum class ComposeKind(val key: String) {
     CANCEL_CUSTOMER("cancelCustomer"),
     CANCEL_WHOLESALER("cancelWholesaler"),
     SHIPPED("shipped"),
-    INVOICE("invoice");
+    INVOICE("invoice"),
+    /** Optional messages, offered only where what they say has really happened. */
+    PAYMENT_RECEIPT("paymentReceipt"),
+    DELIVERED_THANKS("deliveredThanks"),
+    REFUND_CONFIRMATION("refundConfirmation"),
+    ADVANCE_HELD("advanceHeld");
 
     /** Who this message can be for, first the one it opens on. */
     val audiences: List<Audience>
@@ -86,7 +91,15 @@ data class ShareOrder(
     val advance: Int = 0,
     val credit: Int = 0,
     val splitFromId: Long = 0,
+    /** The one payment or refund a receipt or confirmation is about. */
+    val payment: SharePayment? = null,
+    /** What a payment reminder says will happen, true to how far the order has got. */
+    val nextStep: String = com.saayu.collection.domain.OrderRules.NEXT_STEP,
+    /** Already taken off [total]. */
+    val discount: Int = 0,
 )
+
+data class SharePayment(val amount: Int, val method: String, val date: String, val refund: Boolean = false)
 
 data class ShareShipment(val courier: String, val tracking: String, val expected: String)
 
@@ -100,6 +113,8 @@ data class ComposeInput(
     val ownerMobile: String = "",
     val shipment: ShareShipment? = null,
     val invoice: ShareInvoice? = null,
+    /** Changed message words by [MessageKind.key]; a message not here is built by the app. */
+    val custom: Map<String, String> = emptyMap(),
 )
 
 /** The delivery detail ticks, named the same in messages and on cards. */

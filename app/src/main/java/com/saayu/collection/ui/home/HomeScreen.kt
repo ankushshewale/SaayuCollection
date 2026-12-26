@@ -82,7 +82,7 @@ import java.util.Date
 import java.util.Locale
 
 data class HomeState(
-    val wholesalerName: String = "All wholesalers",
+    val wholesalerName: String = "All suppliers",
     val period: HomePeriod = HomePeriod.MONTH,
     val numbers: HomeNumbers = HomeNumbers(),
     val cartCount: Int = 0,
@@ -99,20 +99,20 @@ class HomeViewModel(c: AppContainer) : ViewModel() {
     private val clock = flow { while (true) { emit(System.currentTimeMillis()); kotlinx.coroutines.delay(60_000) } }
 
     private val data = combine(
-        c.orders.observeAll(), c.orderItems.observeAll(), c.payments.observeAll(), c.sarees.observe(0),
-    ) { orders, items, payments, sarees -> Data(orders, items, payments, sarees.associate { it.id to it.wholesalerId }) }
+        c.orders.observeAll(), c.orderItems.observeAll(), combine(c.payments.observeAll(), c.holds.observeAll()) { p, h -> p to h }, c.sarees.observe(0),
+    ) { orders, items, (payments, holds), sarees -> Data(orders, items, payments, sarees.associate { it.id to it.wholesalerId }, holds) }
 
     val state: StateFlow<HomeState> = combine(
         c.settings.currentWholesalerId, c.wholesalers.observeActive(), _period, data,
         combine(clock, c.cart.observe()) { now, cart -> now to cart.sumOf { it.quantity } },
     ) { id, wholesalers, period, d, nowAndCart ->
         HomeState(
-            wholesalerName = wholesalers.firstOrNull { it.id == id }?.name ?: "All wholesalers",
+            wholesalerName = wholesalers.firstOrNull { it.id == id }?.name ?: "All suppliers",
             period = period,
-            numbers = HomeStats.compute(d.orders, d.items, d.payments, d.wholesalerOfSaree, id, period, nowAndCart.first),
+            numbers = HomeStats.compute(d.orders, d.items, d.payments, d.wholesalerOfSaree, id, period, nowAndCart.first, holds = d.holds),
             cartCount = nowAndCart.second,
             loaded = true,
-            money = com.saayu.collection.domain.Money.toSettle(d.orders, d.payments, d.wholesalerOfSaree, id),
+            money = com.saayu.collection.domain.Money.toSettle(d.orders, d.payments, d.wholesalerOfSaree, id, d.holds),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeState())
 
@@ -121,6 +121,7 @@ class HomeViewModel(c: AppContainer) : ViewModel() {
         val items: List<com.saayu.collection.data.OrderItem>,
         val payments: List<com.saayu.collection.data.Payment>,
         val wholesalerOfSaree: Map<Long, Long>,
+        val holds: List<com.saayu.collection.data.AdvanceHold>,
     )
 }
 
@@ -132,6 +133,7 @@ fun HomeScreen(
     onOpenCart: () -> Unit,
     onOpenOrders: (OrderFilter) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenBackup: () -> Unit = {},
     onOpenParcels: () -> Unit = {},
     onOpenAdvances: () -> Unit = {},
     onOpenCredits: () -> Unit = {},
@@ -170,6 +172,8 @@ fun HomeScreen(
             .padding(top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        BackupReminderCard(app.container, onOpenBackup)
+
         Section("Needs attention") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -192,17 +196,30 @@ fun HomeScreen(
         val advances = state.money.advanceTotal
         val credits = state.money.creditTotal
         val old = state.money.toReview.size
-        if (advances > 0 || credits > 0 || old > 0) {
+        if (advances > 0 || credits > 0 || old > 0 || n.toReceive > 0) {
             Section("Money to settle") {
+                if (n.toReceive > 0) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        MoneyHomeRow("To receive from customers", "${n.toReceiveOrders} ${if (n.toReceiveOrders == 1) "order" else "orders"}", n.toReceive) { onOpenOrders(OrderFilter.MONEY_PENDING) }
+                    }
+                }
                 if (advances > 0 || credits > 0) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shape = RoundedCornerShape(16.dp),
                     ) {
-                        MoneyHomeRow("Customer advances", "You are holding customers' money", advances, onOpenAdvances)
+                        // With money held on active orders too, say how much is which.
+                                    val held = state.money.advances
+                                    val (cancelled, live) = held.partition { it.order.status == com.saayu.collection.data.OrderStatus.CANCELLED }
+                                    val split = "${held.size} order${if (held.size == 1) "" else "s"}: ${Pricing.rupees(cancelled.sumOf { it.amount })} cancelled + ${Pricing.rupees(live.sumOf { it.amount })} active"
+                                    MoneyHomeRow("Customer advances", if (live.isEmpty()) "You are holding customers' money" else split, advances, onOpenAdvances)
                         androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        MoneyHomeRow("Wholesaler credits", "Wholesalers are holding your money", credits, onOpenCredits)
+                        MoneyHomeRow("Supplier credits", "Suppliers are holding your money", credits, onOpenCredits)
                     }
                 }
                 if (old > 0) {
@@ -239,6 +256,9 @@ fun HomeScreen(
             ) {
                 Text("Delivered gross profit", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
                 Text(Pricing.rupees(n.deliveredProfit), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                if (n.unpaidOrders > 0) {
+                    Text("+ ${Pricing.rupees(n.unpaidProfit)} on ${n.unpaidOrders} delivered ${if (n.unpaidOrders == 1) "order" else "orders"} not yet paid for", color = Color.White, fontSize = 13.sp)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Orders placed", "${n.ordersPlaced}", Modifier.weight(1f))
@@ -280,6 +300,38 @@ private fun Section(title: String, trailing: @Composable (() -> Unit)? = null, c
             trailing?.invoke()
         }
         content()
+    }
+}
+
+/** Shown when the last backup is too old. "Tomorrow" puts it away for a day; nothing happens by itself. */
+@Composable
+private fun BackupReminderCard(c: AppContainer, onBackUp: () -> Unit) {
+    val last by c.settings.lastBackupAt.collectAsStateWithLifecycle()
+    val days by c.settings.backupReminderDays.collectAsStateWithLifecycle()
+    val snoozed by c.settings.reminderSnoozedUntil.collectAsStateWithLifecycle()
+    val sarees by remember { c.sarees.observe(0) }.collectAsStateWithLifecycle(emptyList())
+    val now = System.currentTimeMillis()
+    if (!com.saayu.collection.domain.BackupReminder.due(now, last, days, sarees.isNotEmpty(), snoozed)) return
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, Plum),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Back up your data", fontWeight = FontWeight.Bold)
+            Text(
+                (if (last == 0L) "Not backed up yet." else "Last backup ${com.saayu.collection.domain.BackupReminder.daysSince(now, last)} days ago.") +
+                    " A file kept only on this phone is lost with the phone.",
+                color = Muted, fontSize = 13.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.saayu.collection.ui.theme.Button(onClick = onBackUp, modifier = Modifier.weight(1f)) { Text("Back up now") }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { c.settings.snoozeBackupReminder(com.saayu.collection.domain.BackupReminder.snooze(System.currentTimeMillis())) },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Tomorrow") }
+            }
+        }
     }
 }
 

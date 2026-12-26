@@ -35,12 +35,12 @@ fun ReactivateSheet(id: Long, name: String, onDismiss: () -> Unit) {
         scope.launch {
             when (val r = container.wholesalerService.reactivate(id, rename)) {
                 is WholesalerResult.Saved -> {
-                    Toast.makeText(context, "Wholesaler reactivated", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Supplier reactivated", Toast.LENGTH_SHORT).show()
                     onDismiss()
                 }
                 is WholesalerResult.NameTaken -> {
                     takenBy = r.name
-                    error = "A wholesaler called ${r.name} already exists"
+                    error = "A supplier called ${r.name} already exists"
                 }
                 is WholesalerResult.Invalid -> {
                     error = r.message
@@ -66,7 +66,7 @@ fun ReactivateSheet(id: Long, name: String, onDismiss: () -> Unit) {
     } else {
         FormSheet("Another $takenBy is active", "Rename and reactivate", onButton = { go(newName) }, onDismiss = onDismiss, enabled = !busy) {
             androidx.compose.material3.Text("Give the one coming back a different name. The two are not merged.")
-            Field("Wholesaler name", newName, { newName = it; error = "" })
+            Field("Supplier name", newName, { newName = it; error = "" })
             if (error.isNotEmpty()) androidx.compose.material3.Text(error, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
         }
     }

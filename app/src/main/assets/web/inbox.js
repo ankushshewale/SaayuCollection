@@ -74,7 +74,7 @@ async function inboxDraft(el, id) {
       ${added && !d.sareeId ? '<div class="banner">The saree made from this draft was deleted.</div>' : ''}
       ${d.missingCount ? `<div class="banner">${d.missingCount} shared file(s) could not be saved on the phone.</div>` : ''}
       ${d.sameName ? '<div class="banner">Another saree or draft has this name.</div>' : ''}
-      ${d.sameCode ? '<div class="banner">Another saree or draft of this wholesaler has this code.</div>' : ''}
+      ${d.sameCode ? '<div class="banner">Another saree or draft of this supplier has this code.</div>' : ''}
       ${error ? `<div class="banner" role="alert" style="background:var(--bad-soft);color:var(--bad)">${esc(error)}</div>` : ''}
       <div class="two"><div class="stack">
         <section class="card"><h2 class="h3">Supplier's messages, as received</h2>${d.messages.map(m => `<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px"><div style="flex:1;white-space:pre-wrap;word-break:break-word;background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:14px;line-height:1.55">${esc(m.text)}</div>${added ? '' : `<button class="btnq" data-del="${m.id}" aria-label="Remove message">&times;</button>`}</div>`).join('') || '<p class="mut" style="margin:0">No messages.</p>'}</section>
@@ -86,11 +86,11 @@ async function inboxDraft(el, id) {
         ${!added && d.videos.length ? `<section class="card"><h2 class="h3">Videos (${d.videos.length})</h2><div style="display:flex;gap:16px;flex-wrap:wrap">${d.videos.map((v, i) => `<div style="width:200px"><div style="position:relative"><video controls preload="none" src="/video?p=${encodeURIComponent(v.path)}"${v.thumbPath ? ` poster="/video-thumb?p=${encodeURIComponent(v.thumbPath)}"` : ''} style="width:100%;height:260px;border-radius:12px;background:#000"></video><button class="xbtn" data-del="${v.id}" aria-label="Remove ${videoName(i, d.videos.length)}">&times;</button></div>
             <div class="mut" style="font-size:12px;margin-top:4px">${videoName(i, d.videos.length)} &middot; ${fmtDur(v.durationMs)}</div></div>`).join('')}</div></section>` : ''}
         <section class="card"><h2 class="h3">Details</h2>
-          <label class="lbl" for="iWh">Wholesaler</label><select class="inp" id="iWh"${off}><option value="0">Choose a wholesaler</option>${whs.map(w => `<option value="${w.id}"${w.id === f.wholesalerId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
+          <label class="lbl" for="iWh">Supplier</label><select class="inp" id="iWh"${off}><option value="0">Choose a supplier</option>${whs.map(w => `<option value="${w.id}"${w.id === f.wholesalerId ? ' selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
           <div style="display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:14px;margin-top:14px"><div><label class="lbl" for="iName">Saree name</label><input class="inp" id="iName" value="${esc(f.name)}"${off}></div><div><label class="lbl" for="iCode">Code</label><input class="inp" id="iCode" value="${esc(f.code)}"${off}></div></div>
           <label class="lbl" for="iNotes" style="margin-top:14px">Details for customers</label><textarea class="inp" id="iNotes" rows="7" placeholder="Fabric, work, blouse. Shown to customers, so leave out the supplier's own terms."${off}>${esc(f.notes)}</textarea></section>
         <section class="card"><h2 class="h3">Price</h2><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
-          <div><label class="lbl" for="iPrice">Wholesale &#8377;</label><input class="inp" id="iPrice" inputmode="numeric" value="${esc(f.price)}"${off}></div>
+          <div><label class="lbl" for="iPrice">Supplier cost &#8377;</label><input class="inp" id="iPrice" inputmode="numeric" value="${esc(f.price)}"${off}></div>
           <div><label class="lbl" for="iMargin">Margin &#8377;</label><input class="inp" id="iMargin" inputmode="numeric" value="${esc(f.margin)}"${off}></div>
           <div><label class="lbl" for="iSell">Selling &#8377;</label><input class="inp" id="iSell" inputmode="numeric" value="${selling()}"${off}></div></div></section></div></div>`;
     bind();
@@ -134,7 +134,7 @@ async function inboxDraft(el, id) {
     if (working) return false;
     working = true; error = '';
     try {
-      if (f.margin === '' && el.querySelector('#iSell').value !== '') throw new Error('The selling price needs a wholesale price, and cannot be below it.');
+      if (f.margin === '' && el.querySelector('#iSell').value !== '') throw new Error('The selling price needs a supplier cost, and cannot be below it.');
       take(await api('/api/inbox/' + id, { method: 'PUT', json: body() })); draw(); return true;
     } catch (e) { await fail(e); return false; }
     finally { working = false; }
@@ -149,7 +149,7 @@ async function inboxDraft(el, id) {
 
   async function convert() {
     // A margin cleared on purpose stays blank and is asked for, instead of being filled in again by a save.
-    if (f.wholesalerId && f.margin === '') return fail(new Error('Enter the margin. Use 0 to sell at the wholesale price.'));
+    if (f.wholesalerId && f.margin === '') return fail(new Error('Enter the margin. Use 0 to sell at the supplier cost.'));
     const btn = document.getElementById('iAdd'); btn.disabled = true;
     // A default margin that is only on screen has to be saved before it can be used.
     if ((dirty || (f.marginIsDefault && f.margin !== '')) && !await save()) return;

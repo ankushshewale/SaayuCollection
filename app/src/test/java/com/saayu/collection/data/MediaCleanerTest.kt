@@ -231,7 +231,7 @@ class MediaCleanerTest {
         ZipFile(after).use { zip -> assertTrue(zip.entries().asSequence().none { it.name.contains(MediaCleaner.TRASH) || it.name == orphan }) }
 
         // The older backup still has both photos; restoring it leaves Trash as it was.
-        assertNull(manager.restoreFile(before))
+        restoreNow(context, db) { before.inputStream() }
         db = openDb()
         assertFalse(File(root, MediaCleaner.RESTORE_MARKER).exists())
         assertTrue(exists(orphan) && trashed(orphan) && trashed(gone))

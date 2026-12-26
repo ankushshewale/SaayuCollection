@@ -73,7 +73,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private fun title(part: Part) = when (part) {
-    Part.WHOLESALER -> "Wholesaler"
+    Part.WHOLESALER -> "Supplier"
     Part.TYPE -> "Type"
     Part.COLOR -> "Color"
     Part.PRICE -> "Price"
@@ -185,7 +185,7 @@ fun CatalogueFilterSheet(
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 when (part) {
                     Part.WHOLESALER -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Choice("All wholesalers", filters.wholesalerId == 0L) { onChange(filters.copy(wholesalerId = 0)) }
+                        Choice("All suppliers", filters.wholesalerId == 0L) { onChange(filters.copy(wholesalerId = 0)) }
                         wholesalers.forEach { w ->
                             Choice("${w.name} ${others.count { it.saree.wholesalerId == w.id }}", filters.wholesalerId == w.id) {
                                 onChange(filters.copy(wholesalerId = w.id))

@@ -15,6 +15,9 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+/** Robolectric: the list at the end of a backup is written with Android's JSON classes. */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34], application = android.app.Application::class)
 class BackupZipTest {
     @get:Rule val tmp = TemporaryFolder()
 

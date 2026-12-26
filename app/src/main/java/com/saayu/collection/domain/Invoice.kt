@@ -23,8 +23,11 @@ data class InvoiceData(
     val customerAddress: String,
     val lines: List<InvoiceLine>,
     val payments: List<InvoicePayment>,
+    /** Taken off the whole order; 0 shows no discount lines at all. */
+    val discount: Int = 0,
 ) {
-    val total: Int get() = lines.sumOf { it.total }
+    val subtotal: Int get() = lines.sumOf { it.total }
+    val total: Int get() = subtotal - discount
     val paid: Int get() = payments.sumOf { it.amount }
     val balance: Int get() = (total - paid).coerceAtLeast(0)
 }

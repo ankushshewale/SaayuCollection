@@ -50,7 +50,7 @@ class MigrationAndBackupTest {
     }
 
     private fun openApp(): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, BackupManager.DB_NAME)
-        .addMigrations(AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, AppDatabase.MIGRATION_13_14, AppDatabase.MIGRATION_14_15).allowMainThreadQueries().build().also { db = it }
+        .addMigrations(*AppDatabase.ALL_MIGRATIONS).allowMainThreadQueries().build().also { db = it }
 
     @Test fun version11DataSurvivesAndTheInboxWorks() = runBlocking {
         createVersion11(context.getDatabasePath(BackupManager.DB_NAME))
@@ -69,7 +69,7 @@ class MigrationAndBackupTest {
         val zip = File(context.cacheDir, "old.zip")
         zip.outputStream().use { BackupZip.write(it, old, oldPhotos) }
 
-        assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(zip))
+        restoreNow(context, openApp()) { zip.inputStream() }
         val after = openApp()
         assertEquals("Old saree", after.sareeDao().get(7)?.name)
         assertEquals(0, after.inboxDao().drafts().size)
@@ -100,11 +100,19 @@ class MigrationAndBackupTest {
         createVersion(12, old)
         val zip = File(context.cacheDir, "old12.zip")
         zip.outputStream().use { BackupZip.write(it, old, File(context.cacheDir, "old12/photos").apply { mkdirs() }) }
-        val stray = File(context.filesDir, "parcels/stray.jpg").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
+        // A parcel newer than the backup, with its photo, and a file nothing names.
+        val newer = File(context.filesDir, "parcels/newer.jpg").apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
+        val stray = File(context.filesDir, "parcels/stray.jpg").apply { writeBytes(byteArrayOf(2)) }
+        val now = openApp()
+        val parcel = now.shippingDao().insert(Parcel(docket = "0099999999"))
+        now.shippingDao().insert(ParcelPhoto(parcelId = parcel, filePath = "parcels/newer.jpg", hash = "n"))
 
-        assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(zip))
+        restoreNow(context, now) { zip.inputStream() }
         assertEquals("Old saree", openApp().sareeDao().get(7)?.name)
-        assertTrue(!stray.exists())
+        // The newer parcel and its photo are gone (they are in the safety backup); the unused file stays on the phone.
+        assertEquals(0, openApp().shippingDao().parcels().size)
+        assertTrue(!newer.exists())
+        assertTrue(stray.exists())
     }
 
     /** A version 13 file with one cancelled order, its item and a payment. */
@@ -154,7 +162,7 @@ class MigrationAndBackupTest {
         createVersion13WithACancelledOrder(old)
         val zip = File(context.cacheDir, "old13.zip")
         zip.outputStream().use { BackupZip.write(it, old, File(context.cacheDir, "old13/photos").apply { mkdirs() }) }
-        assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(zip))
+        restoreNow(context, openApp()) { zip.inputStream() }
         val restored = openApp()
         assertNull(restored.orderDao().get(3)?.archivedAt)
         restored.orderDao().update(restored.orderDao().get(3)!!.copy(archivedAt = 5L))
@@ -162,7 +170,7 @@ class MigrationAndBackupTest {
 
         val newer = File(context.cacheDir, "new14.zip")
         newer.outputStream().use { BackupZip.write(it, context.getDatabasePath(BackupManager.DB_NAME), File(context.cacheDir, "old13/photos")) }
-        assertNull(BackupManager(context, openApp(), SettingsStore(context)).restoreFile(newer))
+        restoreNow(context, openApp()) { newer.inputStream() }
         assertEquals(5L, openApp().orderDao().get(3)?.archivedAt)
     }
 
@@ -177,7 +185,7 @@ class MigrationAndBackupTest {
         assertNull(manager.backupToFile(zip))
         photo.delete()
 
-        assertNull(manager.restoreFile(zip))
+        restoreNow(context, first) { zip.inputStream() }
         val after = openApp()
         assertEquals("0012345678", after.shippingDao().parcel(id)?.docket)
         assertEquals(path, after.shippingDao().photosOf(id).single().filePath)
@@ -195,7 +203,7 @@ class MigrationAndBackupTest {
         assertNull(manager.backupToFile(zip))
         photo.delete()
 
-        assertNull(manager.restoreFile(zip))
+        restoreNow(context, first) { zip.inputStream() }
         val after = openApp()
         assertEquals("Kept", after.inboxDao().draft(id)?.name)
         assertEquals("Red", after.inboxDao().items(id).single().label)
@@ -216,7 +224,7 @@ class MigrationAndBackupTest {
         assertNull(manager.backupToFile(zip))
         photo.delete()
 
-        assertNull(manager.restoreFile(zip))
+        restoreNow(context, first) { zip.inputStream() }
         val after = openApp()
         val draft = after.inboxDao().draft(id)!!
         assertEquals(AddedPhotos(path, 1, false), AddedPhotos.of(draft.sareeId, after.sareePhotoDao().get(saree)))
@@ -251,5 +259,38 @@ class MigrationAndBackupTest {
         assertEquals(listOf(3L), money.toReview.map { it.id })
         db.close()
         assertEquals(before, counts(file))
+    }
+
+    @Test fun aVersion15OrderKeepsItsTotalAndArrivesWithNoDiscountOrHeldMoney() = runBlocking {
+        val file = context.getDatabasePath(BackupManager.DB_NAME)
+        createVersion(15, file)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            fun insert(table: String, vararg given: Pair<String, Any>) {
+                val values = android.content.ContentValues()
+                sql.rawQuery("PRAGMA table_info(`$table`)", null).use { c ->
+                    while (c.moveToNext()) if (c.getInt(3) == 1 && c.getInt(5) == 0) {
+                        if (c.getString(2) == "INTEGER") values.put(c.getString(1), 0) else values.put(c.getString(1), "")
+                    }
+                }
+                given.forEach { (k, v) -> if (v is Int) values.put(k, v) else values.put(k, v.toString()) }
+                sql.insertOrThrow(table, null, values)
+            }
+            insert("customer", "id" to 1, "name" to "Demo Customer")
+            insert("orders", "id" to 3, "customerId" to 1, "sareeId" to 7, "status" to "CONFIRMED", "sellingPrice" to 1998)
+            insert("order_item", "orderId" to 3, "sareeId" to 7, "quantity" to 2, "unitPrice" to 999, "unitWholesalePrice" to 799)
+            insert("payment", "orderId" to 3, "direction" to "IN", "kind" to "CASH", "amount" to 1998, "method" to "UPI")
+        }
+        val before = counts(file)
+        val db = openApp()
+        val service = OrderService(db, CartStore(db.cartDao(), db.sareeDao()))
+        val full = service.full(3)!!
+        assertEquals(1998, full.order.sellingPrice)
+        assertEquals(0, full.order.discountPercent)
+        assertEquals(0, full.items.single().item.discount)
+        assertEquals(0, full.held)
+        assertEquals(0, service.money.overpaid(3))
+        assertEquals(1998, service.money.applied(3))
+        db.close()
+        assertEquals(before, counts(file).filterKeys { it != "advance_hold" })
     }
 }

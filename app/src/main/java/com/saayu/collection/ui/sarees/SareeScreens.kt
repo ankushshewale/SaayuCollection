@@ -336,7 +336,7 @@ fun SareesScreen(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            if (total == 0) "No sarees yet. Tap + and paste the wholesaler's WhatsApp message."
+                            if (total == 0) "No sarees yet. Tap + and paste the supplier's WhatsApp message."
                             else "No sarees match these filters.",
                             color = Muted,
                         )
@@ -611,7 +611,7 @@ fun PasteMessageScreen(onBack: () -> Unit, onContinue: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.ContentPaste, contentDescription = null, tint = Plum)
-                Text("Paste the wholesaler's WhatsApp message", fontWeight = FontWeight.SemiBold)
+                Text("Paste the supplier's WhatsApp message", fontWeight = FontWeight.SemiBold)
             }
             Text(
                 "Long press the message in WhatsApp, copy it, then paste it here. The app reads the code, name and price.",
@@ -624,7 +624,9 @@ fun PasteMessageScreen(onBack: () -> Unit, onContinue: () -> Unit) {
 }
 
 @Composable
-fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
+fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit, onCopy: (() -> Unit)? = null) {
+    // Kept with the form: whether this saree may change supplier.
+
     val vm = appViewModel(key = "saree-form-$sareeId") { AddSareeViewModel(it, sareeId) }
     val form by vm.form.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
@@ -709,8 +711,14 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
                 onAddByName = { n, p -> vm.addColorByName(n, p) },
                 onRemove = vm::removeColor,
             )
-            if (wholesalers.size > 1) {
-                Text("Wholesaler", fontWeight = FontWeight.SemiBold)
+            val lockedTo by vm.lockedTo.collectAsStateWithLifecycle()
+            if (lockedTo != null) {
+                Text("Supplier", fontWeight = FontWeight.SemiBold)
+                Text("$lockedTo \u00B7 Locked", fontWeight = FontWeight.SemiBold)
+                Text("This saree has orders, so its supplier cannot be changed.", color = Muted, fontSize = 13.sp)
+                if (onCopy != null) androidx.compose.material3.TextButton(onClick = onCopy) { Text("Copy to another supplier") }
+            } else if (wholesalers.size > 1) {
+                Text("Supplier", fontWeight = FontWeight.SemiBold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     lazyItems(wholesalers) { w ->
                         FilterChip(
@@ -725,7 +733,7 @@ fun AddSareeScreen(sareeId: Long, onBack: () -> Unit, onSaved: (Long) -> Unit) {
             Field("Product code", form.code, { v -> vm.change { it.copy(code = v) } })
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field(
-                    "Wholesale price",
+                    "Supplier cost",
                     form.price,
                     { v -> vm.change { it.copy(price = digitsOnly(v)) } },
                     modifier = Modifier.weight(1f),
@@ -884,7 +892,7 @@ fun SareeDetailScreen(sareeId: Long, onBack: () -> Unit, onEdit: (Long) -> Unit,
         ) {
             if (archived == true) {
                 Text(
-                    "${wholesalerName.ifBlank { "This wholesaler" }} is archived, so this saree cannot be shared or sold. Reactivate the wholesaler to offer it again.",
+                    "${wholesalerName.ifBlank { "This supplier" }} is archived, so this saree cannot be shared or sold. Reactivate the supplier to offer it again.",
                     color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
                 )
             }

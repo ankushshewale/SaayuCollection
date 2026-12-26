@@ -468,7 +468,7 @@ private fun OrderBlock(vm: ParcelsViewModel, board: ShippingBoard, p: PendingPar
     var all by remember(id) { mutableStateOf(false) }
     val matched = p.candidates.mapNotNull { c -> board.order(c.orderId)?.let { it to c.why } }
     Text("Ready-to-ship orders", color = Plum, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-    if (matched.size > 1) Message("warn", "${matched.size} orders match. Check the saree and colour with the wholesaler; none is preselected.")
+    if (matched.size > 1) Message("warn", "${matched.size} orders match. Check the saree and colour with the supplier; none is preselected.")
     // Choosing replaces the choice; more than one order only through "in this one parcel" below.
     matched.forEach { (o, why) -> Candidate(o, o.id in picks, why, true) { vm.pick(id, listOf(o.id)) } }
     val together = matched.map { it.first }
@@ -521,9 +521,9 @@ private fun Facts(board: ShippingBoard, p: PendingParcel, picks: List<Long>) {
                     Text("${o.address} \u00B7 ${o.mobile}", color = Muted, fontSize = 12.sp)
                 }
             }
-            Line("Wholesaler", o.wholesalerName)
+            Line("Supplier", o.wholesalerName)
             Line("Customer paid", "${Pricing.rupees(o.received)} of ${Pricing.rupees(o.price)}")
-            Line("Paid to wholesaler", "${Pricing.rupees(o.paidOut)} of ${Pricing.rupees(o.wholesalePrice)}")
+            Line("Paid to supplier", "${Pricing.rupees(o.paidOut)} of ${Pricing.rupees(o.wholesalePrice)}")
             Line("Now", "Paid, waiting to ship")
             Line("After confirm", "Shipped \u00B7 ${p.parcel.courier.ifEmpty { "-" }} ${p.parcel.docket.ifEmpty { "-" }}")
         }

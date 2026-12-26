@@ -65,6 +65,20 @@ class WholesalersApiTest {
         assertEquals(404, call("PUT", "/api/wholesalers/999", """{"name":"X"}""").status)
     }
 
+    @Test fun deletingHasItsOwnRouteAndDeleteStillOnlyArchives() {
+        val used = create(); val spare = create("Spare")
+        assertEquals("eligible", obj(call("GET", "/api/wholesalers/$spare/delete-check")).getString("result"))
+        assertEquals(true, obj(call("POST", "/api/wholesalers/$spare/delete-permanently")).getBoolean("deleted"))
+        assertEquals("gone", obj(call("POST", "/api/wholesalers/$spare/delete-permanently")).getString("result"))
+        assertEquals("only", obj(call("GET", "/api/wholesalers/$used/delete-check")).getString("result"))
+        sentOrder(used, 500)
+        val refused = obj(call("POST", "/api/wholesalers/$used/delete-permanently"))
+        assertEquals("linked", refused.getString("result"))
+        assertEquals(false, refused.getBoolean("deleted"))
+        assertEquals(200, call("DELETE", "/api/wholesalers/$used").status)
+        assertEquals("linked", obj(call("GET", "/api/wholesalers/$used/delete-check")).getString("result"))
+    }
+
     @Test fun owedCountsOnlySentOrdersAndSkipsCancelledOnes() {
         val w = create(); val other = create("Rani")
         sentOrder(w, 500)

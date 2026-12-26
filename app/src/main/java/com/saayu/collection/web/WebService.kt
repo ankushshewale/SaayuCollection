@@ -81,12 +81,13 @@ class WebService : Service() {
                 ShippingApi(container.shipping, container.database.shippingDao(), container.database.inboxDao(), LogoStamp(applicationContext)),
                 WholesalersApi(container.wholesalerService) { id -> if (container.settings.currentWholesalerId.value == id) container.settings.setCurrentWholesaler(0L) },
                 HomeApi(container.homeService),
-                SettingsApi(container.settingsService, container.backup, cacheDir) {
+                SettingsApi(container.settingsService, container.backup, cacheDir, container.restore, { com.saayu.collection.ui.settings.notifyRestoreWaiting(applicationContext) }) {
                     // Give the answer time to reach the page, then start the app again on the restored data.
-                    CoroutineScope(Dispatchers.Default).launch { delay(1200); container.settings.setCurrentWholesaler(0L); com.saayu.collection.ui.settings.restartApp(applicationContext) }
+                    CoroutineScope(Dispatchers.Default).launch { delay(1200); com.saayu.collection.ui.settings.restartApp(applicationContext) }
                 },
             ),
             auth = auth,
+            frozen = { container.restore.frozen },
         )
         // No certificate, no server: there is no unencrypted way in.
         val http = runCatching {

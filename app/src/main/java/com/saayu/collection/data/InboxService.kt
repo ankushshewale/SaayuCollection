@@ -193,8 +193,9 @@ class InboxService(
     suspend fun saveFields(id: Long, f: InboxFields, expectedRev: Int?, review: Boolean): InboxResult = guarded {
         db.withTransaction {
             val d = editable(id, expectedRev)
+            if (f.wholesalerId != 0L && f.wholesalerId != d.wholesalerId && db.wholesalerDao().get(f.wholesalerId) == null) refuse("Choose a supplier")
             if (f.wholesalePrice != null && f.wholesalePrice < 0) refuse("The price cannot be negative")
-            if (f.margin != null && f.margin < 0) refuse("The selling price cannot be below the wholesale price")
+            if (f.margin != null && f.margin < 0) refuse("The selling price cannot be below the supplier cost")
             val items = inbox.items(id)
             val labelled = items.map { if (it.type == InboxItemType.PHOTO && it.id in f.labels) it.copy(label = f.labels.getValue(it.id).trim()) else it }
             val used = labelled.map { it.label.lowercase() }.filter { it.isNotEmpty() }
@@ -294,9 +295,9 @@ class InboxService(
                 if (d.rev != expectedRev) return@withTransaction InboxResult.Conflict
                 if (d.state != InboxState.READY) refuse("Mark the draft Ready first")
                 val wholesaler = db.wholesalerDao().get(d.wholesalerId)
-                if (wholesaler == null || wholesaler.isArchived) refuse("Choose a wholesaler")
+                if (wholesaler == null || wholesaler.isArchived) refuse("Choose a supplier")
                 if (d.name.isBlank()) refuse("Enter the saree name")
-                val price = d.wholesalePrice?.takeIf { it > 0 } ?: refuse("Enter the wholesale price")
+                val price = d.wholesalePrice?.takeIf { it > 0 } ?: refuse("Enter the supplier cost")
                 val margin = d.margin ?: refuse("Enter the selling price")
                 if (db.sareeDao().countSameName(d.name) > 0) refuse("A saree named ${d.name} already exists. Use a different name.")
                 val pictures = inbox.items(id).filter { it.type == InboxItemType.PHOTO }

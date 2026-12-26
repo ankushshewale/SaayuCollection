@@ -36,18 +36,18 @@ class CustomersViewModel(c: AppContainer) : ViewModel() {
     fun setFilter(f: CustomerFilter) { _filter.value = f }
 
     private val rows: StateFlow<List<CustomerRow>> = combine(
-        c.customers.observeAll(), c.orders.observeAll(), c.payments.observeAll(), c.addresses.observeAll(),
-    ) { customers, orders, payments, addresses ->
+        c.customers.observeAll(), c.orders.observeAll(), combine(c.payments.observeAll(), c.holds.observeAll()) { p, h -> p to h }, c.addresses.observeAll(),
+    ) { customers, orders, (payments, holds), addresses ->
         val addressCounts = addresses.filter { !it.hidden }.groupingBy { it.customerId }.eachCount()
         val now = System.currentTimeMillis()
-        val received = payments.filter { it.direction == PaymentDirection.IN }.groupBy { it.orderId }.mapValues { e -> e.value.sumOf { it.amount } }
+        val received = orders.associate { it.id to OrderRules.received(it, payments, holds) }
         customers.map { cu ->
             val mine = orders.filter { it.customerId == cu.id && it.status != OrderStatus.CANCELLED }
             val owes = mine.any {
-                OrderRules.state(it, received[it.id] ?: 0, now) == OrderState.BALANCE_DUE
+                OrderRules.due(it, received[it.id] ?: 0) > 0
             }
             CustomerRow(cu, mine.size, mine.maxOfOrNull { it.orderedAt }, owes, addressCounts[cu.id] ?: 0,
-                orders.filter { it.customerId == cu.id }.sumOf { o -> com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.IN) })
+                orders.filter { it.customerId == cu.id }.sumOf { o -> com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, PaymentDirection.IN, holds) })
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -92,18 +92,19 @@ class CustomerDetailViewModel(c: AppContainer, id: Long) : ViewModel() {
 
     private val base: kotlinx.coroutines.flow.Flow<CustomerDetail?> = combine(
         c.customers.observe(id), c.orders.observeAll(), c.sarees.observe(0), c.sareePhotos.observeAll(),
-        combine(c.payments.observeAll(), c.orderItems.observeAll(), c.sareeColors.observeAll()) { p, i, colors -> Triple(p, i, colors) },
-    ) { customer, orders, sarees, photos, (payments, items, colors) ->
+        combine(combine(c.payments.observeAll(), c.holds.observeAll()) { p, h -> p to h }, c.orderItems.observeAll(), c.sareeColors.observeAll()) { p, i, colors -> Triple(p, i, colors) },
+    ) { customer, orders, sarees, photos, (money, items, colors) ->
+        val (payments, holds) = money
         if (customer == null) return@combine null
         val now = System.currentTimeMillis()
         val covers = photos.groupBy { it.sareeId }.mapValues { it.value.first().filePath }
         val rows = orders.filter { it.customerId == id }.map { o ->
-            val r = OrderRules.received(o, payments)
+            val r = OrderRules.received(o, payments, holds)
             val pic = com.saayu.collection.domain.ItemPic.forOrder(o, items, colors, covers[o.sareeId])
             OrderRow(o, customer, sarees.firstOrNull { it.id == o.sareeId }, pic.path, r, OrderRules.state(o, r, now), mainOnly = pic.mainOnly,
-                advance = com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, com.saayu.collection.data.PaymentDirection.IN))
+                advance = com.saayu.collection.domain.Money.held(o, payments.filter { it.orderId == o.id }, com.saayu.collection.data.PaymentDirection.IN, holds))
         }
-        val held = rows.map { it.order to com.saayu.collection.domain.Money.held(it.order, payments.filter { p -> p.orderId == it.order.id }, com.saayu.collection.data.PaymentDirection.IN) }.filter { it.second > 0 }
+        val held = rows.map { it.order to com.saayu.collection.domain.Money.held(it.order, payments.filter { p -> p.orderId == it.order.id }, com.saayu.collection.data.PaymentDirection.IN, holds) }.filter { it.second > 0 }
         CustomerDetail(
             customer, rows, rows.filter { it.order.status != OrderStatus.CANCELLED }.sumOf { it.order.sellingPrice },
             advance = held.sumOf { it.second }, advanceOrders = held.map { it.first.id },

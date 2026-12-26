@@ -127,7 +127,7 @@ fun CancelSheet(items: List<OrderItemRow>, paid: Int, paidOut: Int, onDismiss: (
         items.forEach { r -> SareeLine(r.cover, r.mainOnly, r.saree?.name ?: "Saree removed", colorTimes(r.item.colorName, r.item.quantity)) }
         ReasonChoices(reason, { reason = it }, note, { note = it })
         if (paid > 0) Text("${Pricing.rupees(paid)} from the customer stays as their advance.", fontSize = 14.sp)
-        if (paidOut > 0) Text("${Pricing.rupees(paidOut)} you paid stays as credit with the wholesaler.", fontSize = 14.sp)
+        if (paidOut > 0) Text("${Pricing.rupees(paidOut)} you paid stays as credit with the supplier.", fontSize = 14.sp)
         Text("No money is received or paid.", color = Muted, fontSize = 13.sp)
     }
 }
@@ -191,7 +191,7 @@ fun OutOfStockSheet(
             if (now.whole) {
                 Text("Every saree is chosen, so the whole order is cancelled.")
                 if (now.paid > 0) AmountRow("Customer advance", Pricing.rupees(now.paid))
-                if (now.paidOut > 0) AmountRow("Wholesaler credit", Pricing.rupees(now.paidOut))
+                if (now.paidOut > 0) AmountRow("Supplier credit", Pricing.rupees(now.paidOut))
             } else {
                 if (!now.customer.fixed) {
                     Text("Only part is paid. How much of the customer's money goes with these sarees? ${Pricing.rupees(now.customer.min)} to ${Pricing.rupees(now.customer.max)}.", fontSize = 14.sp)
@@ -199,7 +199,7 @@ fun OutOfStockSheet(
                 }
                 if (!now.wholesaler.fixed) {
                     Text("How much of your payment goes with them? ${Pricing.rupees(now.wholesaler.min)} to ${Pricing.rupees(now.wholesaler.max)}.", fontSize = 14.sp)
-                    Field("Wholesaler money", wholesaler, { wholesaler = digitsOnly(it).take(7) }, keyboardType = KeyboardType.Number, prefix = "\u20B9")
+                    Field("Supplier money", wholesaler, { wholesaler = digitsOnly(it).take(7) }, keyboardType = KeyboardType.Number, prefix = "\u20B9")
                 }
                 MoneyCard {
                     Text("Stays on this order", fontWeight = FontWeight.Bold)
@@ -213,7 +213,7 @@ fun OutOfStockSheet(
                     AmountRow("Sells for", Pricing.rupees(now.removedSelling))
                     AmountRow("Costs", Pricing.rupees(now.removedCost))
                     if (c != null) AmountRow("Customer advance", Pricing.rupees(c))
-                    if (w != null) AmountRow("Wholesaler credit", Pricing.rupees(w))
+                    if (w != null) AmountRow("Supplier credit", Pricing.rupees(w))
                 }
             }
             Text("No money is received or paid.", color = Muted, fontSize = 13.sp)
@@ -242,6 +242,7 @@ private fun LinkRow(orderId: Long, title: String, sub: String, onClick: () -> Un
 fun OrderMoneySection(
     order: SareeOrder, m: com.saayu.collection.data.OrderMoney, customerName: String, wholesalerName: String,
     onOpenOrder: (Long) -> Unit, onReview: () -> Unit, onRefundCustomer: () -> Unit, onRefundWholesaler: () -> Unit,
+    onConfirmHeld: () -> Unit,
     onTellCustomer: () -> Unit, onTellWholesaler: () -> Unit, onUndo: () -> Unit,
 ) {
     m.parts.forEach { part ->
@@ -269,19 +270,37 @@ fun OrderMoneySection(
             AmountRow("Customer advance", Pricing.rupees(m.advance), strong = true)
             Text("You are holding this for $customerName. It can be used on their next order.", color = Muted, fontSize = 13.sp)
             OutlinedButton(onClick = onRefundCustomer) { Text("Refund customer") }
+            if (order.status != com.saayu.collection.data.OrderStatus.CANCELLED) {
+                androidx.compose.material3.TextButton(onClick = onConfirmHeld) { Text("Send advance confirmation") }
+                m.holds.forEach { h ->
+                    Text(
+                        listOfNotNull(
+                            when (h.kind) {
+                                com.saayu.collection.data.HoldKind.KEPT -> "Kept as advance, agreed"
+                                com.saayu.collection.data.HoldKind.REAPPLIED -> "Reapplied to this order, agreed"
+                                com.saayu.collection.data.HoldKind.USED -> "Used on another order"
+                                com.saayu.collection.data.HoldKind.REFUNDED -> "Refunded from the advance"
+                            },
+                            formatDay(h.at), Pricing.rupees(h.amount),
+                            if (h.kind == com.saayu.collection.data.HoldKind.REAPPLIED) "total ${Pricing.rupees(h.oldTotal)} \u2192 ${Pricing.rupees(h.newTotal)}" else null,
+                        ).joinToString(" \u00B7 "),
+                        color = Muted, fontSize = 12.sp,
+                    )
+                }
+            }
         }
     }
     if (m.credit > 0) {
         MoneyCard {
-            AmountRow("Wholesaler credit", Pricing.rupees(m.credit), strong = true)
+            AmountRow("Supplier credit", Pricing.rupees(m.credit), strong = true)
             Text("$wholesalerName is holding this for you.", color = Muted, fontSize = 13.sp)
-            OutlinedButton(onClick = onRefundWholesaler) { Text("Wholesaler refunded me") }
+            OutlinedButton(onClick = onRefundWholesaler) { Text("Supplier refunded me") }
         }
     }
     if (order.status == com.saayu.collection.data.OrderStatus.CANCELLED && order.undoneAt == null && order.cancelReason.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onTellCustomer, modifier = Modifier.weight(1f)) { Text("Tell customer") }
-            OutlinedButton(onClick = onTellWholesaler, modifier = Modifier.weight(1f)) { Text("Tell wholesaler") }
+            OutlinedButton(onClick = onTellWholesaler, modifier = Modifier.weight(1f)) { Text("Tell supplier") }
         }
     }
     if (order.splitFromOrderId != 0L && order.undoneAt == null) {

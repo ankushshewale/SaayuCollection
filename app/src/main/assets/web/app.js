@@ -13,7 +13,7 @@ const ICONS = {
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
 };
 const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-const NAV = [['home', 'Home'], ['sarees', 'Catalogue'], ['inbox', 'Saree Inbox'], ['parcels', 'Shipping Inbox'], ['orders', 'Orders'], ['cart', 'Cart'], ['customers', 'Customers'], ['wholesalers', 'Wholesalers'], ['settings', 'Settings']];
+const NAV = [['home', 'Home'], ['sarees', 'Catalogue'], ['inbox', 'Saree Inbox'], ['parcels', 'Shipping Inbox'], ['orders', 'Orders'], ['cart', 'Cart'], ['customers', 'Customers'], ['wholesalers', 'Suppliers'], ['settings', 'Settings']];
 
 /** Escapes text for use inside HTML. Every value from the phone goes through this. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -305,7 +305,7 @@ async function watch() {
 page('home', {
   title: 'Home', crumb: '',
   async render(el) {
-    el.innerHTML = '<div class="card"><h2 class="h3">Connected</h2><p class="mut" style="margin:0;line-height:1.6">The laptop view is working. The pages for sarees, orders, customers and wholesalers are built one by one and appear here as they are finished.</p></div>';
+    el.innerHTML = '<div class="card"><h2 class="h3">Connected</h2><p class="mut" style="margin:0;line-height:1.6">The laptop view is working. The pages for sarees, orders, customers and suppliers are built one by one and appear here as they are finished.</p></div>';
   },
 });
 for (const [k, label] of NAV.slice(1)) {
@@ -330,3 +330,27 @@ function keepTypingVisible(el = document.activeElement) {
 }
 document.addEventListener('focusin', e => keepTypingVisible(e.target));
 (window.visualViewport || window).addEventListener('resize', () => keepTypingVisible());
+
+/* A discount on a whole order, typed in rupees or percent. The phone checks it again when saving. */
+const discountRupees = (v, original) => (v.percent ? Math.floor((original * v.value + 50) / 100) : v.value);
+/** What to send to the phone, or null when nothing is typed. */
+const discountSend = v => (v.value > 0 ? { amount: v.percent ? 0 : v.value, percent: v.percent ? v.value : 0, belowCostOk: v.belowOk } : null);
+function discountBlock(host, v, original, cost, onChange) {
+  host.innerHTML = `<div class="stack" style="gap:8px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span style="font-weight:600;flex:1">Discount</span><button type="button" class="chip${v.percent ? ' off' : ''}" data-mode="">\u20b9 amount</button><button type="button" class="chip${v.percent ? '' : ' off'}" data-mode="1">Percent %</button></div>
+    <input class="inp" data-off inputmode="numeric" aria-label="Discount" placeholder="${v.percent ? 'Percent' : 'Rupees'}" value="${v.value || ''}"><div data-sum style="font-size:13px;line-height:1.7"></div>
+    <label class="check" data-below style="display:none;cursor:pointer;color:var(--bad)"><input type="checkbox" style="accent-color:var(--plum)"${v.belowOk ? ' checked' : ''}> <span></span></label></div>`;
+  const input = host.querySelector('[data-off]'), below = host.querySelector('[data-below]');
+  const sum = () => {
+    const off = discountRupees(v, original), box = host.querySelector('[data-sum]');
+    const tooMuch = off > 0 && off >= original;
+    box.innerHTML = tooMuch ? `<span style="color:var(--bad)">Enter less than the order total of ${rupees(original)}</span>` : !off ? ''
+      : `<div class="kv"><span>Original price</span><span>${rupees(original)}</span></div><div class="kv"><span>Discount</span><span>&minus;${rupees(off)}</span></div><div class="kv"><span><b>Customer pays</b></span><span><b>${rupees(original - off)}</b></span></div>`
+        + (original - off < cost ? `<span style="color:var(--bad)">Loss ${rupees(cost - original + off)}</span>` : `<span style="color:var(--ok)">Your profit ${rupees(original - off - cost)}</span>`);
+    below.style.display = !tooMuch && off && original - off < cost ? 'flex' : 'none';
+    below.querySelector('span').textContent = `Sell below my cost of ${rupees(cost)}`;
+  };
+  input.oninput = () => { input.value = input.value.replace(/\D/g, '').slice(0, v.percent ? 2 : 7); v.value = Number(input.value || 0); v.belowOk = false; below.querySelector('input').checked = false; sum(); onChange(); };
+  below.querySelector('input').onchange = e => { v.belowOk = e.target.checked; onChange(); };
+  host.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { const p = !!b.dataset.mode; if (p === v.percent) return; v.percent = p; v.value = 0; v.belowOk = false; discountBlock(host, v, original, cost, onChange); onChange(); });
+  sum();
+}

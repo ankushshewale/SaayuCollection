@@ -192,6 +192,10 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var createdAt: Long = System.currentTimeMillis()
+
+    /** The name of the supplier a saree with orders belongs to; null while the supplier can be changed. */
+    private val _lockedTo = MutableStateFlow<String?>(null)
+    val lockedTo: StateFlow<String?> = _lockedTo.asStateFlow()
     private var stagedShareId = 0L
 
     init {
@@ -202,6 +206,7 @@ class AddSareeViewModel(private val c: AppContainer, private val sareeId: Long) 
         if (sareeId != 0L) {
             val s = c.sarees.get(sareeId) ?: return
             createdAt = s.createdAt
+            if (c.sareeService.inOrders(sareeId)) _lockedTo.value = c.wholesalers.get(s.wholesalerId)?.name.orEmpty()
             _photos.value = c.sareePhotos.get(sareeId).map { PhotoItem(it.id, it.filePath) }
             _videos.value = c.sareeVideos.get(sareeId).map { VideoItem(it.id, it.filePath, it.thumbPath, it.durationMs, it.sizeBytes) }
             _colors.value = c.sareeColors.get(sareeId).map { ColorItem(it.colorName, it.colorHex, it.source, it.photoPath) }
@@ -544,10 +549,18 @@ class TemplateViewModel(private val c: AppContainer, private val sareeId: Long) 
 
     fun termsCount(): Int = terms.lines().count { it.isNotBlank() }
 
+    /** Why the last save was refused. */
+    val problem = MutableStateFlow<String?>(null)
+
+    fun reset() {
+        change(TextFieldValue(CustomerMessage.DEFAULT_TEMPLATE))
+        save { }
+    }
+
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
-            c.settingsService.saveTemplate(_value.value.text)
-            onDone()
+            problem.value = c.settingsService.saveTemplate(_value.value.text)
+            if (problem.value == null) onDone()
         }
     }
 }

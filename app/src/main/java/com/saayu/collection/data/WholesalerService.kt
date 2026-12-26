@@ -47,6 +47,33 @@ sealed interface WholesalerResult {
     data class NameTaken(val name: String) : WholesalerResult
 }
 
+/** What refers to a supplier. Any of it means the supplier can only be archived. */
+data class SupplierLinks(
+    val sarees: Int, val hiddenSarees: Int, val drafts: Int, val addedDrafts: Int, val orders: Int, val cancelled: Int, val delivered: Int,
+    val payments: Int, val credit: Int, val owed: Int,
+) {
+    val none get() = sarees == 0 && drafts == 0 && orders == 0 && payments == 0 && credit == 0 && owed == 0
+
+    /** The dialog's lines, in the same words on phone and laptop. */
+    fun lines(): List<Pair<String, String>> = buildList {
+        fun line(label: String, notes: List<String>, value: String) = add((label + notes.takeIf { it.isNotEmpty() }?.joinToString(", ", " (", ")").orEmpty()) to value)
+        if (sarees > 0) line("Sarees", listOfNotNull("$hiddenSarees hidden or sold out".takeIf { hiddenSarees > 0 }), "$sarees")
+        if (drafts > 0) line("Inbox drafts", listOfNotNull("$addedDrafts already added".takeIf { addedDrafts > 0 }), "$drafts")
+        if (orders > 0) line("Orders", listOfNotNull("$cancelled cancelled".takeIf { cancelled > 0 }, "$delivered delivered".takeIf { delivered > 0 }), "$orders")
+        if (payments > 0) line("Payments and refunds", emptyList(), "$payments")
+        if (credit > 0 || orders > 0) line("Credit held for you", emptyList(), com.saayu.collection.domain.Pricing.rupees(credit))
+        if (owed > 0 || orders > 0) line("You owe", emptyList(), com.saayu.collection.domain.Pricing.rupees(owed))
+    }
+}
+
+sealed interface DeleteCheck {
+    data class Eligible(val name: String, val hasOldWords: Boolean) : DeleteCheck
+    data class Linked(val name: String, val archived: Boolean, val links: SupplierLinks) : DeleteCheck
+    data class OnlySupplier(val name: String) : DeleteCheck
+    data class BeforeLock(val name: String, val archived: Boolean) : DeleteCheck
+    data object Gone : DeleteCheck
+}
+
 /** Wholesaler details and what is owed to each, shared by the phone and the laptop view. */
 class WholesalerService(private val db: AppDatabase) {
     private val wholesalers = db.wholesalerDao()
@@ -104,13 +131,55 @@ class WholesalerService(private val db: AppDatabase) {
             set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
         }.timeInMillis
         val cash = history.map { it.payment }.filter { it.paidAt >= start }
-        val credit = mine.sumOf { com.saayu.collection.domain.Money.held(it, allPayments.filter { p -> p.orderId == it.id }, PaymentDirection.OUT) }
+        val credit = mine.sumOf { com.saayu.collection.domain.Money.held(it, allPayments.filter { p -> p.orderId == it.id }, PaymentDirection.OUT, emptyList()) }
         return WholesalerLedger(w, sarees.size, owing, history, com.saayu.collection.domain.Money.cash(cash, PaymentDirection.OUT), credit)
     }
 
-    suspend fun save(d: WholesalerDraft): WholesalerResult {
+    /** Whether a supplier can be removed for good, and if not, why. */
+    suspend fun deleteCheck(id: Long): DeleteCheck = db.withTransaction { checkDelete(id) }
+
+    /**
+     * Removes a supplier nothing refers to. Everything is checked again in the same transaction; nothing is cascaded,
+     * moved or rewritten. Returns [DeleteCheck.Eligible] when it was deleted, otherwise why it was not.
+     */
+    suspend fun deletePermanently(id: Long): DeleteCheck = db.withTransaction {
+        val check = checkDelete(id)
+        if (check is DeleteCheck.Eligible) {
+            wholesalers.deleteOldTemplates(id)
+            check(wholesalers.deleteUnused(id) == 1) { "Supplier $id is linked after all" }
+        }
+        check
+    }
+
+    private suspend fun checkDelete(id: Long): DeleteCheck {
+        val w = wholesalers.get(id) ?: return DeleteCheck.Gone
+        val sarees = db.sareeDao().getAll(id)
+        val ids = sarees.map { it.id }.toSet()
+        val drafts = db.inboxDao().drafts().filter { it.wholesalerId == id }
+        val items = db.orderItemDao().getAll().filter { it.sareeId in ids }.map { it.orderId }.toSet()
+        val orders = db.orderDao().getAll().filter { it.sareeId in ids || it.id in items }
+        val orderIds = orders.map { it.id }.toSet()
+        val row = manageList().first { it.wholesaler.id == id }
+        val links = SupplierLinks(
+            sarees.size, if (w.isArchived) sarees.size else sarees.count { it.status == SareeStatus.SOLD_OUT },
+            drafts.size, drafts.count { it.state == InboxState.ADDED },
+            orders.size, orders.count { it.status == OrderStatus.CANCELLED }, orders.count { it.status == OrderStatus.DELIVERED },
+            payments.getAll().count { it.orderId in orderIds }, row.credit, row.owed,
+        )
+        if (!links.none) return DeleteCheck.Linked(w.name, w.isArchived, links)
+        if (wholesalers.getAll().size <= 1) return DeleteCheck.OnlySupplier(w.name)
+        val cutoff = SupplierLock.check(db)
+        if (id <= cutoff && db.orderDao().getAll().isNotEmpty()) return DeleteCheck.BeforeLock(w.name, w.isArchived)
+        return DeleteCheck.Eligible(w.name, w.termsText.isNotBlank() || wholesalers.countOldTemplates(id) > 0)
+    }
+
+    suspend fun save(d: WholesalerDraft): WholesalerResult = db.withTransaction { saveLocked(d) }
+
+    private suspend fun saveLocked(d: WholesalerDraft): WholesalerResult {
+        // A form left open for a supplier that has since been deleted must not bring it back.
+        if (d.id != 0L && wholesalers.get(d.id) == null) return WholesalerResult.Invalid("This supplier was already deleted")
         val name = d.name.trim()
-        if (name.isEmpty()) return WholesalerResult.Invalid("Enter the wholesaler name")
+        if (name.isEmpty()) return WholesalerResult.Invalid("Enter the supplier name")
         if (d.deliveryDays !in 1..90) return WholesalerResult.Invalid("Delivery days must be between 1 and 90")
         if (d.margin < 0) return WholesalerResult.Invalid("The margin cannot be negative")
         val whatsapp = d.whatsapp.trim()
@@ -118,13 +187,15 @@ class WholesalerService(private val db: AppDatabase) {
         if (d.id == 0L || nameKey(wholesalers.get(d.id)?.name.orEmpty()) != nameKey(name)) {
             val same = sameName(name, d.id)
             val active = same.firstOrNull { !it.isArchived }
-            if (active != null) return WholesalerResult.Invalid("A wholesaler called ${active.name} already exists")
+            if (active != null) return WholesalerResult.Invalid("A supplier called ${active.name} already exists")
             same.firstOrNull()?.let { return WholesalerResult.NameArchived(it.id, it.name, db.sareeDao().getAll(it.id).size) }
         }
+        // Before the first new supplier is written, so it does not count as one from before the lock.
+        SupplierLock.check(db)
         if (d.id == 0L) {
             return WholesalerResult.Saved(wholesalers.insert(Wholesaler(name = name, whatsappNumber = whatsapp, deliveryDays = d.deliveryDays, defaultMargin = d.margin, freeShipping = d.freeShipping)))
         }
-        val existing = wholesalers.get(d.id)?.takeIf { !it.isArchived } ?: return WholesalerResult.Invalid("This wholesaler was archived")
+        val existing = wholesalers.get(d.id)?.takeIf { !it.isArchived } ?: return WholesalerResult.Invalid("This supplier was archived")
         wholesalers.update(existing.copy(name = name, whatsappNumber = whatsapp, deliveryDays = d.deliveryDays, defaultMargin = d.margin, freeShipping = d.freeShipping))
         return WholesalerResult.Saved(d.id)
     }
@@ -135,9 +206,9 @@ class WholesalerService(private val db: AppDatabase) {
      */
     suspend fun reactivate(id: Long, newName: String? = null): WholesalerResult = db.withTransaction {
         val w = wholesalers.get(id)?.takeIf { it.isArchived }
-            ?: return@withTransaction WholesalerResult.Invalid("This wholesaler is not archived")
+            ?: return@withTransaction WholesalerResult.Invalid("This supplier is not archived")
         val name = newName?.trim() ?: w.name
-        if (name.isEmpty()) return@withTransaction WholesalerResult.Invalid("Enter the wholesaler name")
+        if (name.isEmpty()) return@withTransaction WholesalerResult.Invalid("Enter the supplier name")
         sameName(name, id).firstOrNull { !it.isArchived }?.let { return@withTransaction WholesalerResult.NameTaken(it.name) }
         wholesalers.update(w.copy(name = name, isArchived = false))
         WholesalerResult.Saved(id)
@@ -204,7 +275,7 @@ class WholesalerService(private val db: AppDatabase) {
 
     /** Why [credit] cannot be used on these orders, or null. */
     suspend fun checkCredit(wholesalerId: Long, orderIds: Collection<Long>, credit: Map<Long, Map<Long, Int>>): String? {
-        val l = ledger(wholesalerId) ?: return "Wholesaler not found"
+        val l = ledger(wholesalerId) ?: return "Supplier not found"
         return creditError(l, l.owing.filter { it.order.id in orderIds }, credit)
     }
 }

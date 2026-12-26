@@ -75,7 +75,7 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
             when (val r = c.wholesalerService.reactivate(other.id)) {
                 is com.saayu.collection.data.WholesalerResult.Saved -> onDone(r.id)
                 is com.saayu.collection.data.WholesalerResult.Invalid -> _error.value = r.message
-                else -> _error.value = "A wholesaler with this name already exists"
+                else -> _error.value = "A supplier with this name already exists"
             }
         }
     }
@@ -99,7 +99,7 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
     fun save(onDone: (Long) -> Unit) {
         val f = _form.value
         if (f.name.isBlank()) {
-            _error.value = "Enter the wholesaler name"
+            _error.value = "Enter the supplier name"
             return
         }
         viewModelScope.launch {
@@ -110,7 +110,7 @@ class EditWholesalerViewModel(private val c: AppContainer, private val id: Long)
             when (val r = c.wholesalerService.save(draft)) {
                 is com.saayu.collection.data.WholesalerResult.Invalid -> _error.value = r.message
                 is com.saayu.collection.data.WholesalerResult.NameArchived -> _nameArchived.value = r
-                is com.saayu.collection.data.WholesalerResult.NameTaken -> _error.value = "A wholesaler called ${r.name} already exists"
+                is com.saayu.collection.data.WholesalerResult.NameTaken -> _error.value = "A supplier called ${r.name} already exists"
                 is com.saayu.collection.data.WholesalerResult.Saved -> {
                     if (draft.id == 0L && c.settings.currentWholesalerId.value == 0L && c.wholesalers.getActive().size == 1) c.settings.setCurrentWholesaler(r.id)
                     onDone(r.id)
